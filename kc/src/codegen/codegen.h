@@ -1,0 +1,20 @@
+#ifndef K_CODEGEN_H
+#define K_CODEGEN_H
+
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+
+#include <memory>
+
+#include "hlds/hlds.h"
+
+// As in Kaleidoscope: the LLVM context, the IR builder and the module
+extern llvm::LLVMContext TheContext;
+extern llvm::IRBuilder<> Builder;
+extern std::unique_ptr<llvm::Module> TheModule;
+
+// Generate LLVM IR for the whole program into TheModule
+bool generateProgram(Program &P);
+
+#endif

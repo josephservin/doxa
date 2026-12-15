@@ -1,0 +1,2389 @@
+---
+title: "The K Language — Manual"
+date: "2026-12-13"
+mainfont: STIXGeneral
+mathfont: STIX Two Math
+monofont: DejaVu Sans Mono
+monofontoptions: "Scale=0.8"
+geometry: margin=2.2cm
+fontsize: 11pt
+colorlinks: true
+header-includes:
+  - \usepackage{fvextra}
+  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+  - \makeatletter
+  - \AtBeginDocument{\let\KOrigBackslash\textbackslash\DeclareRobustCommand{\textbackslash}[1]{\@ifnextchar\textbar{}{\KOrigBackslash}}}
+  - \makeatother
+---
+
+K is a logic programming language for agents. It combines
+
+- the logic of λProlog (Miller & Nadathur, *Programming with Higher-Order
+  Logic*): kinds and types, clauses, abstractions `x\ t`, `pi`, `sigma`, `=>`;
+- the processes of the π-calculus: channels, sending `C ! V`, receiving
+  `C ? X`, parallel composition `P | Q`, choice `P + Q`, restriction
+  `nu c\ P`;
+- agent blocks, for agents in the style of Atkinson's theory of practical
+  reasoning (beliefs, actions, desires, values, preferences).
+
+K programs are compiled to native code by `kc`, a compiler built with LLVM.
+The complete grammar is in [kgrammar.md](../kgrammar.md).
+
+## Contents
+
+1. [Types and propositions: the meaning of `-> o`](#1-types-and-propositions-the-meaning-of---o)
+2. [Processes and communication: the use of the π-calculus](#2-processes-and-communication-the-use-of-the-π-calculus)
+3. [Abstractions: the meaning of `\`](#3-abstractions-the-meaning-of-)
+4. [Modules: the meaning of `accumulate`](#4-modules-the-meaning-of-accumulate)
+5. [Kinds and their constructors: the meaning of `|` in `::=`](#5-kinds-and-their-constructors-the-meaning-of--in-)
+6. [BDI logic: the module `karo`](#6-bdi-logic-the-module-karo)
+7. [Intentions as plans: the module `bratman`](#7-intentions-as-plans-the-module-bratman)
+8. [Norms: the module `kelsen`](#8-norms-the-module-kelsen)
+9. [Nominals and time: the module `hybrid`](#9-nominals-and-time-the-module-hybrid)
+10. [Intention as persistent goal: the module `cl`](#10-intention-as-persistent-goal-the-module-cl)
+11. [Intuitionistic hybrid logic: the module `ihl`](#11-intuitionistic-hybrid-logic-the-module-ihl)
+
+Appendix
+
+- [A. A suggested alternative syntax](#appendix-a-a-suggested-alternative-syntax)
+- [B. Semantic similarity between concepts (Wu-Palmer)](#appendix-b-semantic-similarity-between-concepts-wu-palmer)
+
+Ideas still under consideration are kept in [dizzyideas.md](dizzyideas.md).
+
+---
+
+## 1. Types and propositions: the meaning of `-> o`
+
+### The type `o`
+
+`o` is the type of **propositions**: statements that can be true or false.
+The name comes from λProlog, which takes it from Church's simple theory of
+types, where `o` is the type of truth values.
+
+A type `A -> B -> o` reads: "give me an `A` and a `B`, and I give you a
+proposition". That is exactly a **predicate**:
+
+```prolog
+type parent  person -> person -> o.
+```
+
+`parent` takes two persons; `parent(ada, bob)` is a proposition, which the
+program's clauses make true or false:
+
+```prolog
+parent(ada, bob).                       -- a fact: this proposition is true
+grandparent(G, C) :-                    -- a rule
+    parent(G, P),
+    parent(P, C).
+```
+
+### The last type decides what a name is
+
+| Declaration | Result type | The name is |
+|---|---|---|
+| `type parent  person -> person -> o.` | `o` | a **predicate**, defined by clauses |
+| `type main  o.` | `o` (no arguments) | a **proposition**: a predicate with zero arguments |
+| `type node  tree A -> A -> tree A -> tree A.` | a kind (`tree A`) | a **constructor**: data |
+| `func age  person -> int.` | `int` | a **function**, defined by equations |
+
+So the same information can be given as a relation or as a function:
+
+```prolog
+type age  person -> int -> o.           -- the relation "person has age"
+age(ada, 36).
+
+func age  person -> int.                -- the function "the age of person"
+age(ada) = 36.
+```
+
+The first is used as a goal (`age(ada, A)`), the second as a value
+(`X is age(ada) + 1`).
+
+### Reading the arrows
+
+All arrows but the last separate the **arguments**; the type after the last
+arrow is the **result**: `o` for predicates, a kind for constructors, a
+value type for functions.
+
+```prolog
+type route  city -> city -> list city -> int -> o.
+--           ^from   ^to     ^path        ^km    ^ a predicate
+```
+
+### Predicates as arguments
+
+`o` can also appear inside a type, for a predicate passed as an argument:
+
+```prolog
+type count  (person -> o) -> int -> o.
+count(P, N) :- solutions(X\ P(X), Xs), length(Xs, N).
+```
+
+The first argument, `(person -> o)`, is a predicate on persons, such as
+`male` or `female`, so `count(male, N)` is well typed. The parentheses
+matter: without them, `person -> o -> int -> o` would be a predicate of
+three arguments.
+
+---
+
+## 2. Processes and communication: the use of the π-calculus
+
+The π-calculus is how agents in K **act and interact**. The logic part of K
+(λProlog) is how each agent *reasons*; the π-calculus part makes agents
+independent processes that communicate over channels: agents as concurrent
+processes interacting through dynamic, name-passing channels.
+
+### What it provides
+
+| Need | π-calculus construct | In K |
+|---|---|---|
+| **Autonomy**: each agent has its own state and control | a process | An agent block generates `a_start(Inbox)`, which spawns the agent as a process holding its own knowledge `K`. |
+| **Interaction** | channels, `C ! V`, `C ? X` | Agents exchange messages synchronously over typed channels (`channel command`). A message of the wrong type is a compile-time error. |
+| **Replies and changing topology** (mobility) | name passing, `nu` | A request carries a new reply channel: `nu r\ (Server ! get(r), r ? F)`. An agent can give another agent its address. |
+| **Shared state without global variables** | a server process | A process owns the state and answers requests. |
+| **Concurrency** | `P \| Q`, `spawn` | Several agents or tasks run side by side. |
+| **Alternatives and timeouts** | `+`, `tau` | Wait for whichever message comes first, or take a default step. |
+| **Services** | `bang` | A server that handles every request on a channel. |
+
+### The constructs
+
+| π-calculus | K | Meaning |
+|---|---|---|
+| `x̄⟨v⟩.P` | `X ! V, P` | send `V` on `X`, then continue with `P` |
+| `x(y).P` | `X ? Y, P` | receive a value on `X` into `Y`, then continue |
+| `(νx) P` | `nu x\ P` | `x` is a new channel in `P` |
+| `P \| Q` | `P \| Q` | run `P` and `Q` in parallel, and wait for both |
+| `P + Q` | `(P) + (Q)` | guarded choice: the first branch whose guard can fire |
+| `τ.P` | `tau, P` | a silent step |
+| `!x(y).P` | `bang (X ? Y, P)` | replicated input: a server |
+| — | `spawn G` | start `G` as an independent process |
+| `0` | `true`, `stop` | the inactive process; `stop` ends the current process |
+
+A process is a goal, so the constructs combine freely with logic: a guard
+can be a logical test, and a logical query can run inside a process.
+
+### Parallel composition
+
+Parallel composition, `P | Q`, runs two processes at the same time, side by
+side. It is one of the basic operations of the π-calculus: it is how
+independent agents or tasks coexist and talk to each other.
+
+In the π-calculus, `P | Q` is a system made of `P` and `Q`. Each runs on its
+own, and they can communicate when one sends and the other receives on the
+same channel:
+
+```
+x̄⟨v⟩.P  |  x(y).Q   →   P | Q{v/y}
+```
+
+The sender passes `v` over the channel `x`; the receiver gets it as `y`;
+both continue.
+
+In K, `P | Q` is a goal: it starts `P` and `Q` as two processes, and the goal
+succeeds once both have finished. From `kc/tests/procs.k`:
+
+```prolog
+producer(C, 0) :- C ! 0.
+producer(C, N) :- N > 0, C ! N, M is N - 1, producer(C, M).
+
+consumer(C, Acc) :- C ? X, (X = 0 -> printf("sum %d\n", [i(Acc)]) ; A is Acc + X, consumer(C, A)).
+
+main :- nu c\ (producer(c, 5) | consumer(c, 0)).     -- prints "sum 15"
+```
+
+The producer sends 5, 4, 3, 2, 1, 0 on the channel `c`; the consumer adds
+them up. Each send waits for the matching receive, so the two take turns.
+
+**`|` cannot be replaced by "and".** With a comma,
+`producer(c, 5), consumer(c, 0)` runs the producer first. Its first send,
+`c ! 5`, waits for a receiver that can never start, because the consumer
+only begins once the producer has finished. K stops with:
+
+```
+K runtime error: deadlock: every process is blocked
+```
+
+So `,` means "first this, then that", and `|` means "both at the same time".
+
+| Construct | Meaning |
+|---|---|
+| `P \| Q` | run both and **wait for both** to finish |
+| `spawn(P)` | start `P` and **continue at once**, without waiting (agents start this way: `a_start(Inbox)` spawns the agent's process) |
+| `bang(C ? X, P)` | a server: for every message on `C`, run a copy of `P` |
+| `nu c\ (P \| Q)` | a private channel `c` shared only by `P` and `Q` |
+
+Each process is a thread, but only one runs at a time; control passes when
+a process waits for a message or finishes. `P | Q` is therefore concurrency
+(interleaved, taking turns), not simultaneous execution on several processor
+cores. Runs are deterministic and repeatable.
+
+### A shared state as a process
+
+In `atkinson/pierson.k`, a framework server holds the shared argumentation
+framework. Judges post arguments to it and ask it for snapshots:
+
+```prolog
+framework_server(C, F) :-
+    C ? R,
+    ( R = post_req(X, By) -> framework_server(C, post(X, By, F))
+    ; R = get(Reply) -> Reply ! F, framework_server(C, F) ).
+
+func snapshot  channel fw_request -> list (entry fact).
+snapshot(FW) = F :- nu r\ (FW ! get(r), r ? F).
+```
+
+The state `F` is never a global variable: it is the argument of the server's
+recursive loop, and each request yields a new state.
+
+### Where the examples use it
+
+- **`atkinson/pierson.k`**: each of the four judges is an agent process
+  serving its inbox. The court coordinates them by broadcasting `propose`,
+  `challenge` and `decide` messages and collecting the replies. The framework
+  server above holds the shared framework. [Example 3](#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1)
+  follows one judge through a level, message by message.
+- **`atkinson/trains.k`**: each train is a process that receives the current
+  state, reasons about it (AS2 arguments) and sends back its action. The
+  environment process combines the two actions into the next state.
+- **`kc/examples/bdi.k`** and **`kc/tests/court.k`**: the agent runs as a
+  process. Messages ask it to take a step of its intentions, change its
+  beliefs (someone closes a door) or report its status. In `bdi.k`, a message
+  that changes the robot's beliefs in the middle of a plan makes it replan.
+
+### How it behaves
+
+- **Synchronous communication.** A send waits until a receiver takes the
+  message, as in the π-calculus.
+- **Deterministic runs.** Processes are threads, but only one runs at a
+  time, and control passes when a process blocks. Runs are repeatable.
+- **Logic inside each process.** A process backtracks and searches as
+  ordinary λProlog does. Communication is a side effect: it is not undone on
+  backtracking.
+- **Messages are values.** A message must be a ground term, with no unbound
+  variables.
+
+Without the π-calculus, K would be a logic language that can *describe*
+agents; with it, K *runs* them as a system of communicating agents.
+
+### λProlog and the π-calculus
+
+λProlog itself has no process constructs. In chapter 11 of *Programming
+with Higher-Order Logic*, Miller and Nadathur *encode* the π-calculus in
+λProlog: processes are data (terms of a type `proc`) and their behaviour is
+a relation defined by clauses, so λProlog reasons *about* processes without
+running them (`kc/examples/miller.k` reproduces this). In K the process
+constructs are part of the language and *execute*.
+
+Two names differ from their use elsewhere: `pi` is λProlog's universal
+quantifier (`pi x\ G`), not the π-calculus (restriction in K is `nu`); and
+`!` is output, not Prolog's cut (K has no cut: use `once` or if-then-else).
+
+---
+
+## 3. Abstractions: the meaning of `\`
+
+### `X\ body` is λX. body
+
+The backslash is λProlog's **abstraction** symbol, its ASCII form of λ
+(Miller & Nadathur, *Programming with Higher-Order Logic*). `X\ body` is an
+anonymous predicate or function whose parameter is `X`: the `\` binds the
+variable on its left over the body on its right. The body extends as far to
+the right as possible; put the abstraction in parentheses to end it earlier.
+
+- When the body is a **goal**, the abstraction is a **predicate**:
+  `X\ X > 1` is "is greater than 1".
+- When the body is a **term**, it is a **function**: `X\ X + 1` is "add 1".
+
+The type expected where the abstraction appears decides which.
+
+### Predicates as arguments
+
+Abstractions are mostly used as arguments of higher-order predicates:
+
+```prolog
+filter(X\ X > 1, [1, 2, 3], L)            -- L = [2, 3]
+solutions(C\ parent(bob, C), Cs)          -- Cs = the children of bob
+map(X\ Y\ Y is X * X, [1, 2, 3], Sq)      -- Sq = [1, 4, 9]
+```
+
+Several parameters are written as a chain: `X\ A\ B\ B is A + X` is a
+predicate of three arguments, as `foldl` expects:
+
+```prolog
+sum(L, S) :- foldl(X\ A\ B\ B is A + X, L, 0, S).
+```
+
+### Functions as values
+
+```prolog
+Inc = (X\ X + 1),
+print(Inc(41))                            -- 42
+```
+
+### Reading a larger example
+
+In the library module `agents`, `options` collects the desires an agent
+could pursue:
+
+```prolog
+findall(O\ sigma D\ sigma F\ sigma P\
+    (member(desire(D, F, active), Ds), not(achieved(K, D)), not(intends(K, D)),
+     plan(K, F, P), O = pr(pr(0 - worth(K, D), D), P)),
+    Scored)
+```
+
+| Part | Meaning |
+|---|---|
+| `O\ ...` | a predicate of one argument `O`: "the `O` such that ..." |
+| `sigma D\ ...` | there exists a `D` such that ... |
+| `sigma F\ sigma P\` | there exist `F` and `P` |
+| `( ... )` | the condition |
+
+So the first argument of `findall` is the predicate "`O` is a pair (score,
+desire) with its plan, for some active desire `D` with goal `F` and plan `P`
+that is not achieved and not already intended". `findall(Pred, L)` calls
+`Pred` with a new variable, collects every value `O` takes, and returns them
+in `L`. The `sigma`s make `D`, `F` and `P` local to each solution, instead
+of variables shared by the whole clause.
+
+### The same `\` in other constructs
+
+The binders of K's quantifiers and of restriction are abstractions too:
+
+| Construct | Meaning |
+|---|---|
+| `pi x\ G` | for a new constant `x`, `G` holds (universal) |
+| `sigma X\ G` | for some `X`, `G` holds (existential) |
+| `nu c\ P` | `c` is a new channel in the process `P` (π-calculus restriction) |
+| `some R\ at(R)` | in a desire's formula: some instance holds |
+
+### Local variables
+
+A variable that occurs only inside abstractions is local to each
+abstraction, as if introduced by `sigma`; a variable that also occurs
+outside every abstraction is shared with the clause:
+
+```prolog
+filter(X\ (member(Y, [1, 2]), X > Y), [1, 2, 3], A),      -- A = [2, 3]
+filter(X\ (member(Y, [2, 3]), X > Y), [1, 2, 3, 4], B),   -- B = [3, 4]: a different Y
+Z = 10, filter(X\ X < Z, [5, 15], C)                      -- C = [5]: Z is the clause's Z
+```
+
+Writing `sigma Y\` explicitly makes a local variable visible to the reader;
+the library does so in `options` above.
+
+---
+
+## 4. Modules: the meaning of `accumulate`
+
+```prolog
+module bdi.
+accumulate lists.
+```
+
+`accumulate lists.` makes the module `lists` (the file `kc/lib/lists.k`) part
+of the program: its predicates (`member`, `append`, `length`, `map`,
+`filter`, `foldl`, `all`, `sum`, `phrase`, ...) can be used as if they were
+defined in the current file. Without the line, a call such as
+`member(X, L)` is reported as `undefined predicate member/2`.
+
+How it works:
+
+- **The name** comes from λProlog, where `accumulate m.` adds the
+  declarations and clauses of module `m` to the current one. K also accepts
+  `import` as a synonym.
+- **Where the file is found:** `lists.k` is searched for, in order, in the
+  directory of the current file, in the directories given with `-I`, and in
+  the standard library `kc/lib/`. The file must start with `module lists.`
+- **What becomes visible:** all the module's kinds, constants, predicates
+  and functions.
+- **It is transitive:** accumulating a module also gives what *it*
+  accumulates. The Atkinson programs write only `accumulate atkinson.`, and
+  still see `lists` and `agents`, because `atkinson.k` accumulates both.
+- **Several at once:** `accumulate agents, lists.`
+
+Modules a program gets without writing `accumulate`:
+
+| Module | Accumulated |
+|---|---|
+| `builtin` | always: arithmetic, strings, `print`, `printf`, `solutions`, `findall`, channels, `spawn` |
+| `agents` | automatically, in every module that contains an agent block (beliefs, desires, intentions, `deliberate`, `execute`, ...) |
+| `lists` | only when written: `accumulate lists.` (or by accumulating a module that does) |
+| `karo` | only when written: `accumulate karo.` (the KARO logic of agents, chapter 6; it accumulates `agents` and `lists`) |
+| `bratman` | automatically in a module with `method` items in an agent block; otherwise `accumulate bratman.` (Bratman's theory of intention, chapter 7; it accumulates `agents` and `lists`) |
+| `kelsen` | automatically in a module with a `system` block or norms in an agent block; otherwise `accumulate kelsen.` (norms and deontic operators, chapter 8; it accumulates `agents` and `lists`) |
+| `hybrid` | automatically in a module with `moment` items; otherwise `accumulate hybrid.` (nominals, @ and time, chapter 9; it accumulates `karo`) |
+| `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
+| `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
+
+The same mechanism works for one's own modules: if `family.k` starts with
+`module family.`, another file in the same directory can write
+`accumulate family.` and use its predicates.
+
+---
+
+## 5. Kinds and their constructors: the meaning of `|` in `::=`
+
+A **kind** is a type of data; its **constructors** are the ways to build a
+value of it. A kind and its constructors are declared together in BNF
+style, with `|` separating the alternatives. In `kc/examples/bdi.k`:
+
+```prolog
+kind room ::= office | kitchen.
+kind fact ::= at room | door_open | coffee_made | holding_coffee | served
+            | dirty room | lights_on.
+```
+
+Read `|` as "or": a `fact` is either `at` a room, or `door_open`, or
+`coffee_made`, or `holding_coffee`, or `served`, or `dirty` of a room, or
+`lights_on`. A declaration may continue over several lines; the `.` ends it.
+
+Each alternative is a constructor followed by the types of its arguments:
+
+| Alternative | Constructor | Example value |
+|---|---|---|
+| `at room` | `at`, with one argument of type `room` | `at(kitchen)` |
+| `door_open` | `door_open`, no arguments | `door_open` |
+| `dirty room` | `dirty`, with one argument of type `room` | `dirty(kitchen)` |
+
+The compiler expands the declaration into λProlog's two-step form, which
+can also be written directly:
+
+```prolog
+kind fact  type.
+type at  room -> fact.
+type door_open, coffee_made, holding_coffee, served, lights_on  fact.
+type dirty  room -> fact.
+```
+
+A kind can have parameters, and an optional annotation of its kind (checked
+by the compiler):
+
+```prolog
+kind tree A ::= leaf | node (tree A) A (tree A).
+kind tree A : type -> type ::= leaf | node (tree A) A (tree A).    -- the same
+```
+
+Every constant must be declared: a misspelled `door_opne` is a compile-time
+error (`undefined symbol door_opne/0`), not a new value.
+
+### The three uses of `|`
+
+| Where | Meaning | Example |
+|---|---|---|
+| in a `kind ... ::=` declaration | separates alternatives | `kind room ::= office \| kitchen.` |
+| in a goal | parallel composition (chapter 2) | `producer(c, 5) \| consumer(c, 0)` |
+| inside a list | the rest of the list | `[H \| T]` |
+
+The context always decides which one is meant, so they never clash.
+
+---
+
+## 6. BDI logic: the module `karo`
+
+The module `karo` ([kc/lib/karo.k](../kc/lib/karo.k)) implements the KARO
+logic of rational agents, as presented by Meyer, Broersen & Herzig, "BDI
+Logics" (2012), section 3. KARO is a dynamic logic: besides belief, desire
+and the effects of actions, it has operators for what an agent is **able**
+to do, what it has the **opportunity** to do, what it **can** achieve, its
+**goals**, its **intentions** and its **commitments**. Actions, including
+the mental actions *commit*, *uncommit* and *revise*, transform the agent's
+mental state.
+
+In K the mental state is the agent term that an agent block defines,
+`agent(Name, W, A, D, V, Prefs, I)` (module `agents`). `karo` adds two
+relations over it:
+
+| Relation | Meaning |
+|---|---|
+| `karo(K, F)` | the KARO formula `F` holds in the mental state `K` |
+| `karo_step(K, X, K1)` | doing the action `X` in `K` can result in `K1` (the relation R_X) |
+
+A program uses them with `accumulate karo.`
+
+### Actions
+
+| KARO | In K | Meaning |
+|---|---|---|
+| a | `do("a")` | an atomic action of the agent; it can be done when its preconditions are known; the agent then believes its effects |
+| — | `skip` | do nothing |
+| φ? | `test(F)` | continue only if the formula `F` holds |
+| $\alpha_1$ ; $\alpha_2$ | `seq(X, Y)` | `X`, then `Y` |
+| $\alpha_1$ + $\alpha_2$ | `alt(X, Y)` | `X` or `Y` (each is a possible result) |
+| α\* | `star(X)` | `X` zero or more times, never returning to a mental state already visited |
+| revise φ | `revise(p, C)` | set the certainty of `p` to `C` (an observation, a message) |
+| commit α | `commit(Plan)` | put the plan on the agenda; possible only if it is intended for one of the agent's goals |
+| uncommit α | `uncommit(Plan)` | take a committed plan off the agenda |
+
+`plan_act(Plan)` turns a plan, a list of action names such as
+`["open_door", "brew"]`, into the action `seq(do("open_door"), do("brew"))`.
+
+### Formulas
+
+| KARO | In K | Holds when |
+|---|---|---|
+| φ (objective) | `obj(F)` | the goal formula `F` (kind `formula`, chapter 1) holds in the agent's beliefs |
+| ⊤, ¬, ∧, ∨, → | `ktrue`, `knot`, `kand`, `kor`, `kimp` | as usual; `knot` is negation as failure |
+| B φ, K φ | `bel(F)`, `know(F)` | `F` holds (see *Departures* below) |
+| D φ | `des(F)` | `F` is the goal formula of an active desire |
+| [α] φ | `box(X, F)` | `F` holds after every way of doing `X` |
+| ⟨α⟩ φ | `dia(X, F)` | `F` holds after some way of doing `X` |
+| A α | `able(X)` | ability: the agent has the atomic actions of `X` (for `alt`, those of one branch) |
+| O α | `opp(X)` | opportunity: `X` can be done now |
+| P(α, φ) | `pposs(X, F)` | practical possibility: able, opportunity, and ⟨α⟩ φ |
+| Can(α, φ) | `can(X, F)` | the agent knows it has the practical possibility |
+| ♦ φ | `realis(F)` | some plan reaches `F` (`plan`, at most 6 actions) |
+| G φ | `goal(F)` | not yet believed, desired and realisable |
+| I(α, φ) | `pint(X, F)` | possible intention: Can(α, φ) and the agent knows G φ |
+| Com(α) | `com(Plan)` | the plan, or a prefix of it, is on the agenda |
+
+Ability and opportunity are different. A robot that has the action `brew`
+is **able** to brew, but has the **opportunity** only in the kitchen. The
+ability to uncommit is restricted: an agent is able to uncommit a plan only
+if it no longer intends the plan for any of its goals. This is how KARO
+makes commitments persist without referring to an infinite future.
+
+### An example
+
+[kc/tests/karo_test.k](../kc/tests/karo_test.k) checks a coffee robot:
+
+```prolog
+module karo_test.
+accumulate karo.
+
+kind fact ::= at_office | at_kitchen | door_open | coffee | served.
+
+agent robot : fact {
+    believe at_office, not at_kitchen, not door_open, not coffee, not served.
+    action open_door  post door_open.
+    action to_kitchen pre door_open  post at_kitchen, not at_office.
+    action to_office  pre door_open  post at_office, not at_kitchen.
+    action brew       pre at_kitchen  post coffee.
+    action serve      pre coffee, at_office  post served, not coffee.
+    desire coffee_served when served.
+    desire teleport      when at_office, at_kitchen.   -- no plan reaches it
+    coffee_served promotes service.
+    prefer service.
+}
+```
+
+With `Pl = ["open_door", "to_kitchen", "brew", "to_office", "serve"]` and
+`A = plan_act(Pl)`, some of its checks and their results:
+
+| Query | Result |
+|---|---|
+| `karo(K, able(do("brew")))` | yes |
+| `karo(K, opp(do("brew")))` (not in the kitchen) | no |
+| `karo(K, goal(lit(served, 1.0)))` | yes |
+| `karo(K, goal(all_of([lit(at_office, 1.0), lit(at_kitchen, 1.0)])))` | no |
+| `karo(K, pint(A, lit(served, 1.0)))` | yes |
+| `karo(K, dia(commit(Pl), com(Pl)))` | yes |
+| `karo(K, opp(commit(["open_door"])))` (intended for no goal) | no |
+
+After `karo_step(K, commit(Pl), K1)`, the robot cannot simply give up:
+`able(uncommit(Pl))` is false in `K1`. After it opens the door, goes to the
+kitchen and is carried out of it again (`revise(at_kitchen, -1.0)`), the
+rest of the plan can no longer be done, and uncommitting becomes possible:
+
+```prolog
+karo(K2, com(["brew", "to_office", "serve"]))                        -- yes
+karo(K2, can(plan_act(["brew", "to_office", "serve"]), ktrue))       -- no
+karo(K2, can(uncommit(["brew", "to_office", "serve"]),
+             knot(com(["brew", "to_office", "serve"]))))             -- yes
+karo(K2, goal(lit(served, 1.0)))                                     -- yes: another plan reaches it
+```
+
+The test checks instances of the properties of Prop. 3.7 in the paper:
+deterministic actions (⟨α⟩φ → [α]φ, 3.7.2), O(α;β) ↔ ⟨α⟩Oβ (3.7.7),
+I(α, φ) → K⟨α⟩φ (3.7.9), I(α, φ) → ⟨commit α⟩Com(α) (3.7.10),
+I(α, φ) → ¬A uncommit α (3.7.11), Com(α) → ⟨uncommit α⟩¬Com(α) (3.7.12),
+Com(α) ∧ ¬Can(α, ⊤) → Can(uncommit α, ¬Com(α)) (3.7.13) and
+Com($\alpha_1$;$\alpha_2$) → Com($\alpha_1$) ∧ K[$\alpha_1$]Com($\alpha_2$) (3.7.15). It runs with the other tests:
+`make test` in `kc/`.
+
+### KARO and the module `agents`
+
+Several KARO notions were already in `agents`; `karo` gives them their
+logical names:
+
+| KARO | `agents` |
+|---|---|
+| ♦ φ (realisable) | `plan(K, F, Plan)` |
+| G φ (goal) | `options`: active desires that are not achieved and have a plan |
+| Com(α) (agenda) | `intentions`: `intention(Desire, Plan)` |
+| commit, uncommit | `intend`, `drop` (in `karo` they are guarded) |
+| revise | `set_belief` |
+
+`execute` drops an intention when its goal is achieved or no plan reaches
+it. In both cases I(α, φ) is false, which is exactly when KARO allows
+uncommit. Doing the first action of a committed plan leaves the rest on the
+agenda, as Prop. 3.7.15 requires.
+
+The `intend` item of an agent block is not guarded: it declares the agent's
+initial agenda (in `bdi.k` the robot starts committed to an impossible
+goal). Only the action `commit` checks the intention.
+
+### Departures from the paper
+
+- **Knowledge is read as belief.** An agent term holds the agent's beliefs
+  but no actual world, so `know(F)` is the same as `bel(F)`, and Kφ → φ
+  holds only in the agent's own view.
+- **"Not yet φ" is "not believed φ"** (¬Bφ, the epistemic reading of Herzig
+  and Longin), not the objective ¬φ.
+- **Desire is syntactic.** `des(F)` holds when `F` is the goal formula of an
+  active desire; D is not closed under implication.
+- **The agenda holds plans,** sequences of atomic actions, closed under
+  prefixes; not arbitrary action expressions.
+- **Opportunity of an atomic action** means its preconditions are known
+  (`sat_s`). Atkinson's argument scheme AS1 uses the weaker *assumable*
+  (`sat_a`); the two are kept separate.
+- **α\*** never revisits a mental state. The state space of an agent is
+  finite, so it terminates.
+- **Abilities are fixed:** an agent's abilities are the actions declared in
+  its block.
+
+---
+
+## 7. Intentions as plans: the module `bratman`
+
+The module `bratman` ([kc/lib/bratman.k](../kc/lib/bratman.k)) implements
+Bratman's theory of intention (*Intention, Plans, and Practical Reason*,
+1987), following the summary in Meyer, Broersen & Herzig, "BDI Logics"
+(2012), section 2. Bratman's theory is semi-formal: it names the properties
+of intentions without giving a logic. The module turns these properties into
+a working reasoning cycle:
+
+| Bratman | In `bratman` |
+|---|---|
+| An intention is a **high-level, partial plan** | an intention is a tree of tasks; abstract tasks start **open** |
+| It **triggers further planning**: the plan is refined into a more precise one | each step refines the first open task by a **method** |
+| Intentions are a **filter of admissibility**: "it should be possible to do all that I intend in a world in which my beliefs are true" | an option is adopted, and a method chosen, only if all intentions can still be carried out from the agent's beliefs (`consistent`) |
+| Intentions have **inertia** and resist reconsideration | a better option does not displace an intention; a chosen method is kept |
+| An intention is abandoned only when it is **achieved**, **believed impossible**, or the **end it serves is abandoned** | `reached`; `abandoned`; when the means of a task are given up, the means below it go with them |
+| Intending φ and expecting ψ from it is not intending ψ (the **dentist**) | `intends_that` covers the goals of intentions, not their expected effects (`expects`) |
+
+### The mind of an agent
+
+```prolog
+mind(K, Methods, Intentions)
+```
+
+- `K` is the agent term of an agent block (module `agents`): beliefs,
+  actions, desires, values and preferences.
+- `Methods` is a list of `method(Task, Name, Conditions, Steps)`: the
+  abstract task `Task` can be done by `Steps` when the `Conditions` are
+  known. A step is another abstract task or an action of the agent.
+- `Intentions` is a list of `bint(Desire, Tree)`. The first one is the
+  current intention. The root of the tree is the desire itself. A desire
+  without methods is refined by a plan (`plan`, module `agents`).
+
+Methods are written in the agent block:
+
+```prolog
+method journey by_train            steps buy_train_ticket, rail.
+method rail early pre train_running steps metro_to_station, train_7am.
+```
+
+`method Task Name [pre Conditions] steps S1, S2, ...` says that the
+abstract task `Task` can be done by the steps, when the conditions are known.
+An agent with methods also gets `name_methods(Ms)` and `name_mind(M)`, where
+`M = mind(K, Ms, [])` is its mind with no intention yet
+([kc/tests/methods_test.k](../kc/tests/methods_test.k)). A list of
+`method(...)` values can still be passed directly, as `bratman_test.k` does.
+
+A tree holds what is left to do:
+
+| Task | Meaning | Shown as |
+|---|---|---|
+| `prim(A)` | an action still to do | `A` |
+| `open(N)` | an abstract task not yet refined | `N?` |
+| `node(N, M, Ts)` | the task `N`, refined by the method `M`, with the subtasks `Ts` left | `N{M: ...}` |
+
+### The reasoning cycle
+
+`bratman_step(M, M1, E)` does one step and reports it as the event `E`:
+
+1. **No intention:** adopt the best admissible option (`adopted(D)`):
+   an active desire that is not achieved, not intended, and admissible,
+   ranked by the values it promotes (`worth`). If there is none, the event
+   is `waiting`.
+2. **The current intention is achieved:** drop it (`reached(D)`).
+3. **The intentions can no longer all be carried out:** give up the means of
+   the **deepest** refined task whose reconsideration makes them consistent
+   again (`reconsidered(D, Task)`). The higher-level choices are kept. If no
+   reconsideration helps, the intention is believed impossible
+   (`abandoned(D)`).
+4. **The first thing left to do is an open task:** refine it by the first
+   method whose conditions are known and that keeps all intentions
+   consistent (`refined(Task, Method)`).
+5. **The first thing left to do is an action:** do it (`did(A)`). The agent
+   believes its effects.
+
+`bratman_run(N, M, M1, Es)` repeats the step at most `N` times, until the
+agent is waiting.
+
+Other relations:
+
+| Relation | Holds when |
+|---|---|
+| `admissible(M, D)` | an intention for the desire `D` would be consistent with the current intentions and beliefs |
+| `consistent(M, Bs)` | the intentions `Bs` can be carried out one after the other, and then all their goals hold |
+| `bratman_options(M, Ds)` | `Ds` are the admissible options, best first |
+| `intended(M, D)` | there is an intention for the desire `D` |
+| `intends_that(M, F)` | `F` is the goal of an intention |
+| `intends_means(M, N)` | the task or action `N` is part of an intention |
+| `means_of(M, N, Method)` | the task `N` is refined by `Method` |
+| `expects(M, P)` | the agent believes `P` will hold once its intentions are carried out |
+| `show_task(T)` | the tree `T` as text (a function) |
+
+### An example: going to Paris
+
+[kc/tests/bratman_test.k](../kc/tests/bratman_test.k) is the example of the
+paper: "in autumn I desire to go to Paris next spring ... during the next
+months I am going to refine my high-level plan". The traveller has the
+actions `book_hotel`, `buy_train_ticket`, `metro_to_station`,
+`taxi_to_station`, `train_7am` (which makes it tired), `train_9am`,
+`buy_plane_ticket`, `taxi_to_airport`, `flight` and `go_spain`, the desire
+`paris when in_paris, hotel`, and these methods:
+
+```prolog
+methods = [
+    method("paris",   "trip",     [], ["book_hotel", "journey"]),
+    method("journey", "by_train", [], ["buy_train_ticket", "rail"]),
+    method("journey", "by_plane", [], ["buy_plane_ticket", "taxi_to_airport", "flight"]),
+    method("rail",    "early",    [cond(train_running, 1.0)], ["metro_to_station", "train_7am"]),
+    method("rail",    "late",     [cond(train_running, 1.0)], ["taxi_to_station", "train_9am"])
+].
+```
+
+The program prints each step with the intention that results:
+
+```
+adopt the intention paris                      paris?
+refine paris by trip                           paris{trip: book_hotel, journey?}
+do book_hotel                                  paris{trip: journey?}
+refine journey by by_train                     paris{trip: journey{by_train: buy_train_ticket, rail?}}
+do buy_train_ticket                            paris{trip: journey{by_train: rail?}}
+refine rail by early                           paris{trip: journey{by_train: rail{early: metro_to_station, train_7am}}}
+do metro_to_station                            paris{trip: journey{by_train: rail{early: train_7am}}}
+```
+
+The high-level plan `paris?` becomes more precise step by step: first a
+trip, then by train, then the early train.
+
+**The filter of admissibility and inertia.** After the second step, the
+traveller's wife wishes to spend the spring holidays in Spain (the derived
+desire `spain` is adopted). Spain promotes a value the traveller ranks
+higher (family > culture), and on its own it could be done, but it is not
+admissible: after the trip to Paris the traveller is no longer at home, and
+`go_spain` needs that. Paris stays intended.
+
+```
+spain is worth more than paris (family > culture)          1 > 0
+spain would be admissible without other intentions         yes
+spain is admissible given paris (filter of admissibility)  no
+paris is still intended (inertia)                          yes
+```
+
+**Side effects are not intended.** With the early train chosen, the
+traveller expects to be tired, but does not intend it:
+
+```
+intends to be in Paris with a hotel                        yes
+expects to be tired (the 7am train)                        yes
+intends to be tired                                        no
+```
+
+**Reconsidering the means, keeping the end.** A train strike
+(`train_running` becomes −1) makes the plan impossible. Reconsidering `rail`
+alone does not help, because both of its methods need trains. The deepest
+task that helps is `journey`. Its means are given up, and with them `rail`,
+which was instrumental to them. The hotel stays booked and Paris stays
+intended:
+
+```
+reconsider the means of journey (keep paris)   paris{trip: journey?}
+refine journey by by_plane                     paris{trip: journey{by_plane: buy_plane_ticket, taxi_to_airport, flight}}
+do buy_plane_ticket                            paris{trip: journey{by_plane: taxi_to_airport, flight}}
+do taxi_to_airport                             paris{trip: journey{by_plane: flight}}
+do flight                                      paris{trip: }
+achieved paris: drop the intention             -
+```
+
+**Abandoning an intention believed impossible.** If the flights are
+cancelled as well, no reconsideration helps, and the intention is abandoned:
+
+```
+abandon paris: believed impossible             -
+```
+
+The test runs with the other tests: `make test` in `kc/`.
+
+### `bratman`, `agents` and `karo`
+
+`agents` already has intentions (`intend`, `execute`), but they are flat
+plans found by search, and its options are not filtered by the other
+intentions. `bratman` adds hierarchical, partial plans, the filter of
+admissibility, and reconsideration that keeps the higher-level choices. It
+uses `agents` for beliefs, actions, desires, `worth`, `plan` and `perform`.
+
+`karo` (chapter 6) and `bratman` are independent. `karo` is a logic: it
+answers whether a formula holds. `bratman` is a reasoning cycle: it decides
+what the agent does next. Both can be accumulated in the same program.
+
+### Departures from Bratman
+
+- **Admissibility is strict.** An option inconsistent with the current
+  intentions is inadmissible. Bratman notes that "not every option that is
+  incompatible with what the agent already intends and believes is
+  inadmissible": it depends on whether the new intention could force the
+  beliefs to change. That subtlety is not modelled.
+- **Consistency is checked in order.** The intentions are carried out one
+  after the other, in the order they are held; the new option comes last.
+  Other orders, or interleavings, are not tried.
+- **Options are considered only when the agent has no intention.** An agent
+  with an intention keeps working on it; `admissible` can still be asked
+  at any time.
+- **Lookahead is bounded.** Refinement is explored to a depth of 6, and a
+  desire without methods uses `plan`, which looks for at most 6 actions.
+
+---
+
+## 8. Norms: the module `kelsen`
+
+The module `kelsen` ([kc/lib/kelsen.k](../kc/lib/kelsen.k)) implements the
+Kelsenian normative systems and the deontic operators of *Towards a Formal
+Language in Law* (Vidal-López et al. 2023, pp. 80–84). The chapter takes
+three principles from Braga, Haeusler & Santos (2017):
+
+| Principle | In `kelsen` |
+|---|---|
+| (I) individuals are norms | a norm is a value `norm(Id, System, Addressees, Modality, Target, Condition)` |
+| (II) norms are ordered by a reflexive and transitive precedence | `precedes`: the reflexive and transitive closure of the given pairs `pr(Higher, Lower)` |
+| (III) there are normative connections between norms of different systems | `connections`: the links of validity whose two norms belong to different systems |
+
+It adds the deontic operators of the OS system: O (obligation) and P
+(permission), with **(OS1) Op ≡ ¬P¬p**, and F (prohibition) = O¬.
+
+### A legal order
+
+```prolog
+lorder(Norms, Precedence, Links, BasicNorms)
+```
+
+- A **norm** has an identifier, the **system** it belongs to, its
+  **addressees** (`[]` for everyone), a **modality** (`obliged`,
+  `permitted` or `forbidden`), a **target**, and a **condition** (a goal
+  formula, kind `formula`). The target is an action, `to_do("interfere")`
+  (*ought-to-do*), or a state of affairs, `to_be(lit(ownership, -1.0))`
+  (*ought-to-be*).
+- **Precedence** pairs `pr(Higher, Lower)` rank the norms.
+- **Links** `pr(Authorising, Authorised)` say from which norm a norm derives
+  its validity: Kelsen's hierarchy of norms.
+- **Basic norms** `pr(Id, System)` are the presupposed norms (*Grundnormen*)
+  at the top of a hierarchy.
+
+### What a legal order decides
+
+| Relation | Holds when |
+|---|---|
+| `valid(O, N)`, `validity_chain(O, N, C)` | a chain of links `C` leads from a basic norm to `N` |
+| `connections(O, Cs)` | `Cs` are the links between norms of different systems |
+| `precedes(O, A, B)`, `strictly_precedes(O, A, B)` | `A` ranks at least as high as `B` (strictly higher) |
+| `applicable(O, Ag, W, X)` | the norm `X` is valid, addressed to the agent `Ag`, and its condition holds in the beliefs `W` |
+| `prevailing(O, Ag, W, X)` | `X` applies, and no opposed applicable norm strictly precedes it (*lex superior*) |
+| `antinomy(O, Ag, W, I, J)` | the prevailing norms `I` and `J` are opposed: precedence does not resolve the conflict |
+| `is_obliged`, `is_forbidden`, `is_permitted` `(O, Ag, W, T)` | the deontic status of the target `T` for `Ag` |
+| `violations(O, Ag, W, Ids)` | the prevailing norms whose forbidden state holds |
+| `complies(O, K, A)` | the agent `K` may do its action `A`: it is not forbidden, and it does not bring about a forbidden state |
+| `fulfils(O, K, A)` | the action `A` brings about a state `K` is obliged to bring about |
+| `lawful_actions(O, K, As)` | the actions of `K` that comply |
+
+Two norms are **opposed** when one forbids what the other obliges or
+permits, or when one obliges a state and the other its opposite. An
+obligation to be is treated as the prohibition of its opposite (Oφ = F¬φ).
+**Permission is the absence of prohibition** (OS1). A norm that explicitly
+permits something, and that strictly precedes a norm forbidding it, makes
+an exception to that norm.
+
+The chapter's relations $R^n_{a,g}$, the transitions a norm allows the agents
+`g`, are the actions that `complies` accepts.
+
+### Writing norms: system blocks
+
+A normative system is written as a block of its own. The norms of
+*Pierson v. Post*, from [kc/tests/norms_test.k](../kc/tests/norms_test.k):
+
+```prolog
+system new_york : fact {
+    basic constitution.
+    norm reception permits [court, livingston] does decide under constitution.
+    norm no_interference forbids pierson does interfere when malice under reception.
+    norm free_hunting permits anyone does hunt under reception.
+}
+
+system roman : fact {
+    norm occupancy obliges not ownership when not possession under reception.
+}
+
+system custom : fact {
+    norm hunters_custom obliges ownership when pursuit under reception.
+    precedence hunters_custom > occupancy.
+}
+```
+
+| Item | Meaning |
+|---|---|
+| `basic N` | `N` is a basic norm of the system |
+| `norm N obliges\|permits\|forbids T [when C] [under A]` | the norm `N`; `T` is a formula (ought-to-be) or `Who does Action` (ought-to-do, with `Who` a name, a list of names or `anyone`); `C` is a goal formula; `A` is the norm `N` derives its validity from, in this system or another (a normative connection) |
+| `precedence N1 > N2 > ...` | `N1` ranks above `N2`, and so on |
+
+A system block `s` defines `s(O)`, its legal order. The compiler checks that
+every norm named after `under` or in `precedence` is declared somewhere in
+the module.
+
+An agent block can declare which systems the agent is subject to, and norms
+of its own:
+
+```prolog
+agent court : fact uses judge { obeys new_york, roman. }
+agent livingston : fact uses judge { obeys new_york, roman, custom. }
+
+agent pierson : fact {
+    ...
+    basic conscience.
+    norm self_help permits pierson does interfere under conscience.
+    precedence no_interference > self_help.
+    obeys new_york.
+}
+```
+
+Such an agent gets `name_order(O)`: its own norms (a system named after the
+agent) and those of the systems it obeys, combined with
+`merge_orders(Os, O)`. The court and Livingston see the same facts, but
+because they obey different systems they reach different lawful verdicts:
+`[find_for_defendant]` for the court, `[find_for_plaintiff]` for
+Livingston. Pierson's own permission to interfere is overridden by the law
+of New York, so his only lawful action is `hunt`.
+
+### The model $\mathcal{K}$ = ⟨(N, <), {D, $R^n_{a,g}$, ν}⟩
+
+| Part of $\mathcal{K}$ | In `kelsen` |
+|---|---|
+| N, the norms | `norms_of(O, Ns)` |
+| <, precedence | `precedes`, `strictly_precedes` |
+| D, the domain | the agents' belief states |
+| $R^n_{a,g}$ = ∪ $\prec_i$, with $\prec_i$ ⊆ D × a × D | `norm_relation(O, N, Ks, Ts)`: the transitions `trans(Agent, W, Action, W1)` of the agents `Ks` (the group g), by the actions they have the opportunity to do (a), that the norm `N` allows (`allows`) |
+| ν, the valuation | `true_in`, the agents' beliefs |
+
+For example, $R^{\mathit{occupancy}}$ for {court, livingston} contains only
+`find_for_defendant` for each of them, because occupancy alone forbids
+ownership. $R^{\mathit{self\_help}}$ for {pierson} contains both of Pierson's actions.
+
+### $\mathcal{K}$ as a model of intuitionistic hybrid logic
+
+The chapter defines a Kelsenian normative system *as an IHL model* (p. 82).
+Its tuple and the IHL model of chapter 11 have the same components, position
+by position:
+
+| IHL model ⟨(S, ≤), {$W_s$, $\sim_s$, $\prec_s$, $\nu_s$}⟩ | Kelsen's $\mathcal{K}$ = ⟨(N, <), {D, ∅, $R^n_{a,g}$, ν}⟩ | In K |
+|---|---|---|
+| the states of knowledge S, ordered by ≤ | the norms N, ordered by < | one state per norm and per basic norm; a norm is **below** the norm it derives its validity from |
+| the worlds $W_s$ | D, the same at every norm | the agents' belief states: now (`"court:now"`), and after each action they have the opportunity to do (`"court:find_for_defendant"`) |
+| the identification $\sim_s$ | ∅ | **no worlds are identified** |
+| the accessibility $\prec_s$ | $R^n_{a,g}$ = ∪ $\prec_i$ | the transitions the norm n allows the agents |
+| the valuation $\nu_s$ | ν | what the agents believe: certainty 1 in p makes `p` true, certainty −1 makes `not_p` true |
+
+The names of the agents are nominals for their present worlds: `@court(F)`
+is `iat("court", F)`.
+
+`kelsen_model(O, Ks, F, M)` builds the model of the legal order `O` for the
+agents `Ks`. Every system block `s` also defines `s_model(Ks, F, M)`, and
+every agent `a` with norms or `obeys` defines `a_model(F, M)`, for its own
+legal order. The model is an ordinary `ihl_model`, so all of chapter 11
+applies to it: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
+
+**Two frames.** The argument `F` says which transitions a norm allows:
+
+- `cumulative`: those it allows **together with every norm its validity
+  derives from**. A higher norm sets the frame, and the lower norms narrow
+  it, so the higher norms allow at least as much. The model then grows
+  along ≤ by construction, as an IHL model must.
+- `separate`: those each norm allows **on its own**. Growth along ≤ is then
+  a legal check: `ihl_problems` reports a lower norm that permits what a
+  higher norm forbids.
+
+**What the formulas say.** At the state of a norm n:
+
+- ◊φ: some transition that n allows leads to φ, so φ can be lawfully brought
+  about under n;
+- □φ: every transition allowed under n, **and under every higher norm**,
+  leads to φ (the intuitionistic □ also looks at the later states);
+- a formula that is `persistent` holds at the higher norms as soon as it
+  holds at a lower one. For example, ◊φ is persistent: what a lower norm
+  permits, a higher one permits too.
+
+From [kc/tests/kmodel_test.k](../kc/tests/kmodel_test.k):
+
+```
+court_model(cumulative, M1)
+  states (norms): constitution, reception, no_interference, free_hunting, occupancy
+  worlds D: court:find_for_defendant, court:find_for_plaintiff, court:now
+  problems with the model: 0
+  occupancy: dia ownership                                   no
+  occupancy: dia not_ownership                               yes
+  reception: dia ownership                                   yes
+  occupancy: box not_ownership (also at higher norms)        no
+  valid: @court (dia not_ownership)                          yes
+  persistent: dia ownership                                  yes
+livingston_model(cumulative, M2)
+  hunters_custom: dia ownership                              yes
+  hunters_custom: dia not_ownership                          no
+```
+
+Under occupancy the court cannot lawfully bring about ownership; under the
+higher norm `reception`, which does not decide the question, it can. For
+Livingston, under the custom, it is the other way round.
+
+**An invalid norm.** A village custom, declared under `no_interference`,
+that permits Pierson to interfere:
+
+```prolog
+system village : fact {
+    norm village_custom permits pierson does interfere under no_interference.
+}
+```
+
+In the `separate` frame, the model breaks the growth condition, and
+`ihl_problems` says where:
+
+```
+the access pierson:now -> pierson:interfere at village_custom is lost at no_interference
+```
+
+In Kelsen's terms, the custom permits what the norm it claims to derive its
+validity from forbids. In the `cumulative` frame the same transition is
+simply not allowed at `village_custom`, and the model has no problems.
+
+### An example: *Pierson v. Post*
+
+[kc/tests/kelsen_test.k](../kc/tests/kelsen_test.k) sets two norms against
+each other:
+
+```prolog
+norm("occupancy", "roman", [], obliged, to_be(lit(ownership, -1.0)), lit(possession, -1.0)),
+norm("hunters_custom", "custom", [], obliged, to_be(lit(ownership, 1.0)), lit(pursuit, 1.0)),
+```
+
+Occupancy, from Roman law, says that without possession there is no
+ownership. The custom of hunters says that pursuit gives ownership. The
+court believes `pursuit, not possession` and can `find_for_plaintiff`
+(ownership) or `find_for_defendant` (no ownership). The basic norm is the
+constitution of New York, and the norm `reception` (the courts apply the
+common law) derives from it. The result depends on the legal order:
+
+| Legal order | Result |
+|---|---|
+| **A.** Occupancy derives from `reception`; the custom derives from nothing | the custom is not valid; O ¬ownership, F ownership, ¬P ownership (OS1); lawful: `[find_for_defendant]` |
+| **B.** The custom is recognised too, with no precedence | antinomy `hunters_custom / occupancy`; axiom D (O p → P p) fails; lawful: `[]` |
+| **C.** Occupancy precedes the custom (Tompkins) | no antinomy; lawful: `[find_for_defendant]` |
+| **D.** The custom precedes occupancy (Livingston) | O ownership; lawful: `[find_for_plaintiff]` |
+
+The test also shows:
+- the chain of validity `[constitution, reception, occupancy]`;
+- the normative connections (from `reception` in the system `new_york` to
+  norms of `roman` and `common_law`);
+- addressees (interfering is forbidden to `pierson`, not to `post`);
+- transitive and reflexive precedence;
+- `violations`: after `find_for_plaintiff`, order D has no violation, and
+  order A is violated by `occupancy`.
+
+### Departures from the chapter
+
+- **The model tuple.** The chapter does not say what ∅ is. Read against
+  the IHL model it is defined as, it stands where ∼ stands: no worlds are
+  identified (see "$\mathcal{K}$ as a model of intuitionistic hybrid logic"). The
+  domain D is the agents' belief states, now and after one action; longer
+  courses of action are not part of it.
+- **The order.** The chapter calls < precedence. The model orders the norms
+  by validity (`under`), which is Kelsen's hierarchy. The conflict ranking
+  (`precedence a > b`) decides conflicts between norms that apply, and is
+  not part of the order of the model.
+- **Actions are unlabelled in the model.** $\prec_i$ ⊆ D × a × D carries the action
+  a, but IHL's ≺ is a plain relation. The action is recorded in the name of
+  the world it leads to (`"court:find_for_defendant"`).
+- **Only OS1 is from the chapter.** The rest of the OS system is not
+  axiomatised. Axiom D (O p → P p) holds exactly when there is no antinomy,
+  as the test shows.
+- **Obligations to act** are checked when asked (`is_obliged`). There is no
+  record of past actions, so an unfulfilled obligation to act is not
+  reported as a violation; violations are about states.
+- **Conflicts** are resolved only by precedence (*lex superior*). *Lex
+  posterior* and *lex specialis* can be expressed as precedence pairs.
+
+---
+
+## 9. Nominals and time: the module `hybrid`
+
+The module `hybrid` ([kc/lib/hybrid.k](../kc/lib/hybrid.k)) adds the
+nominals and the satisfaction operator @ of hybrid logic, and time, to the
+mental states of an agent (*Towards a Formal Language in Law*, pp. 80–81 and
+84). A **nominal** is a proposition true at exactly one world, and **@a φ**
+says that φ is true at the world `a` names. Read as moments, nominals give
+"at five o'clock the robot is holding the cup", and the belief of agent g
+at time t, **$\mathrm{Bel}_g^t$ φ**, as in AGENT-0.
+
+A **timeline** is a list of named mental states, earliest first:
+
+```prolog
+[moment("four", K4), moment("five", K5), moment("six", K6)]
+```
+
+Its worlds are the moments, and later moments are accessible from earlier
+ones. `run_timeline(K, Names, Acts, H)` builds one by doing KARO actions
+(chapter 6), and `timeline(Names, States, H)` names given states.
+
+| Formula | Holds at a moment when |
+|---|---|
+| `here(F)` | the KARO formula `F` holds in that moment's mental state |
+| `nom(A)` | the moment is the one named `A` |
+| `htrue`, `hnot`, `hand`, `hor`, `himp` | as usual |
+| `sat(A, F)` | @A(F): `F` holds at the moment named `A` |
+| `future(F)`, `henceforth(F)` | `F` holds at some / every later moment (◊ and □) |
+| `past(F)`, `sofar(F)` | `F` holds at some / every earlier moment |
+
+| Relation | Meaning |
+|---|---|
+| `hsat(H, I, F)` | `F` holds at the `I`-th moment of `H` |
+| `at_moment(H, A, F)` | @A(F), asked from anywhere |
+| `bel_at(Hs, G, T, F)` | Bel_G^T F: in the timeline of agent `G` (`history(G, H)` in `Hs`), at moment `T`, `G` believes `F` |
+| `well_named(H)` | every moment has its own name, so nominals name one moment only |
+
+[kc/tests/hybrid_test.k](../kc/tests/hybrid_test.k) is the chapter's
+example. A robot picks up the cup at four and puts it down at five; a
+watcher looks away and keeps its first beliefs:
+
+```
+@five holding                                                  yes
+@six holding                                                   no
+at four: future holding                                        yes
+@four future (six and not holding)                             yes
+Bel_robot^five holding                                         yes
+Bel_watcher^five holding                                       no
+a timeline four, four is well named                            no
+```
+
+KARO formulas work at any moment: `@five O put_down` is yes, and `@four O
+put_down` is no, because the robot has the cup only at five.
+
+### Moments in agent blocks
+
+A timeline can also be declared in the agent block, with a `moment` item
+for each nominal ([kc/tests/moments_test.k](../kc/tests/moments_test.k)):
+
+```prolog
+agent robot : fact {
+    believe cup_on_table, not holding_cup.
+    ...
+    moment four.
+    moment five : holding_cup, not cup_on_table.
+    moment six  : cup_on_table, not holding_cup.
+}
+```
+
+`moment Name : beliefs` names a moment, in the order written. Its beliefs
+are those of the moment before (the first starts from the block's
+beliefs), changed by its own. The agent gets `name_timeline(H)`, a timeline
+for `hsat`, `at_moment` and `bel_at`. A name used twice is a compile-time
+error, because a nominal names one moment only.
+
+### The symbol @
+
+Nominals can be written with `@`, as in hybrid logic
+([kc/tests/nominals_test.k](../kc/tests/nominals_test.k)):
+
+| Written | Stands for | Meaning |
+|---|---|---|
+| `@five` | `nom("five")` | the nominal: true at the moment `five` only |
+| `@five(F)` | `sat("five", F)` | `F` holds at the moment `five` |
+| `@five : holding_cup` (in an agent block) | `moment five : holding_cup` | declares the moment |
+
+```prolog
+agent robot : fact {
+    ...
+    @four.
+    @five : holding_cup, not cup_on_table.
+    @six  : cup_on_table, not holding_cup.
+}
+
+hsat(H, 1, @five(here(holding)))                         -- yes: the same as at_moment(H, "five", ...)
+hsat(H, 1, @four(future(@six)))                          -- yes
+hsat(H, 1, @four(future(hand(@five, here(holding)))))    -- yes
+```
+
+The formula after a nominal is always in parentheses, `@five(F)`. Writing
+`@five F` is a syntax error.
+
+**Departures.** Nominals are primitive, as in Braüner & de Paiva. The
+chapter's operator Q, which turns a proposition into a nominal, is part of
+the model blocks of chapter 11. Time is linear and discrete: the moments of
+a timeline.
+
+---
+
+## 10. Intention as persistent goal: the module `cl`
+
+The module `cl` ([kc/lib/cl.k](../kc/lib/cl.k)) implements Cohen and
+Levesque's logic of intention, which the chapter adopts (pp. 82–83) and
+Meyer, Broersen & Herzig (2012, §2.1) present. Cohen and Levesque reduce
+intention to belief, realistic preference, time and action:
+
+| Operator | Definition |
+|---|---|
+| AGoal φ, achievement goal | Pref F φ ∧ Bel ¬φ |
+| PGoal φ, persistent goal | AGoal φ ∧ (AGoal φ) U (Bel φ ∨ Bel G¬φ) |
+| Intend φ | PGoal φ ∧ Bel F ∃α Happ α φ |
+
+Their time is linear: a run is one history. In `cl`, a **run** is a finite
+list of points `tp(Mind, Happening)`. Each point holds a mind (module
+`bratman`, chapter 7) and what happened next: a step of the agent,
+`by(Event)`, or a change in its environment, `env(Text)`.
+`cl_record(N, M, Ps, M1)` and `cl_record_all(M, Ps)` record the agent's own
+steps. A run with outside changes is put together with `append`.
+
+| Formula | Holds at a point when |
+|---|---|
+| `cbel(F)` | Bel F: `F` holds in the agent's beliefs |
+| `ctrue`, `cnot`, `cand`, `cor`, `cimp` | as usual |
+| `cnext(F)`, `cev(F)`, `calways(F)` | X, F, G over the rest of the run (F and G include the present) |
+| `cuntil(F, G)` | F U G, the **weak** until: it also holds if `F` holds to the end of the run |
+| `chapp(A, F)` | Happ A F: the agent does `A` next, and then `F` |
+| `cpref_ev(F)` | Pref F φ: `F` holds at some point of the future the agent **expects**, which is its own steps from its beliefs, with no outside change. The present is included, so Bel φ → Pref F φ (realism) |
+| `cout_of_reach(F)` | Bel G¬φ: `F` is not believed, and no plan reaches it |
+| `cachievable(F)` | Bel F ∃α Happ α φ: some plan of the agent's own actions reaches `F` |
+| `cagoal(F)`, `cpgoal(F)`, `cintend(F)` | as defined above |
+
+`clsat(T, I, F)` holds when `F` holds at the `I`-th point of the run `T`.
+
+### An example: three runs to Paris
+
+[kc/tests/cl_test.k](../kc/tests/cl_test.k) records three runs of the Paris
+traveller of chapter 7:
+
+| Run | At the start | Why |
+|---|---|---|
+| 1. A train strike after seven steps; the traveller flies | Intend paris: **yes** | the goal persists until it is believed achieved |
+| 2. The flights are cancelled as well | Intend paris: **yes**; at the end, Bel G¬paris | the goal persists until it is out of reach |
+| 3. The traveller loses interest after three steps | AGoal paris: yes; PGoal and Intend paris: **no** | the goal is dropped while it is neither achieved nor out of reach |
+
+The same first steps lead to different verdicts. For Cohen and Levesque,
+whether the agent *intends* something depends on the actual future of the
+run, not only on its present state.
+
+The test also checks:
+- G (Intend paris → Bel ¬paris), a theorem of Cohen and Levesque;
+- Happ book_hotel (Bel hotel), at the point where the hotel is booked.
+
+**The side effect.** In run 1 the traveller first chooses the 7am train,
+which makes it tired. Cohen and Levesque's realistic preference makes the
+expected side effect an achievement goal (AGoal tired: yes), and here it
+persists until the strike puts it out of reach, so **Intend tired: yes**.
+The module `bratman` *expects* tiredness but does **not** intend it. This is
+the difference Bratman insisted on: intention cannot be reduced to belief
+and desire (Meyer et al., §2). Cohen and Levesque reject the general
+principle that an agent intends what it believes its intention leads to.
+But in a run where the side effect persists, their definitions still count
+it as intended.
+
+### Departures from Cohen and Levesque
+
+- **Runs are finite.** F, G and U range over the rest of the run, and U is
+  the weak until. Cohen and Levesque use infinite linear time.
+- **Preference is the expected future.** Pref is read as the future the
+  agent expects from its own steps (module `bratman`), not as a set of
+  chosen worlds.
+- **Bel G¬φ is "no plan reaches it"**, with the plan bounded to 6 actions.
+- **One agent per run.** Bel and Pref are those of the agent whose minds
+  the run holds.
+
+---
+
+## 11. Intuitionistic hybrid logic: the module `ihl`
+
+The module `ihl` ([kc/lib/ihl.k](../kc/lib/ihl.k)) is a model checker for
+intuitionistic hybrid logic (IHL) on finite models. These are the models the
+chapter uses for normative systems (p. 82), from Braüner & de Paiva (2006):
+
+```
+K = ((S, ≤), {W_s, ∼_s, ≺_s, ν_s} for s ∈ S)
+```
+
+**S** are **states of knowledge**, preordered by ≤. At each state s:
+- $W_s$ are the possible worlds known;
+- $\sim_s$ identifies worlds;
+- $\prec_s$ is the accessibility relation;
+- $\nu_s$ is the valuation.
+
+Everything grows along ≤. An assignment gives each nominal a world. The
+module does not depend on `agents`: a model is plain data.
+
+```prolog
+ihl(Order, States, Assignment)
+  Order        pr(S, T): S ≤ T  (closed reflexively and transitively)
+  States       kstate(S, Worlds, Same, Access, Valuation)
+                 Same pr(D, E): D ∼ E  (closed to an equivalence)
+                 Access pr(D, E): D ≺ E;   Valuation pr(Prop, World)
+  Assignment   pr(Nominal, World)
+```
+
+Formulas are `iprop(P)`, `inom(A)`, `itop`, `ibot`, `iand`, `ior`, `iimp`,
+`ineg`, `ibox`, `idia`, `iat(A, F)` (@A(F)) and `isingle(P)` (Q p). At a
+state s and a world d:
+
+| Formula | Holds when |
+|---|---|
+| p | d ∈ $\nu_s$(p) |
+| a | d $\sim_s$ g(a) |
+| A → B | at every t ≥ s, if A holds at (t, d) then B does |
+| ¬A | A → ⊥ |
+| □A | at every t ≥ s and every e with d ≺_t e, A holds at (t, e) |
+| ◊A | for some e with d $\prec_s$ e, A holds at (s, e) |
+| @a A | A holds at (s, g(a)) |
+| Q p | p denotes a single world (one ∼-class) at s and at every t ≥ s |
+
+| Relation | Meaning |
+|---|---|
+| `isat(M, S, D, A)` | `A` holds at the state `S` and the world `D` |
+| `forces(M, S, A)` | `A` holds at every world of `S` |
+| `ihl_valid(M, A)` | `A` holds everywhere in `M` |
+| `persistent(M, A)` | what holds at a state still holds at every later one |
+| `ihl_problems(M, Ps)` | the conditions of a model that `M` breaks (none for a model): growth along ≤, ∼ a congruence for ≺ and ν, nominals naming known worlds |
+
+### An example: what the court knows
+
+In [kc/tests/ihl_test.k](../kc/tests/ihl_test.k):
+- the states of knowledge are the stages of a trial, `s0` before the
+  evidence and `s1` after it;
+- the worlds are accounts of what happened;
+- the nominal `actual` names the account that is true.
+
+At `s1` a third account `c` turns out to be the same as `b` (b ∼ c), and
+possession is established in the actual account.
+
+```
+s0, a: possession or not possession                            no
+s1, a: possession or not possession                            yes
+s0, a: not not possession -> possession                        no
+valid: possession -> not not possession                        yes
+s0: @actual possession                                         no
+s1: @actual possession                                         yes
+s1, c is account_b  (b ~ c)                                    yes
+```
+
+Excluded middle fails before the evidence: possession is not yet
+established, and not yet ruled out, because it may be established later.
+Double-negation elimination fails, while its converse is valid. Both are
+the signature of intuitionistic logic. A structure in which `s1` forgets
+the account `b` is not a model, and `ihl_problems` says why:
+
+```
+W_s0 is not included in W_s1 (b)
+pursuit at b holds at s0 but not at s1
+the access a -> b at s0 is lost at s1
+```
+
+### Model blocks
+
+A model can be written as a block. The model grows monotonically **by
+construction**: a state that `extends` another has its worlds, and
+everything declared at it. The trial above, as a block
+([kc/tests/model_test.k](../kc/tests/model_test.k)):
+
+```prolog
+model trial {
+    state s0 knows a, b.
+    state s1 extends s0 knows c.
+    a sees a, a sees b in s0.
+    a sees c in s1.
+    same b, c in s1.
+    holds pursuit at a, b in s0.
+    holds pursuit at c in s1.
+    holds possession at a in s1.
+    nominal actual = a, account_b = b.
+
+    formula lem        : possession or not possession.
+    formula dne        : not not possession implies possession.
+    formula at_actual  : @actual(possession).
+    formula q_possession : single possession.
+    formula q_actual   : single possession implies @actual(possession).
+}
+```
+
+| Item | Meaning |
+|---|---|
+| `state S [extends S1, ...] [knows W1, ...]` | a state of knowledge above `S1, ...` (S1 ≤ S), with the worlds `W1, ...` as well as those of `S1, ...` |
+| `W1 sees W2, ... in S` | accessibility ≺_S |
+| `same W1, W2, ... in S` | identification ∼_S |
+| `holds P at W1, ... in S` | the valuation ν_S |
+| `nominal A = W, ...` | the assignment of nominals to worlds |
+| `formula Name : F` | a named formula |
+
+Formulas use `and`, `or`, `implies`, `not`, `box` (□), `dia` (◊), `@a(F)`,
+`top`, `bot` and `single p` (Q). A name is a nominal if it is declared with
+`nominal`, and a proposition otherwise. A nominal can also be written `@a`,
+which makes it visibly a nominal: `@actual`, `dia not @actual`,
+`@actual(not possession)`.
+
+The block `trial` defines `trial(M)`, the model, and `trial_formula(Name,
+F)`, its formulas. The compiler checks that:
+- every world named at a state is a world of that state;
+- every nominal names a world of every state;
+- every state extended is declared before;
+- every `@a` names a declared nominal.
+
+`ihl_problems` then only has the congruence conditions on ∼ left to check.
+
+A Kelsenian normative system can also be turned into an IHL model, with
+`kelsen_model` and the generated `s_model` and `a_model`. Chapter 8 ("$\mathcal{K}$ as a
+model of intuitionistic hybrid logic") explains how.
+
+**The operator Q.** The chapter defines Q by Qp = □◊p ∧ ∀q (□(p → q) ∨
+□(p → ¬q)): "Q says that p denotes a singleton set" (p. 81). The quantifier
+∀q ranges over propositions, so `single p` is evaluated by that meaning: p
+holds at exactly one world, up to ∼, at the state and at every later one. In
+the trial, `single possession` is false at s0 (possession is not yet
+established anywhere) and true at s1, while `single pursuit` is false (it
+holds at a and at b ∼ c). `single possession implies @actual(possession)`
+is valid: once possession denotes a single world, that world is the actual
+one.
+
+**Departures.** The clauses above follow Braüner & de Paiva's birelational
+semantics, as the chapter summarises it. The chapter does not give the
+clauses for → and □ itself, so they should be checked against that paper.
+Q is evaluated by its intended meaning, not by its second-order formula.
+Models are finite. The chapter's topos semantics, of which these models are
+the finite case, is not implemented.
+
+### Agents and communication: `mkstate` and `comm_ihl_model`
+
+A state can also be written `mkstate(S, Worlds, Same, Edges, Eqs, Val)`.
+It adds two things for several agents over the same worlds:
+
+```prolog
+mkstate(S, Worlds, Same, Edges, Eqs, Val)
+  Edges   iedge(D, Ag, Act, E): the agent Ag, by the action Act, goes from D to E
+  Eqs     ieq(Ag, D, E):        the agent Ag cannot tell D from E
+```
+
+| Formula | Holds at (s, d) when |
+|---|---|
+| `ibox_act(Ag, Act, A)` ([Ag:Act] A) | at every t ≥ s and every e with an edge d -(Ag:Act)-> e at t, A holds at (t, e) |
+| `idia_act(Ag, Act, A)` (⟨Ag:Act⟩ A) | for some edge d -(Ag:Act)-> e at s, A holds at (s, e) |
+| `ibox_ag`, `idia_ag` ([Ag], ⟨Ag⟩) | the same, over every action of Ag |
+| `iknow(Ag, A)` ($K_{\mathit{Ag}}$ A) | at every t ≥ s and every e that Ag cannot tell from d at t, A holds at (t, e) |
+| `iep_dia(Ag, A)` | for some e that Ag cannot tell from d at s, A holds at (s, e) |
+
+"Cannot tell from" is `ieq` for that agent, together with ∼, closed to an
+equivalence (`ep_same`).
+
+**No agent enters another agent's world.** All agents share the worlds of a
+state. What differs is which relations each may follow: an agent follows
+only the edges labelled with its own name, and knows only what holds in
+every world it cannot tell apart. The operator @ (`iat`) reaches any world
+from anywhere, but it carries no agent: it is the observer's question, not
+an agent's access.
+
+**Communication.** `comm_ihl_model` builds a model in which agents tell one
+another propositions:
+
+```prolog
+comm_ihl_model(InitState, Worlds, Edges, Val, Obs, Steps, Noms, M)
+  Obs     pr(Ag, Props): the propositions Ag observes at the start
+  Steps   comm_step(Next, Sender, Receiver, Prop): Sender tells Receiver Prop,
+          and Next is the state after it
+```
+
+1. At each state, the agent Ag cannot tell D from E exactly when D and E
+   agree on every proposition Ag observes (`build_ieqs`).
+2. Each `comm_step` makes a new state above the last one, in which `Prop`
+   joins the Receiver's observed propositions. The pairs of worlds the
+   Receiver cannot tell apart are rebuilt; there are now the same or fewer.
+3. So what an agent knows only grows along ≤, and `ihl_problems` checks that
+   the result is a model.
+
+Communication therefore does not give the Receiver the Sender's worlds: both
+had the worlds all along. It removes the Receiver's uncertainty between
+them.
+
+**Departures and limits.**
+- The sender is not checked: the model does not require the Sender to know
+  `Prop`, and it does not record who said it.
+- Only a proposition passes. Edges, decisions and values do not change;
+  changing an agent's beliefs and intentions belongs to the agent layer
+  (`set_belief`, `drop`, `intend`).
+- Nothing turns the messages of the π-calculus into `comm_step`s; a program
+  that wants both must record its messages and build the steps from them.
+
+Example 5 at the end of this manual shows both layers on one exchange
+between two judges.
+
+---
+
+## Appendix A. A suggested alternative syntax
+
+> **Status:** a proposal for discussion. It is **not implemented**; K uses
+> the notation described in the chapters above.
+
+This appendix describes an alternative notation for K's connectives, in
+which `.` means "and", `|` means "or" and `;` ends a clause, and compares its
+readability with the current notation.
+
+### The symbols
+
+| Meaning | Current K | Alternative |
+|---|---|---|
+| and | `,` | `.` |
+| or | `;` | `\|` |
+| end of a clause | `.` | `;` |
+| parallel composition | `\|` | a new symbol, e.g. `\|\|` |
+| separator of arguments, list elements, agent items | `,` | `,` (unchanged: `f(a, b)`, `[a, b]`, `believe p, q`) |
+
+### Side by side
+
+```prolog
+-- current
+grandparent(G, C) :- parent(G, P), parent(P, C).
+relative(X, Y) :- ancestor(X, Y) ; ancestor(Y, X).
+abs(X, Y) :- ( X < 0 -> Y is 0 - X ; Y = X ).
+det --> [the] ; [a].
+consumer(C) :- C ? X, print(X), consumer(C).
+main :- nu c\ (producer(c, 5) | consumer(c)).
+
+-- alternative
+grandparent(G, C) :- parent(G, P) . parent(P, C);
+relative(X, Y) :- ancestor(X, Y) | ancestor(Y, X);
+abs(X, Y) :- ( X < 0 -> Y is 0 - X | Y = X );
+det --> [the] | [a];
+consumer(C) :- C ? X . print(X) . consumer(C);
+main :- nu c\ (producer(c, 5) || consumer(c));
+```
+
+### What would get better
+
+- **`|` for "or" is widely understood.** It means "or" in BNF, in regular
+  expressions and in C's `||`, and K already uses it for alternatives in
+  `kind t ::= a | b`. Kinds, DCG alternatives and disjunction would share one
+  symbol for one idea.
+- **`.` for "and" reads like the π-calculus.** `C ? X . print(X) . consumer(C)`
+  is almost literally the prefix notation `c(x).print(x).consumer(c)`. This
+  fits K's central idea that a process is a goal and that "and" is
+  sequencing.
+- **`;` gives clause ends a distinct mark**, separate from punctuation inside
+  clauses.
+- **Each symbol would have one job.** Commas would only separate items
+  (arguments, list elements, agent items).
+
+### What would get worse
+
+- **Familiarity.** Readers who know Prolog, λProlog or Mercury read `.` as
+  "end" and `;` as "or". Code from the books K builds on (Miller & Nadathur;
+  the Mercury and Prolog literature) would need translating, and mixing the
+  two habits invites mistakes.
+- **Parallel composition loses `|`.** `||` works, and it suggests "side by
+  side", but the π-calculus's own symbol would then mean "or".
+- **Dots in the middle of long bodies** look like sentence ends at first
+  glance, especially with one goal per line:
+
+  ```prolog
+  pursue_n(N, K, K1, Es) :-
+      deliberate(K, K0) .
+      execute(K0, K2, E) .
+      ( E = idle -> K1 = K2 . Es = [] | pursue_n(N - 1, K2, K1, Es1) . Es = [E | Es1] );
+  ```
+
+  One gets used to it, as to `;` in C, but it reads differently from the rest
+  of the logic-programming family.
+- **`|` in lists.** `[H | T]` keeps its meaning inside brackets, so readers
+  see `|` mean "or" outside brackets and "the rest of the list" inside them.
+
+### Technical feasibility
+
+There is no real obstacle:
+
+- with `;` as the clause terminator, `.` is free to mean "and", and no
+  layout (indentation) rule is needed to tell the two apart;
+- real numbers stay distinct: a real needs a digit right after the dot
+  (`1.5`), while "and" is written `a . b` or `a.b` between goals;
+- `-->`, `::=`, the abstraction `\` and `--` comments are unaffected.
+
+The cost is in conversion: the lexer and the reader, the grammar document,
+this manual, the library, the examples and tests, and the VS Code extension.
+
+### Assessment
+
+| Part | Readability |
+|---|---|
+| `.` for "and" | better for process and agent code; unusual for logic code |
+| `\|` for "or" | better: consistent with BNF and with K's own kind declarations |
+| `;` as the end of a clause | neutral |
+| `\|\|` for parallel composition | acceptable, but departs from the π-calculus |
+
+Overall, the alternative is consistent and slightly more readable for
+**process and agent code**, and less familiar to readers with a **Prolog
+background**, who include the sources K builds on. Which notation suits K
+better depends on who its readers are.
+
+
+---
+
+## Appendix B. Semantic similarity between concepts (Wu-Palmer)
+
+> **Status:** a suggestion for further analysis. It is **not implemented**,
+> and no change to the compiler, the library or the examples will be made
+> before the analysis of **knowledge graph embeddings** and **quiver
+> representations** (see the end of this appendix) is done.
+
+At present, K agents compare concepts only by unification: two desires, values
+or factors are the same if and only if their names are identical. This
+appendix sketches how a graded measure of similarity, Wu-Palmer similarity,
+could be used in K, and what remains to be decided.
+
+### The measure
+
+Wu & Palmer (1994) measure the similarity of two concepts in a taxonomy (an
+*is-a* hierarchy) by the depth of their **least common subsumer** (LCS), the
+most specific concept that is an ancestor of both:
+
+$$
+\mathrm{sim}_{WUP}(c_1, c_2) = \frac{2 \cdot \mathrm{depth}(\mathrm{LCS}(c_1, c_2))}{\mathrm{depth}(c_1) + \mathrm{depth}(c_2)}
+$$
+
+where `depth` counts the nodes from the root (the root has depth 1).
+
+- The value lies in (0, 1]; a concept compared with itself scores 1.
+- It never reaches 0, since every pair shares at least the root.
+- Pairs that meet deep in the hierarchy score higher than pairs that meet
+  near the root.
+- It uses only the structure of the taxonomy (no corpus statistics, unlike
+  the measures of Resnik or Lin), and it is symmetric.
+
+Example, with a small taxonomy of values:
+
+```
+value                      depth 1
+└── wellbeing              depth 2
+    ├── safety             depth 3
+    │   └── security       depth 4
+    └── health             depth 3
+```
+
+| Pair | LCS | Similarity |
+|---|---|---|
+| `safety`, `security` | `safety` (3) | 2·3 / (3+4) ≈ 0.86 |
+| `security`, `health` | `wellbeing` (2) | 2·2 / (4+3) ≈ 0.57 |
+| `safety`, `health` | `wellbeing` (2) | 2·2 / (3+3) ≈ 0.67 |
+
+### A sketch in K
+
+The measure fits K as an ordinary library module over an `isa` relation.
+No change to the compiler would be needed; `int_to_real` from the built-ins
+does the conversion.
+
+```prolog
+module taxonomy.
+accumulate lists.
+
+type isa     string -> string -> o.          -- isa(Child, Parent)
+type depth   string -> int -> o.             -- the root has depth 1
+type lcs     string -> string -> string -> o.
+type wup     string -> string -> real -> o.
+
+wup(C1, C2, S) :-
+    lcs(C1, C2, L), depth(L, DL), depth(C1, D1), depth(C2, D2),
+    S is 2.0 * int_to_real(DL) / int_to_real(D1 + D2).
+```
+
+`lcs` would collect the ancestors of both concepts and keep the shared
+ancestor of greatest depth.
+
+### Where it could be used
+
+**In Atkinson's theory** ([atkinson.k](../atkinson/atkinson.k)):
+
+| Place | Now | With similarity |
+|---|---|---|
+| AS1: matching desires and values (`desire`, `vlink`) | exact names | two agents with different vocabularies (`safety` and `security`) are treated as agreeing when the similarity is at least a threshold θ |
+| Objections with an alternative desire *e* or value *w* (2f, 2g, 3c–3f, 4c, 4d) | the alternative is given by hand | the most similar desires or values, other than the target's, are proposed as candidate alternatives |
+| Audiences in value-based argumentation frameworks | strict orderings of values | values that are close to each other could share a rank |
+| Critical questions of AS2 | yes or no | the similarity could serve as a degree of confidence, or be cut back to yes/no by θ |
+| Case-based reasoning (Atkinson & Bench-Capon 2005) | [pierson.k](../atkinson/pierson.k) reasons about a single case | with several precedents, they could be ranked by the similarity of their factors to the current case |
+
+**In the process layer (π-calculus).** When an agent receives over a channel
+a name it does not know, it could look for the closest concept in its own
+taxonomy instead of failing:
+
+```prolog
+C ? Concept, not(known(Concept)),
+best_match(Concept, Mine, S), S >= 0.8, ...
+```
+
+This would give agents a simple form of **ontology alignment** at the moment
+they communicate: the mobile names of the π-calculus would get a semantic
+fallback.
+
+### Open decisions
+
+1. **Source of the taxonomy:** hand-written `isa` facts for each example, or
+   an external resource (e.g. WordNet) loaded at run time.
+2. **The threshold θ:** global, per agent (a parameter of ⟨W, A, D, V⟩), or
+   per audience.
+3. **Library or language feature:** a plain library relation (no compiler
+   change), or a built-in *soft unification* `X ~= Y` that succeeds when the
+   similarity of `X` and `Y` is at least θ.
+4. **First showcase:** which example should show it first.
+
+### Analysis needed before going further
+
+Wu-Palmer works only on a **tree or partial order** with a single relation
+(*is-a*). Two more general frameworks should be analysed first, because they
+may replace it or contain it as a special case:
+
+- **Knowledge graph embeddings** (e.g. TransE, RESCAL, DistMult, ComplEx,
+  RotatE): entities and relations of a multi-relational graph are mapped to
+  vectors, matrices or rotations, and similarity becomes a geometric
+  quantity. Questions: can the beliefs, desires and values of an agent be
+  embedded this way, and does a vector similarity serve the uses above
+  better than a taxonomic one? How would learned (numeric) embeddings sit
+  with K's logical, proof-based semantics?
+- **Quiver representations:** a knowledge graph is a quiver (a directed
+  multigraph); a representation assigns a vector space to each vertex and a
+  linear map to each arrow. Several embedding models can be read as
+  representations of a quiver, and an *is-a* taxonomy is a particular
+  quiver. Questions: does this give a common formal ground for the taxonomy,
+  the embeddings and K's kinds and types; and can the communication structure
+  of a system of agents (processes as vertices, channels as arrows) be
+  studied with the same tools?
+
+The outcome of that analysis decides whether Wu-Palmer is implemented as
+described here, generalised, or replaced.
+
+---
+
+## Complete Examples
+
+### Example 1: Autonomous Legal Agent (*Pierson v. Post* BDI Reasoning)
+
+This program models a judge agent (`tompkins`) reasoning about the *Pierson v. Post* fox-hunting case using the BDI cycle. It demonstrates beliefs with certainty, actions with pre- and post-conditions, desires and values, intentions, and message-driven `execute` steps.
+
+```prolog
+module court.
+accumulate lists.
+
+kind fact ::= pursuit | possession | ownership | plaintiff | defendant.
+
+kind command ::= decide (channel string)
+               | ask fact (channel real)
+               | act (channel event).
+
+agent tompkins : fact receives command {
+    believe pursuit, not possession.
+    unknown ownership.
+
+    action find_for_defendant post defendant, not plaintiff.
+    action find_for_plaintiff pre ownership post plaintiff, not defendant.
+
+    desire clear_law when not ownership, defendant.
+    desire settled when plaintiff ; defendant.
+
+    clear_law promotes less_litigation by 1.0.
+    prefer less_litigation.
+
+    intend settled.
+
+    on(decide(Reply), K, K1) :-
+        perform("find_for_defendant", K, K1),
+        Reply ! "find_for_defendant".
+
+    on(ask(P, Reply), K, K) :-
+        world(K, W),
+        cert(W, P, C),
+        Reply ! C.
+
+    on(act(Reply), K, K1) :-
+        deliberate(K, K0),
+        execute(K0, K1, E),
+        Reply ! E.
+}
+
+type main o.
+main :-
+    tompkins(K),
+    print("Initial agent state: "), print(K), nl,
+    nu inbox\ nu r1\ nu r2\ nu r3\ (
+        tompkins_start(inbox),
+        inbox ! decide(r1),
+        r1 ? Decision,
+        printf("Decision rendered: %s\n", [s(Decision)]),
+        inbox ! ask(defendant, r2),
+        r2 ? Cert,
+        printf("Certainty of defendant: %.1f\n", [r(Cert)]),
+        inbox ! act(r3),
+        r3 ? Event,
+        print("BDI Execution Event: "), print(Event), nl
+    ).
+```
+
+The program prints:
+1. The agent's initial knowledge base.
+2. `"find_for_defendant"` — the decision rendered.
+3. `1.0` — the agent's certainty that `defendant` holds after the action.
+4. `succeeded "settled"` — the agent's committed intention `settled` (plaintiff *or* defendant) has been achieved; `execute` returns `succeeded`.
+
+The full version of this example is `kc/tests/court.k`.
+
+---
+
+### Example 2: Concurrent Producer-Consumer with π-Calculus Name Passing
+
+This program shows how π-calculus name passing works in K. The `worker` process receives `work` messages carrying a task integer and a fresh **reply channel** allocated by the caller. The caller allocates a fresh channel per request with `nu`, sends it inside the message, and then receives the result on that same channel — a classic mobile name pattern.
+
+```prolog
+module pipeline.
+accumulate lists.
+
+kind message ::= work int (channel int) | done.
+
+type worker  channel message -> o.
+worker In :-
+    In ? Msg,
+    (if (Msg = work Task Reply) then
+        (Reply ! (Task * Task), worker In)
+    else true).
+
+type main o.
+main :-
+    nu job_ch\ (
+        spawn (worker job_ch),
+        nu res1\ nu res2\ (
+            job_ch ! work 7 res1,
+            res1 ? Ans1,
+            printf("7^2 = %d\n", [i(Ans1)]),
+            job_ch ! work 12 res2,
+            res2 ? Ans2,
+            printf("12^2 = %d\n", [i(Ans2)]),
+            job_ch ! done
+        )
+    ).
+```
+
+Output:
+```
+7^2 = 49
+12^2 = 144
+```
+
+---
+
+### Example 3: A message to a judge and its reply (*Pierson v. Post*, Level 1)
+
+This example follows one agent of [atkinson/pierson.k](../atkinson/pierson.k),
+the judge `livingston`, through Level 1 of the hearing: *should fox hunting be
+encouraged?* It shows what a message carries, how the agent reasons over it
+with Atkinson's theory ([atkinson/atkinson.k](../atkinson/atkinson.k)), and
+what it replies. A logical deduction at the end shows why the agent decides as
+it does. The output quoted is the output of `make test` in `atkinson/`.
+
+#### The agent
+
+```prolog
+agent livingston : fact uses case, public_minded {
+    believe foxesKill.
+    action encourageHunting pre foxesKill post hunting, fewerFoxes, farmersProtected.
+    prefer publicBenefit > lessLitigation > economicBenefit.
+}
+```
+
+From the templates `case` and `public_minded` it also gets the facts of the
+case, the desires (e.g. `lessThreat when fewerFoxes, farmersProtected`) and the
+value links (e.g. `lessThreat promotes publicBenefit`). Together they form
+Atkinson's agent ⟨W, A, D, V⟩ with an audience (an ordering of values).
+
+At every level the court sends each judge three messages. Each carries the
+reply channel `Court` and the channel `FW` of the framework server: channel
+names are passed as data (π-calculus mobility).
+
+#### Message 1: `propose`
+
+```prolog
+iL ! propose(["encourageHunting", "discourageHunting"], fw, replies)
+```
+
+```prolog
+on(propose(Actions, FW, Court), K, K) :-
+    solutions(X\ sigma A\ (member(A, Actions), as1(K, A, X)), Ps),
+    agent_name(K, N), post_all(FW, N, Ps),
+    Court ! done(K).
+```
+
+`as1` looks for an action whose preconditions can be assumed (`sat_a`), whose
+result brings about the goal of a desire (`brings_about`), and whose desire
+promotes a value. For livingston only `encourageHunting` qualifies. It posts
+
+```
+A1  AS1 by livingston [publicBenefit] in circumstances {foxesKill} perform encourageHunting,
+    resulting in {hunting, fewerFoxes, farmersProtected}, which realises lessThreat,
+    which promotes publicBenefit
+```
+
+and replies `done(K)` with its knowledge unchanged.
+
+*Theory used:* the argument scheme **AS1** (Atkinson, Bench-Capon & McBurney)
+and the satisfaction of Definition 6 (`sat_s`, `sat_a`).
+
+#### Message 2: `challenge`
+
+```prolog
+iL ! challenge(fw, replies)
+```
+
+The agent asks the server for a snapshot of the framework (`snapshot` sends
+`get(r)` on a fresh channel `r`), then tries every objection type on every posted
+argument: `objection_to(K, Debated, X, Y)` calls `holds(T, K, ...)`. It posts the
+objections that hold in its own beliefs and replies `done(K)`. Among them:
+
+| Posted objection | Type | Critical question |
+|---|---|---|
+| A4 "humaneness is not a legitimate value" (on banks) | 16 | is the value legitimate? |
+| A8 "discourageHunting will not have the consequences {…fewerFoxes…}" (on trollope) | 2b | does the action have the stated consequences? |
+| A11 "the result of discourageHunting will not realise lessThreat" | 3a | will the action bring about the goal? |
+| A12 "alternative action encourageHunting realises the same goal lessThreat" | 6 | is there an alternative action? |
+
+*Theory used:* the **objections to AS1 and their pre-conditions in terms of
+beliefs and desires** (`objection_type`, `holds`).
+
+#### Message 3: `decide`
+
+```prolog
+iL ! decide([L, T, B, A],
+            [pr("encourageHunting",  "huntingEncouraged"),
+             pr("discourageHunting", "huntingDiscouraged")],
+            fw, replies)
+```
+
+This message also carries whole agent states (values of kind `agent fact`).
+
+```prolog
+on(decide(Agents, Choices, FW, Court), K, K2) :-
+    Choice = choose(Agents, snapshot(FW), K),
+    perform(Choice, K, K1),
+    (memb(pr(Choice, D), Choices), not(D = "") -> adopt(D, K1, K2) ; K2 = K1),
+    Court ! decided(K2, Choice).
+```
+
+1. `evaluate`: livingston is the audience of the framework. It entertains an
+   objection only if it could make it itself (`entertains`); an objection succeeds
+   unless the value of the argument objected to is preferred (`defeats`); the grounded
+   and preferred extensions give the accepted arguments.
+2. Result:
+   ```
+   IN   A1  AS1 by livingston  [publicBenefit] ... perform encourageHunting ...
+   OUT  A2  AS1 by banks       [humaneness]    ... perform discourageHunting ...  <- A1,A4,A7,A12
+   OUT  A3  AS1 by trollope    [publicBenefit] ... perform discourageHunting ...  <- A1,A8,A11,A12
+   => choose encourageHunting
+   ```
+3. `choose` picks the action with the best accepted argument for it.
+4. `perform` adds the effects of the action to the agent's beliefs; `adopt`
+   activates the derived desire `huntingEncouraged`.
+
+The reply is
+
+```prolog
+replies ! decided(K2, "encourageHunting")
+```
+
+where `K2` is the agent's new state: its loop continues with it, and the
+conclusion becomes a premise at Level 2.
+
+*Theory used:* **value-based argumentation frameworks** (Bench-Capon 2003)
+evaluated for an audience, and **legal case-based reasoning as practical
+reasoning** (Atkinson & Bench-Capon 2005, Table II).
+
+The four judges receive the same messages and see the same framework; they
+decide differently only because their beliefs and value orderings differ:
+
+| Judge | Values | Level 1 reply |
+|---|---|---|
+| livingston | publicBenefit > lessLitigation > … | `decided(_, "encourageHunting")` |
+| tompkins | lessLitigation > economicBenefit | `decided(_, "none")` |
+| banks | humaneness > publicBenefit > … | `decided(_, "discourageHunting")` |
+| trollope | publicBenefit > …, believes hunters preserve foxes | `decided(_, "discourageHunting")` |
+
+#### Why livingston decides so: a deduction
+
+Two claims explain the result:
+
+- **(a)** Trollope's argument A3 is OUT for livingston. Its defeaters are A1,
+  A8 (2b), A11 (3a) and A12 (6); A8 alone, or A11 alone, suffices.
+- **(b)** The other judges' objections to A1 (A14, A15, A16, …) are not
+  entertained by livingston: `holds(T, livingston, …)` finitely fails for
+  them. It is the same relation livingston used to post its own objections.
+
+`not` is negation as failure. All the goals below are ground when called, so
+a finite failure proves the negation under the closed-world reading (Clark's
+completion).
+
+**Premises** (livingston's knowledge after merging the templates; certainty
+c ∈ [−1, 1]):
+
+| | |
+|---|---|
+| P1 | c(foxesKill) = 1, c(fewerFoxes) = −1, c(farmersProtected) = −1, c(hunting) = 0, c(foxesPreserved) = 0 |
+| P2 | encourageHunting_L: pre {foxesKill ≥ 1}, post {hunting := 1, fewerFoxes := 1, farmersProtected := 1} (its own action replaces the template's) |
+| P3 | discourageHunting_L: pre {}, post {hunting := −1} (from the template) |
+| P4 | lessThreat ≡ fewerFoxes ∧ farmersProtected |
+| P5 | lessThreat promotes publicBenefit; pestsPreserved demotes publicBenefit; no link to humaneness |
+| P6 | audience: publicBenefit > lessLitigation > economicBenefit |
+
+**Rules** (as in `agents.k` and `atkinson.k`):
+
+- known(W, p ≥ t) ⇔ c_W(p) ≥ t; assumable(W, p ≥ t) ⇔ c_W(p) ≥ 0 (t > 0)
+- sat_a(W, Cs) ⇔ every C ∈ Cs is assumable; sat_s likewise with known
+- true_in and possible_in: conjunctions componentwise, literals by known and
+  assumable respectively
+- W^a: W with the effects p := x of the action a
+- brings_about(W, a, F) ⇔ true_in(W^a, F) ∧ ¬true_in(W, F)
+- 2b: holds(2b, K, pos(A, …, Post)) ⇐ ¬sat_a(W_K^A, Post)
+- 3a: holds(3a, K, pos(A, D, …)) ⇐ ¬possible_in(W_K^A, goal(D))
+- 6: holds(6, K, pos(A, D, …), B) ⇐ B ≠ A ∧ sat_a(W_K, pre(B)) ∧ brings_about(W_K, B, goal(D))
+- 3d: holds(3d, …, E) ⇐ realises_instead(K, A, D, E), which requires ¬possible_in(W_K^A, goal(D))
+- entertains: the audience K includes objection(T, X, …) ⇔ K ⊢ holds(T, K, X, …)
+
+**The two worlds livingston computes** (from P1–P3):
+
+- W_d = W_L^discourageHunting: hunting = −1, fewerFoxes = −1, farmersProtected = −1
+- W_e = W_L^encourageHunting: hunting = 1, fewerFoxes = 1, farmersProtected = 1, foxesPreserved = 0
+
+**The arguments:**
+
+- A3 = pos(discourageHunting, lessThreat, publicBenefit, {}, {hunting = −1, fewerFoxes = 1, farmersProtected = 1}), trollope's claim
+- A1 = pos(encourageHunting, lessThreat, publicBenefit, {foxesKill}, {hunting = 1, fewerFoxes = 1, farmersProtected = 1})
+
+**1. Livingston entertains A8, A11 and A12.**
+
+*A8 (2b on A3).* holds(2b, L, A3) requires ¬sat_a(W_d, {hunting ≤ −1,
+fewerFoxes ≥ 1, farmersProtected ≥ 1}). sat_a needs c_{W_d}(fewerFoxes) ≥ 0,
+but c_{W_d}(fewerFoxes) = −1 (P1, P3). So sat_a fails and ¬sat_a succeeds. ∎
+In livingston's model, discouraging hunting does not reduce the foxes; in
+trollope's it does.
+
+*A11 (3a on A3).* It requires ¬possible_in(W_d, fewerFoxes ∧
+farmersProtected). The conjunction needs c_{W_d}(fewerFoxes) ≥ 0, which is
+false (−1). So ¬possible_in succeeds. ∎
+
+*A12 (6 on A3, B = encourageHunting).*
+1. encourageHunting ≠ discourageHunting. ✓
+2. sat_a(W_L, {foxesKill ≥ 1}): 1 ≥ 0. ✓
+3. true_in(W_e, lessThreat): 1 ≥ 1 and 1 ≥ 1. ✓
+4. ¬true_in(W_L, lessThreat): −1 ≥ 1 is false. ✓
+5. By 3 and 4 brings_about holds, so holds(6) holds. ∎
+
+**2. Each of them defeats A3.**
+
+| | Edge to A3 | Succeeds for the audience |
+|---|---|---|
+| A8 | type 2b has stance *con*, so it is `objects_to_target`; its target is A3 | value_of(A8) = "" (factual): the exception "both values set and A3's preferred" cannot apply. **Defeats** |
+| A11 | the same (type 3a) | factual. **Defeats** |
+| A12 | type 6 has stance pro(encourageHunting), so it is not a target objection, but `conflicts` holds: pro(enc) against pro(disc), `incompatible` since hunting := +1 and −1, 1·(−1) < 0 | value_of(A12) = value_of(A3) = publicBenefit; prefers(P6, publicBenefit, publicBenefit) fails (the order is strict). **Defeats** |
+
+**3. A3 is OUT.** In the grounded labelling an argument is IN when all its
+defeaters are OUT, and OUT when some defeater is IN. Nothing defeats A8: no
+objection targets it, and `conflicts` and `objects_to_action` only apply to an
+argument with a *pro* stance, while A8's stance is *con*. So A8 is IN in round
+1 (A11 likewise), and in round 2 A3 has an IN defeater: it is OUT. ∎
+
+**4. Livingston drops A14, A15 and A16.**
+
+*A14 (2b on A1).* It requires ¬sat_a(W_e, {hunting ≥ 1, fewerFoxes ≥ 1,
+farmersProtected ≥ 1}). In W_e all three are 1 ≥ 0, so sat_a succeeds and
+¬sat_a fails. 2b has no other clause, so holds fails: A14 is not entertained. ∎
+Banks and tompkins can make the objection: their encourageHunting has only
+post {hunting}, so in their W_e fewerFoxes stays −1.
+
+*A15 (3a on A1).* It requires ¬possible_in(W_e, lessThreat), but possible_in
+succeeds (1 ≥ 0 twice). holds fails. ∎
+
+*A16 (3d on A1, E = pestsPreserved).* realises_instead contains the same
+subgoal ¬possible_in(W_e, lessThreat), which fails as in A15. (Also
+brings_about(W_L, enc_L, foxesPreserved) fails: c_{W_e}(foxesPreserved) = 0 < 1.) ∎
+Trollope makes the objection: its encourageHunting has post {hunting, foxesPreserved}.
+
+The remaining objections to A1 fail as well:
+
+| Objection on A1 | Subgoal that fails for livingston |
+|---|---|
+| A10 (1a) | ¬sat_s(W_L, {foxesKill ≥ 1}): 1 ≥ 1 |
+| A13 (16) | ¬prom(L, publicBenefit, lessThreat): P5 has the link |
+| A18 (3f), A20 (9) | prom(L, humaneness, moreSuffering, P < 0): no humaneness link (P5) |
+| A19 (6, B = disc) | brings_about(W_L, disc_L, lessThreat): c_{W_d}(fewerFoxes) = −1 |
+| A21 (8, E = pestsPreserved) | brings_about(W_L, enc_L, foxesPreserved): c_{W_e}(foxesPreserved) = 0 |
+
+**Corollary: A1 is IN.** Since every objection to A1 is dropped, its only
+defeaters are A2 and A3 (by `conflicts`). A4 (16 on A2) is entertained, as
+¬prom(L, humaneness, lessSuffering) succeeds; it is factual and undefeated,
+so it is IN in round 1 and A2 is OUT in round 2. A3 is OUT in round 2 (step
+3). In round 3 both defeaters of A1 are OUT, so A1 is IN and livingston
+chooses `encourageHunting`, as the program prints.
+
+**Machine check.** Every step was checked by querying livingston's `holds/6`,
+`edge/3` and `defeats/3` directly, with the judges of `pierson.k`:
+
+```
+A8   holds(2b, livingston, A3): PROVABLE
+A11  holds(3a, livingston, A3): PROVABLE
+A12  holds(6,  livingston, A3, b=encourageHunting): PROVABLE
+A14  holds(2b, livingston, A1): fails (not entertained)
+A15  holds(3a, livingston, A1): fails (not entertained)
+A16  holds(3d, livingston, A1, e=pestsPreserved): fails (not entertained)
+A10, A13, A18, A19, A20, A21:   fails (not entertained)
+edge(A8,A3): yes   edge(A12,A3): yes
+defeats(A8,A3): yes   defeats(A12,A3): yes
+```
+
+### Example 4: The resolution in words (*Pierson v. Post*, all three levels)
+
+[case_study/pierson_post.k](../case_study/pierson_post.k) solves the case
+with four judges, as agent blocks, over three levels:
+
+- Livingston and Tompkins, who sat on the court;
+- Banks and Trollope, the hypothetical judges of Atkinson & Bench-Capon.
+
+After the hearing, the program prints each judge's opinion in words to
+standard output. This example shows how those words are made. Every word is
+a string written in the program. The computed rulings only choose which
+strings appear and in what order.
+
+#### The words: phrase tables
+
+The decision names, value names, level questions and judges' roles are
+turned into words by functions defined by equations. The first one:
+
+```prolog
+func decision_words  string -> string.
+decision_words "encourageHunting"  = "fox hunting is to be encouraged".
+decision_words "discourageHunting" = "fox hunting is to be discouraged".
+decision_words "findOwnership"     = "ownership is established".
+decision_words "findNoOwnership"   = "there is no ownership".
+decision_words "findPlaintiff"     = "judgment for the plaintiff, Post".
+decision_words "findDefendant"     = "judgment for the defendant, Pierson".
+decision_words "none"              = "no side is taken".
+```
+
+`value_words`, `level_question` and `role_words` are written the same way.
+The texts of the arguments are the strings of the `argument` facts (Part 2
+of the program), and `arg_words` puts an argument's text, name and value
+together.
+
+#### The choice: what the rulings decide
+
+For each level, a judge's ruling carries:
+
+- its decision `D`;
+- the arguments it accepts (`In`) and rejects (`Out`);
+- its knowledge `K`.
+
+The argument the decision rests on is chosen by the same rule
+`evaluate_level` used to decide: the accepted argument for `D` whose value
+ranks best in the judge's ordering.
+
+```prolog
+-- The deciding argument: the accepted argument for the decision whose value
+-- ranks best in the judge's ordering (the rule of evaluate_level)
+type deciding  agent fact -> list string -> string -> string -> o.
+deciding K In D Id :-
+    findall (P\ sigma N\ sigma R\ (member N In, decision_of N = D,
+                                   R = vrank K (value_of_arg N), R < 99, P = pr R N)) Ps,
+    sort Ps (pr _ Id :: _).
+```
+
+Then `explain_level` prints the level:
+
+- the question and the decision;
+- the deciding argument;
+- each rejected argument for another decision, with the accepted arguments
+  that defeat it, found with `defeats`.
+
+```prolog
+-- One level of a judge's opinion: the decision, the argument it rests on,
+-- and each rejected argument for another decision with what defeated it
+type explain_level  int -> ruling -> o.
+explain_level L (ruling _ In Out _ D K _) :-
+    printf "    %s\n      Decision: %s.\n" [s (level_question L), s (decision_words D)],
+    ( D = "none" ->
+        print "      Because: no accepted argument for a decision argues from a value in the judge's ordering.\n"
+    ; deciding K In D Id,
+      printf "      Because: %s.\n" [s (arg_words Id)] ),
+    forall (member Y Out, not (decision_of Y = ""), not (decision_of Y = D)) (
+        printf "      Rejected: %s,\n" [s (arg_words Y)],
+        findall (X\ (member X In, objects_to X Y _, defeats K X Y)) Xs0, remove_dups Xs0 Xs,
+        forall (member X Xs) (printf "        defeated by %s\n" [s (arg_words X)])).
+```
+
+`opinion_of` prints a judge's role and its values, best first, then the
+three levels. `opinions` prints the judgment, from the court record written
+in the program, then the four opinions and a closing note.
+
+#### The output
+
+The opinion of the court, as the program prints it (from
+[case_study/expected/pierson_post.out](../case_study/expected/pierson_post.out)):
+
+```
+=== The resolution in words ===
+  Judgment: for the defendant, Pierson. Opinion of the court: Tompkins, J. Dissent: Livingston, J.
+  (from the court record written in this program)
+
+  Tompkins, J., for the court. Values, best first: less litigation, economic benefit.
+    Level 1. Should fox hunting be encouraged?
+      Decision: no side is taken.
+      Because: no accepted argument for a decision argues from a value in the judge's ordering.
+      Rejected: "where foxes kill livestock, encouraging hunting leads to fewer foxes, which protects farmers: encourage fox hunting" (Arg1; value: public benefit),
+        defeated by "public benefit is not a value the law should promote" (V1a; value: no value)
+        defeated by "encouraging hunting demotes public benefit: hunters preserve foxes" (Dem; value: public benefit)
+        defeated by "encouraging hunting will not reduce the foxes: hunters conserve them" (Cons; value: no value)
+        defeated by "not encouraging hunting leaves foxes to more efficient pest control: fewer foxes, promoting public benefit" (Alt; value: public benefit)
+      Rejected: "where fox hunting is cruel: discourage fox hunting, as reduced animal suffering" (Arg2; value: humaneness),
+        defeated by "less suffering is not a desire we want to achieve" (Suff; value: no value)
+    Level 2. Did the pursuit give ownership?
+      Decision: there is no ownership.
+      Because: "where there is no possession: find no ownership" (Arg5; value: less litigation).
+      Rejected: "where there is pursuit and fox hunting is to be encouraged: find ownership established" (Arg3; value: public benefit),
+        defeated by "where there is no possession: find no ownership" (Arg5; value: less litigation)
+        defeated by "Arg1 does not hold: hunting is not to be encouraged" (NotArg1; value: no value)
+        defeated by "public benefit is not a value the law should promote" (V1b; value: no value)
+    Level 3. For whom should the court find?
+      Decision: judgment for the defendant, Pierson.
+      Because: "where there is no ownership: find for defendant" (Arg7; value: less litigation).
+      Rejected: "where there is malicious interference by the defendant: find for plaintiff, condemning immoral behaviour" (Arg8; value: public benefit),
+        defeated by "where there is no ownership: find for defendant" (Arg7; value: less litigation)
+        defeated by "given the facts of Keeble (productive activity), finding for the defendant demotes economic benefit" (Arg10; value: economic benefit)
+        defeated by "public benefit is not a value the law should promote" (V1c; value: no value)
+      Rejected: "where there is malicious interference by the defendant: do not find for defendant, which would condone it" (Arg9; value: public benefit),
+        defeated by "public benefit is not a value the law should promote" (V1c; value: no value)
+```
+
+Livingston, Banks and Trollope follow in the same form. The section ends
+with the program's note:
+
+```
+  Note: every word of this section is a string written in pierson_post.k: the texts of the
+  arguments, the phrase tables decision_words, value_words, level_question and role_words,
+  the names of the agents, arguments and values, and the sentence templates. The program
+  chooses and combines them from the rulings it computed; it adds no other words.
+```
+
+#### What it does not do
+
+- **It does not write prose.** It cannot rephrase, summarise or connect
+  sentences beyond its templates.
+- **Arguments for the judge's own decision are not listed as rejected.** An
+  objection between two such arguments questions a reason, not the decision.
+  Livingston's Arg8 and Arg9 at Level 3 are an example.
+- **"No side is taken" has one meaning only.** It is printed when no
+  accepted argument for a decision argues from a value in the judge's
+  ordering. Tompkins at Level 1 is the example: Tompkins accepts Alt, but its
+  value, public benefit, is not in his ordering.
+
+### Example 5: Two judges confer (*Pierson v. Post*, exploratory)
+
+This example explores a scenario that the case study does not implement. In
+`pierson_post.k` the judges hear each other's arguments in the hearing, but
+their beliefs never change, and in its IHL model the field of `ieq` is empty
+(`mkstate N Worlds nil Edges nil Val`): no judge communicates knowledge to
+another. The separate program
+[case_study/conference.k](../case_study/conference.k) shows that the
+present K can do it, in both layers. `pierson_post.k` is unchanged.
+
+#### The agents and the persuasion rule
+
+```prolog
+kind msg ::= confer (channel msg) (channel string)   -- talk to this colleague, then say done
+           | argue fact real (channel string)         -- a colleague's view on a fact
+           | report (channel (agent fact)).
+
+template judge : fact receives msg {
+    ...
+    on(confer(Peer, Done), K, K) :-
+        world K W, cert W malice C,
+        nu ack\ (Peer ! argue malice C ack, ack ? _), Done ! "done".
+    on(argue(P, C, Ack), K, K2) :-
+        world K W, cert W P C0,
+        ( C0 = 0.0, not (C = 0.0) ->
+            set_belief W P C W1, with_world K W1 K1,
+            ( C > 0.0 -> drop "forDefendant" K1 K1b, commit_to "forPlaintiff" ["findPlaintiff"] K1b K2
+            ; K2 = K1 )
+        ; K2 = K ),
+        Ack ! "heard".
+    ...
+}
+
+agent trollope : fact uses judge { believe malice. }
+agent livingston : fact uses judge {
+    unknown malice.
+    intend forDefendant by [findDefendant].
+}
+```
+
+- `confer(Peer, Done)` carries a channel: the inbox of a colleague. This is
+  name passing. The judge who receives it then talks to that colleague
+  directly.
+- `argue` is the persuasion rule, the simplest one: a judge with no view
+  (certainty 0) adopts a colleague's view, drops its intention to find for
+  the defendant and commits to finding for the plaintiff.
+- `commit_to` is a one-line wrapper of the library's `intend`, defined
+  outside the block, because `intend` is a keyword inside an agent block.
+
+#### The conference and the model
+
+```prolog
+nu it\ nu il\ (
+    trollope_start it, livingston_start il,
+    nu r\ (il ! report r, r ? L0), show "livingston before" L0,
+    nu d\ (it ! confer il d, d ? _),
+    nu r\ (il ! report r, r ? L1), show "livingston after " L1),
+Worlds = ["w_malice", "w_innocent"],
+Val = [pr "malice" "w_malice", pr "not_malice" "w_innocent"],
+Obs = [pr "trollope" ["malice"], pr "livingston" []],
+comm_ihl_model "before" Worlds [] Val Obs [comm_step "conference" "trollope" "livingston" "malice"]
+               [pr "actual" "w_malice"] M,
+```
+
+#### The output
+
+```
+  livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
+  livingston after : certainty of malice 1.0, intentions [intention "forPlaintiff" ["findPlaintiff"]]
+  IHL model: 0 problems
+  at before: K_livingston malice = no
+  at conference: K_livingston malice = yes
+```
+
+| State | Livingston observes | Livingston tells `w_malice` from `w_innocent` | $K_{\mathit{livingston}}$ malice |
+|---|---|---|---|
+| before | nothing | no | no |
+| conference | malice | yes | yes |
+
+#### What it does not do
+
+- **The two layers are written separately.** The message `it ! confer il d`
+  and the `comm_step` describe the same event, but nothing derives one from
+  the other.
+- **The order is fixed by hand.** Messages are synchronous: two judges that
+  send to each other at the same moment both wait, and the runtime reports
+  a deadlock.
+- **The persuasion rule is the modeller's.** K provides the means (channels,
+  `set_belief`, `drop`, `intend`, `comm_step`), not when a judge should be
+  persuaded.
+- **The paper's results are not kept automatically.** If judges change
+  their beliefs in conference, their decisions may differ from Atkinson &
+  Bench-Capon's.

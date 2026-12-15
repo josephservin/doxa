@@ -1,0 +1,89 @@
+{
+  "Module": {
+    "prefix": "module",
+    "body": ["module ${1:${TM_FILENAME_BASE}}.", "accumulate lists.", "", "$0", "", "type main o.", "main :-", "    print(\"Hello\\n\")."],
+    "description": "A module with a main predicate"
+  },
+  "Main": {
+    "prefix": "main",
+    "body": ["type main o.", "main :-", "    $0."],
+    "description": "The main predicate"
+  },
+  "Predicate": {
+    "prefix": "pred",
+    "body": ["type ${1:name}  ${2:T} -> o.", "${1:name}(${3:X}) :-", "    $0."],
+    "description": "A predicate: declaration and a clause"
+  },
+  "Function": {
+    "prefix": "func",
+    "body": ["func ${1:name}  ${2:int} -> ${3:int}.", "${1:name}(${4:X}) = ${0:X}."],
+    "description": "A function: declaration and an equation"
+  },
+  "Kind": {
+    "prefix": "kind",
+    "body": ["kind ${1:name} ::= ${2:c1} | ${3:c2}."],
+    "description": "A kind with its constructors (BNF style)"
+  },
+  "DCG rule": {
+    "prefix": "dcg",
+    "body": ["${1:nonterminal} --> [${2:terminal}], ${0:other}."],
+    "description": "A DCG rule"
+  },
+  "Agent": {
+    "prefix": "agent",
+    "body": [
+      "agent ${1:name} : ${2:fact} receives ${3:command} {",
+      "    believe ${4:p}, not ${5:q}.",
+      "    action ${6:act} pre ${4:p} post ${5:q}.",
+      "    desire ${7:goal} when ${5:q}.",
+      "    ${7:goal} promotes ${8:value}.",
+      "    prefer ${8:value}.",
+      "",
+      "    on(${9:msg}(Reply), K, K1) :-",
+      "        $0",
+      "}"
+    ],
+    "description": "An agent block"
+  },
+  "Template": {
+    "prefix": "template",
+    "body": ["template ${1:name} : ${2:fact} {", "    $0", "}"],
+    "description": "An agent template"
+  },
+  "Handler": {
+    "prefix": "on",
+    "body": ["on(${1:message}(${2:Reply}), K, K1) :-", "    $0."],
+    "description": "A message handler in an agent block"
+  },
+  "Request and reply": {
+    "prefix": "ask",
+    "body": ["nu ${1:r}\\ (${2:Server} ! ${3:request}(${1:r}), ${1:r} ? ${4:Answer})"],
+    "description": "Send a request carrying a new reply channel and wait for the answer"
+  },
+  "Server process": {
+    "prefix": "server",
+    "body": [
+      "type ${1:server}  channel ${2:request} -> ${3:state} -> o.",
+      "${1:server}(C, S) :-",
+      "    C ? R,",
+      "    ( R = ${4:get}(Reply) -> Reply ! S, ${1:server}(C, S)",
+      "    ; ${1:server}(C, S) )."
+    ],
+    "description": "A process that owns a state and answers requests"
+  },
+  "Solutions": {
+    "prefix": "solutions",
+    "body": ["solutions(${1:X}\\ ${2:goal}(${1:X}), ${3:Xs})"],
+    "description": "All solutions of a goal, sorted"
+  },
+  "If then else": {
+    "prefix": "if",
+    "body": ["if (${1:Cond}) then ${2:Then} else ${3:Else}"],
+    "description": "If-then-else"
+  },
+  "For all": {
+    "prefix": "forall",
+    "body": ["forall(member(${1:X}, ${2:Xs}), ${3:goal}(${1:X}))"],
+    "description": "Run a goal for every element"
+  }
+}

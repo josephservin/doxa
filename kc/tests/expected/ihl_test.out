@@ -1,0 +1,24 @@
+  problems with the model                                        0
+Intuitionistic: what is not yet established is not yet false
+  s0, a: possession or not possession                            no
+  s1, a: possession or not possession                            yes
+  s0, a: not not possession                                      yes
+  s0, a: not not possession -> possession                        no
+  valid: possession -> not not possession                        yes
+  persistent: possession or not possession                       yes
+  persistent: box pursuit                                        yes
+Modal operators
+  s0, a: box pursuit (every account, now and later)              yes
+  s0, a: diamond possession                                      no
+  s1, a: diamond possession                                      yes
+Nominals and @
+  valid: @actual actual                                          yes
+  s0: @actual possession                                         no
+  s1: @actual possession                                         yes
+  s0, c is account_b  (c is not yet known)                       no
+  s1, c is account_b  (b ~ c)                                    yes
+  s1, b: @account_b not actual                                   yes
+A structure that is not a model
+  W_s0 is not included in W_s1 (b)
+  pursuit at b holds at s0 but not at s1
+  the access a -> b at s0 is lost at s1

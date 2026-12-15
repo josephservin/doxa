@@ -1,0 +1,43 @@
+Ability and opportunity:
+  A brew                                                     yes
+  O brew  (not in the kitchen)                               no
+  O open_door                                                yes
+  A fly  (not an action of the robot)                        no
+Prop. 3.7.2, deterministic actions: <a>phi -> [a]phi
+  <open_door> door_open -> [open_door] door_open             yes
+Prop. 3.7.7: O(a;b) <-> <a>O b
+  O(open_door; to_kitchen)                                   yes
+  <open_door> O to_kitchen                                   yes
+  O(to_kitchen; brew)                                        no
+  <to_kitchen> O brew                                        no
+Iteration:
+  <(open_door + to_kitchen)*> at_kitchen                     yes
+  [(open_door + to_kitchen)*] not served                     yes
+Realisability, goals and possible intention:
+  realisable served                                          yes
+  realisable teleport                                        no
+  G served                                                   yes
+  G teleport                                                 no
+  Can(coffee plan, served)                                   yes
+  I(coffee plan, served)                                     yes
+  I(open_door, served)  (does not reach the goal)            no
+Prop. 3.7.9: I(a, phi) -> K<a>phi
+  I(coffee plan, served) -> K<coffee plan> served            yes
+Prop. 3.7.10: I(a, phi) -> <commit a> Com(a)
+  <commit coffee plan> Com(coffee plan)                      yes
+  O commit [open_door]  (intended for no goal)               no
+After committing to the coffee plan:
+  Com(coffee plan)                                           yes
+Prop. 3.7.11: I(a, phi) -> not A uncommit a
+  A uncommit coffee plan                                     no
+Prop. 3.7.12: Com(a) -> <uncommit a> not Com(a)
+  <uncommit coffee plan> not Com(coffee plan)                yes
+Prop. 3.7.15: Com(a1; a2) -> Com(a1) and K[a1] Com(a2)
+  Com(open_door)                                             yes
+  K[open_door] Com(to_kitchen; brew; to_office; serve)       yes
+After open_door, to_kitchen, and the robot is carried out of the kitchen:
+  Com(brew; to_office; serve)                                yes
+  Can(brew; to_office; serve, true)                          no
+Prop. 3.7.13: Com(a) and not Can(a, true) -> Can(uncommit a, not Com(a))
+  Can(uncommit rest, not Com(rest))                          yes
+  G served  (still realisable by another plan)               yes

@@ -1,0 +1,313 @@
+// kc -- the K compiler.
+//
+//   source --lexer--> tokens --reader--> terms --front end--> declarations,
+//   clauses, goals --resolve/typecheck/flatten/infer--> HLDS
+//   --codegen--> LLVM IR --optimizer--> object file --link + K runtime-->
+//   native executable
+//
+// The structure follows the LLVM Kaleidoscope tutorial (lexer, parser, AST
+// with code generation, driver), extended with the analyses a logic
+// language needs.
+#include "check/check.h"
+#include "codegen/codegen.h"
+#include "front/front.h"
+#include "logger/logger.h"
+
+#include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/TargetSelect.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/Target/TargetOptions.h"
+#include "llvm/TargetParser/Host.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <string>
+#include <sys/stat.h>
+#include <vector>
+
+#ifndef KC_RUNTIME_LIB
+#define KC_RUNTIME_LIB "build/libkrt.a"
+#endif
+#ifndef KC_LIB_DIR
+#define KC_LIB_DIR "lib"
+#endif
+#ifndef KC_CXX
+#define KC_CXX "clang++"
+#endif
+#ifndef KC_MACOS_MIN
+#define KC_MACOS_MIN ""
+#endif
+
+using namespace llvm;
+
+struct Options {
+  std::string Input, Output;
+  std::vector<std::string> Includes;
+  bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false;
+  int OptLevel = 2;
+  std::vector<std::string> ProgramArgs;
+};
+
+static void usage() {
+  fprintf(stderr,
+          "usage: kc [options] main.k [-- program arguments]\n"
+          "  -o <file>      name of the executable (default: main module name)\n"
+          "  -I <dir>       search <dir> for imported modules\n"
+          "  --check        stop after semantic analysis\n"
+          "  --dump         print the inferred procedures\n"
+          "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
+          "  -c             write an object file <out>.o and stop\n"
+          "  -O0 | -O2      optimization level (default -O2)\n"
+          "  --run          compile, link and run\n");
+}
+
+static bool parseArgs(int argc, char **argv, Options &O) {
+  for (int I = 1; I < argc; ++I) {
+    std::string A = argv[I];
+    if (A == "-o" && I + 1 < argc) {
+      O.Output = argv[++I];
+    } else if (A == "-I" && I + 1 < argc) {
+      O.Includes.push_back(argv[++I]);
+    } else if (A == "--emit-llvm") {
+      O.EmitLLVM = true;
+    } else if (A == "-c") {
+      O.ObjectOnly = true;
+    } else if (A == "--check") {
+      O.Check = true;
+    } else if (A == "--dump") {
+      O.Dump = true;
+    } else if (A == "-O0") {
+      O.OptLevel = 0;
+    } else if (A == "-O2") {
+      O.OptLevel = 2;
+    } else if (A == "--run") {
+      O.Run = true;
+    } else if (A == "--") {
+      for (++I; I < argc; ++I) {
+        O.ProgramArgs.push_back(argv[I]);
+      }
+    } else if (!A.empty() && A[0] == '-') {
+      fprintf(stderr, "kc: unknown option %s\n", A.c_str());
+      return false;
+    } else if (O.Input.empty()) {
+      O.Input = A;
+    } else {
+      fprintf(stderr, "kc: more than one input file\n");
+      return false;
+    }
+  }
+  return !O.Input.empty();
+}
+
+static bool exists(const std::string &P) {
+  struct stat St;
+  return stat(P.c_str(), &St) == 0;
+}
+
+static std::string dirOf(const std::string &P) {
+  size_t S = P.rfind('/');
+  return S == std::string::npos ? "." : P.substr(0, S);
+}
+
+// Load the main module and, transitively, every imported module
+static bool loadProgram(const Options &O, Program &Prog) {
+  std::unique_ptr<::Module> Main = readModule(O.Input, false);
+  if (!Main) {
+    if (!ErrorCount) {
+      fprintf(stderr, "kc: cannot read %s\n", O.Input.c_str());
+    }
+    return false;
+  }
+  std::vector<std::string> Dirs{dirOf(O.Input)};
+  Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
+  Dirs.push_back(KC_LIB_DIR);
+
+  std::deque<std::pair<std::string, ::Module *>> Queue;
+  Prog.Main = Main.get();
+  for (auto &I : Main->Imports) {
+    Queue.push_back({I, Main.get()});
+  }
+  Prog.Modules.push_back(std::move(Main));
+  while (!Queue.empty()) {
+    auto [Name, From] = Queue.front();
+    Queue.pop_front();
+    if (Prog.find(Name)) {
+      continue;
+    }
+    std::string Found;
+    bool IsLib = false;
+    for (size_t I = 0; I < Dirs.size(); ++I) {
+      std::string P = Dirs[I] + "/" + Name + ".k";
+      if (exists(P)) {
+        Found = P;
+        IsLib = Dirs[I] == KC_LIB_DIR;
+        break;
+      }
+    }
+    if (Found.empty()) {
+      LogErrorAt(From->File, 1, "cannot find module " + Name + " (looked for " + Name + ".k)");
+      continue;
+    }
+    std::unique_ptr<::Module> M = readModule(Found, IsLib);
+    if (!M) {
+      continue;
+    }
+    if (M->Name != Name) {
+      LogErrorAt(Found, 1, "file defines module " + M->Name + ", expected " + Name);
+      continue;
+    }
+    for (auto &I : M->Imports) {
+      Queue.push_back({I, M.get()});
+    }
+    Prog.Modules.push_back(std::move(M));
+  }
+  return ErrorCount == 0;
+}
+
+static void dump(const Program &P) {
+  for (auto &M : P.Modules) {
+    if (M->IsLibrary) {
+      continue;
+    }
+    for (auto &Pd : M->Preds) {
+      for (auto &PM : Pd->Modes) {
+        std::string Ms;
+        for (size_t I = 0; I < PM.Args.size(); ++I) {
+          Ms += (I ? ", " : "") + std::string(PM.Args[I].In ? "in" : "out");
+        }
+        printf("%s(%s) is %s\n", Pd->id().c_str(), Ms.c_str(), detName(PM.D));
+        if (Pd->ModeBodies.size() > (size_t)PM.Index) {
+          for (size_t C = 0; C < Pd->Clauses.size(); ++C) {
+            std::string H;
+            for (size_t I = 0; I < Pd->Clauses[C]->Head.size(); ++I) {
+              H += (I ? ", " : "") + Pd->Clauses[C]->Head[I]->str();
+            }
+            printf("  %s(%s) :- %s\n", Pd->Name.c_str(), H.c_str(),
+                   Pd->ModeBodies[PM.Index][C]->str().c_str());
+          }
+        }
+      }
+    }
+  }
+}
+
+static std::string quote(const std::string &S) {
+  std::string R = "'";
+  for (char C : S) {
+    R += C == '\'' ? std::string("'\\''") : std::string(1, C);
+  }
+  return R + "'";
+}
+
+int main(int argc, char **argv) {
+  Options O;
+  if (!parseArgs(argc, argv, O)) {
+    usage();
+    return 2;
+  }
+
+  Program Prog;
+  if (!loadProgram(O, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
+      !flattenProgram(Prog) || !inferProgram(Prog)) {
+    return 1;
+  }
+  if (O.Dump) {
+    dump(Prog);
+  }
+  if (O.Check) {
+    return 0;
+  }
+  if (O.Output.empty()) {
+    O.Output = dirOf(O.Input) + "/" + Prog.Main->Name;
+  }
+
+  InitializeNativeTarget();
+  InitializeNativeTargetAsmPrinter();
+  InitializeNativeTargetAsmParser();
+  Triple TT(sys::getDefaultTargetTriple());
+  if (TT.isOSDarwin() && *KC_MACOS_MIN) {
+    // Target the SDK's macOS version, which is what the system linker uses
+    TT = Triple(TT.getArchName().str() + "-apple-macosx" + KC_MACOS_MIN);
+  }
+  std::string Err;
+  const Target *T = TargetRegistry::lookupTarget(TT, Err);
+  if (!T) {
+    fprintf(stderr, "kc: %s\n", Err.c_str());
+    return 1;
+  }
+  TargetOptions TOpts;
+  std::unique_ptr<TargetMachine> TM(T->createTargetMachine(TT, "generic", "", TOpts, Reloc::PIC_));
+
+  TheModule = std::make_unique<llvm::Module>(Prog.Main->Name, TheContext);
+  TheModule->setTargetTriple(TT);
+  TheModule->setDataLayout(TM->createDataLayout());
+  if (!generateProgram(Prog)) {
+    return 1;
+  }
+  if (verifyModule(*TheModule, &errs())) {
+    fprintf(stderr, "kc: internal error: the generated LLVM module is invalid\n");
+    return 1;
+  }
+
+  if (O.OptLevel > 0) {
+    LoopAnalysisManager LAM;
+    FunctionAnalysisManager FAM;
+    CGSCCAnalysisManager CGAM;
+    ModuleAnalysisManager MAM;
+    PassBuilder PB(TM.get());
+    PB.registerModuleAnalyses(MAM);
+    PB.registerCGSCCAnalyses(CGAM);
+    PB.registerFunctionAnalyses(FAM);
+    PB.registerLoopAnalyses(LAM);
+    PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+    PB.buildPerModuleDefaultPipeline(OptimizationLevel::O2).run(*TheModule, MAM);
+  }
+
+  if (O.EmitLLVM) {
+    std::error_code EC;
+    raw_fd_ostream Out(O.Output + ".ll", EC, sys::fs::OF_None);
+    TheModule->print(Out, nullptr);
+    return EC ? 1 : 0;
+  }
+
+  std::string Obj = O.Output + ".o";
+  {
+    std::error_code EC;
+    raw_fd_ostream Dest(Obj, EC, sys::fs::OF_None);
+    if (EC) {
+      fprintf(stderr, "kc: cannot write %s: %s\n", Obj.c_str(), EC.message().c_str());
+      return 1;
+    }
+    legacy::PassManager PM;
+    if (TM->addPassesToEmitFile(PM, Dest, nullptr, CodeGenFileType::ObjectFile)) {
+      fprintf(stderr, "kc: cannot emit object files for this target\n");
+      return 1;
+    }
+    PM.run(*TheModule);
+  }
+  if (O.ObjectOnly) {
+    return 0;
+  }
+  std::string Link = std::string(KC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
+                     quote(KC_RUNTIME_LIB) + " -o " + quote(O.Output);
+  if (std::system(Link.c_str()) != 0) {
+    fprintf(stderr, "kc: link failed: %s\n", Link.c_str());
+    return 1;
+  }
+  std::remove(Obj.c_str());
+  if (O.Run) {
+    std::string Cmd = quote(O.Output.find('/') == std::string::npos ? "./" + O.Output : O.Output);
+    for (auto &A : O.ProgramArgs) {
+      Cmd += " " + quote(A);
+    }
+    int St = std::system(Cmd.c_str());
+    return WEXITSTATUS(St);
+  }
+  return 0;
+}

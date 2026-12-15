@@ -1,0 +1,4 @@
+agent "tompkins" [belief pursuit 1.0, belief possession (-1.0), belief ownership 0.0] [action "find_for_defendant" [] [effect defendant 1.0, effect plaintiff (-1.0)], action "find_for_plaintiff" [cond ownership 1.0] [effect plaintiff 1.0, effect defendant (-1.0)]] [desire "clear_law" (all_of [lit ownership (-1.0), lit defendant 1.0]) active, desire "settled" (any_of [lit plaintiff 1.0, lit defendant 1.0]) active] [vlink "less_litigation" "clear_law" 1.0] [["less_litigation"]] [intention "settled" []]
+find_for_defendant
+1.0
+succeeded "settled"

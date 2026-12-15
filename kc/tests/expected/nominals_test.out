@@ -1,0 +1,18 @@
+Moments declared with @ (robot_timeline):
+  four, five, six
+@a(F) over the timeline:
+  @five(holding)                                       yes
+  @six(holding)                                        no
+  the same as at_moment(H, "five", holding)            yes
+  at six: @six                                         yes
+  at six: @five                                        no
+  @four(future @six)                                   yes
+  @four(future (@five and holding))                    yes
+@a and @a(F) in a model block:
+  here_actual at s0, a                                 yes
+  here_actual at s0, b                                 no
+  at_actual at s0, b                                   no
+  at_actual at s1, b                                   yes
+  not_actual at s0, a                                  no
+  not_actual at s1, a                                  no
+  sees_other at s0, a                                  yes

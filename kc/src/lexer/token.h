@@ -1,0 +1,31 @@
+#ifndef K_TOKEN_H
+#define K_TOKEN_H
+
+#include <string>
+
+// Token kinds of the K lexer (lambdaProlog lexical syntax): variables start
+// with an upper-case letter or '_', constants are lower-case identifiers,
+// quoted 'names' or sequences of symbol characters.
+enum TokenKind {
+  tok_eof,
+  tok_name,   // foo, 'Foo bar', +, =<, ::, the abstraction backslash
+  tok_var,    // X, _Y, _
+  tok_int,    // 42
+  tok_float,  // 3.14, 1.0e-3
+  tok_string, // "text"
+  tok_punct,  // ( ) [ ] { } , |
+  tok_end,    // the '.' that ends a clause or declaration
+};
+
+struct Token {
+  TokenKind Kind = tok_eof;
+  std::string Text; // name, variable, string contents or punctuation
+  long long Int = 0;
+  double Float = 0;
+  int Line = 0;
+  // True when layout (whitespace or a comment) precedes the token.
+  // A '(' without layout after a name starts an argument list: f(X)
+  bool LayoutBefore = true;
+};
+
+#endif

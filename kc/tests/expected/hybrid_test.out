@@ -1,0 +1,20 @@
+Nominals and @ (the robot's timeline: four, five, six):
+  @five holding                                                  yes
+  @six holding                                                   no
+  at six: six                                                    yes
+  at six: five                                                   no
+  @five O put_down  (opportunity, module karo)                   yes
+  @four O put_down                                               no
+Time:
+  at four: future holding                                        yes
+  at four: henceforth holding                                    no
+  at six: past five                                              yes
+  @four future (six and not holding)                             yes
+  at six: so far A pick_up  (abilities are fixed)                yes
+Beliefs at a time, Bel_g^t:
+  Bel_robot^five holding                                         yes
+  Bel_watcher^five holding                                       no
+  Bel_watcher^five cup_on_table                                  yes
+Nominals name one moment only:
+  the timeline four, five, six is well named                     yes
+  a timeline four, four is well named                            no

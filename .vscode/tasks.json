@@ -1,0 +1,63 @@
+{
+  // Tasks for K files (Terminal > Run Task...). They work with or without the
+  // K Language extension (vscode-k/); kc's errors go to the Problems panel.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "K: check file",
+      "type": "shell",
+      "command": "${workspaceFolder}/kc/build/kc",
+      "args": ["${file}", "--check"],
+      "options": { "cwd": "${fileDirname}" },
+      "presentation": { "reveal": "silent", "clear": true },
+      "problemMatcher": {
+        "owner": "k",
+        "fileLocation": "absolute",
+        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+      }
+    },
+    {
+      "label": "K: build file",
+      "type": "shell",
+      "command": "${workspaceFolder}/kc/build/kc",
+      "args": ["${file}"],
+      "options": { "cwd": "${fileDirname}" },
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": { "reveal": "always", "clear": true },
+      "problemMatcher": {
+        "owner": "k",
+        "fileLocation": "absolute",
+        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+      }
+    },
+    {
+      "label": "K: run file",
+      "type": "shell",
+      "command": "${workspaceFolder}/kc/build/kc",
+      "args": ["${file}", "--run"],
+      "options": { "cwd": "${fileDirname}" },
+      "group": "test",
+      "presentation": { "reveal": "always", "focus": true, "clear": true },
+      "problemMatcher": {
+        "owner": "k",
+        "fileLocation": "absolute",
+        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+      }
+    },
+    {
+      "label": "K: build the compiler",
+      "type": "shell",
+      "command": "make",
+      "options": { "cwd": "${workspaceFolder}/kc" },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "K: run the test suites",
+      "type": "shell",
+      "command": "make test && make -C ../atkinson test",
+      "options": { "cwd": "${workspaceFolder}/kc" },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

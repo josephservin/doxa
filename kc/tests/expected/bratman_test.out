@@ -1,0 +1,38 @@
+Autumn: the intention is formed and refined as time goes by
+  adopt the intention paris                      paris?
+  refine paris by trip                           paris{trip: book_hotel, journey?}
+My wife wishes to spend the spring holidays in Spain:
+  spain is worth more than paris (family > culture)          1 > 0
+  spain would be admissible without other intentions         yes
+  spain is admissible given paris (filter of admissibility)  no
+  paris is still intended (inertia)                          yes
+  do book_hotel                                  paris{trip: journey?}
+  refine journey by by_train                     paris{trip: journey{by_train: buy_train_ticket, rail?}}
+  do buy_train_ticket                            paris{trip: journey{by_train: rail?}}
+  refine rail by early                           paris{trip: journey{by_train: rail{early: metro_to_station, train_7am}}}
+  do metro_to_station                            paris{trip: journey{by_train: rail{early: train_7am}}}
+Intentions are not closed under expected side effects (the dentist):
+  intends to be in Paris with a hotel                        yes
+  expects to be tired (the 7am train)                        yes
+  intends to be tired                                        no
+A train strike: the means are reconsidered, the end is kept
+  intends the means rail (before)                            yes
+  reconsider the means of journey (keep paris)   paris{trip: journey?}
+  intends the means rail (instrumental to by_train)          no
+  still intends paris                                        yes
+  refine journey by by_plane                     paris{trip: journey{by_plane: buy_plane_ticket, taxi_to_airport, flight}}
+  do buy_plane_ticket                            paris{trip: journey{by_plane: taxi_to_airport, flight}}
+  do taxi_to_airport                             paris{trip: journey{by_plane: flight}}
+  do flight                                      paris{trip: }
+  achieved paris: drop the intention             -
+  no intention, no admissible option             -
+Again, but the flights are cancelled as well:
+  adopt the intention paris                      paris?
+  refine paris by trip                           paris{trip: book_hotel, journey?}
+  do book_hotel                                  paris{trip: journey?}
+  refine journey by by_train                     paris{trip: journey{by_train: buy_train_ticket, rail?}}
+  do buy_train_ticket                            paris{trip: journey{by_train: rail?}}
+  refine rail by early                           paris{trip: journey{by_train: rail{early: metro_to_station, train_7am}}}
+  do metro_to_station                            paris{trip: journey{by_train: rail{early: train_7am}}}
+  abandon paris: believed impossible             -
+  no intention, no admissible option             -

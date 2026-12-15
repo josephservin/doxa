@@ -1,0 +1,17 @@
+The court obeys new_york and roman
+  chain of validity of occupancy                             [constitution, reception, occupancy]
+  normative connections                                      [reception -> occupancy]
+  O not ownership                                            yes
+  P decide                                                   yes
+  lawful verdicts                                            [find_for_defendant]
+Livingston obeys the custom as well
+  hunters_custom precedes occupancy                          yes
+  lawful verdicts                                            [find_for_plaintiff]
+Pierson: his own norm, and the law of New York
+  F interfere                                                yes
+  antinomies                                                 []
+  lawful actions                                             [hunt]
+The relations R^n_{a,g} of the model K
+  R^occupancy for {court, livingston}                        [court: find_for_defendant, livingston: find_for_defendant]
+  R^no_interference for {pierson}                            [pierson: hunt]
+  R^self_help for {pierson}                                  [pierson: hunt, pierson: interfere]

@@ -1,0 +1,21 @@
+1. Joint multi-agent Kelsen-IHL model (Horizon = 2, {post, pierson, court})
+  problems with joint model                                        0
+  joint worlds (5): now, post:capture, pierson:interfere, post:capture>court:find_for_plaintiff, pierson:interfere>court:find_for_defendant
+  reception: <pierson:interfere> [post] not possession             yes
+  occupancy: <pierson:interfere> <court:find_for_defendant> not_ownership yes
+  occupancy: <pierson:interfere> <court:find_for_plaintiff> ownership no
+  occupancy: <post:capture> <court:find_for_plaintiff> ownership   yes
+  no_interference: <pierson> not_possession                        no
+  no_interference: <post:capture> possession                       yes
+  occupancy: dia (dia decided)                                     yes
+2. Communicative epistemic refinement (pre_trial <= testimony)
+  problems with communicative model                                0
+  pre_trial, w_malice: K_post malice                               yes
+  pre_trial, w_malice: K_court malice                              no
+  pre_trial, w_malice: E_court not_malice (epistemically open)     yes
+  testimony, w_malice: K_court malice (after post informs court)   yes
+  testimony, w_malice: E_court not_malice (uncertainty eliminated) no
+  persistent: K_court malice                                       yes
+3. Contravariant refinement violation check
+  court confuses w1 and w2 at later state s1 after distinguishing them at s0
+  court confuses w2 and w1 at later state s1 after distinguishing them at s0

@@ -1,0 +1,36 @@
+Arguments in q5 (both trains waiting), without a social law:
+arguments of E in q5 for audience E (safety > progressE):
+   IN  A1   AS2- E                       [progressE] in q5, E should not stayE (j0): it may reach q5, which demotes progressE
+   IN  A2   AS2- E                       [progressE] in q5, E should not stayE (j1): it may reach q6, which demotes progressE
+  OUT  A3   AS2+ E                       [progressE] in q5, E should moveE (j2), reaching q7, which promotes progressE  <- A4
+   IN  A4   AS2- E                       [safety] in q5, E should not moveE (j3): it may reach q8, which demotes safety
+  => choose stayE
+arguments of W in q5 for audience W (safety > progressW):
+   IN  A1   AS2- W                       [progressW] in q5, W should not stayW (j0): it may reach q5, which demotes progressW
+  OUT  A2   AS2+ W                       [progressW] in q5, W should moveW (j1), reaching q6, which promotes progressW  <- A4
+   IN  A3   AS2- W                       [progressW] in q5, W should not stayW (j2): it may reach q7, which demotes progressW
+   IN  A4   AS2- W                       [safety] in q5, W should not moveW (j3): it may reach q8, which demotes safety
+  => choose stayW
+Without a social law (6 steps):
+   q0 -- moveE moveW -> q5
+   q5 -- stayE stayW -> q5
+   q5 -- stayE stayW -> q5
+   q5 -- stayE stayW -> q5
+   q5 -- stayE stayW -> q5
+   q5 -- stayE stayW -> q5
+Under social law SL1 (12 steps):
+   q0 -- moveE moveW -> q5
+   q5 -- stayE moveW -> q6
+   q6 -- stayE moveW -> q3
+   q3 -- moveE moveW -> q7
+   q7 -- moveE stayW -> q1
+   q1 -- moveE moveW -> q6
+   q6 -- stayE moveW -> q3
+   q3 -- moveE moveW -> q7
+   q7 -- moveE stayW -> q1
+   q1 -- moveE moveW -> q6
+   q6 -- stayE moveW -> q3
+   q3 -- moveE moveW -> q7
+Critical questions on E's reasons to move in q5:
+   in q5, E should moveE (j2), reaching q7, which promotes progressE
+      CQ17: the other agents may not play their part: j3 reaches q8, which demotes safety

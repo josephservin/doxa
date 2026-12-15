@@ -1,0 +1,35 @@
+Desires (goal formulas) in the initial beliefs:
+  coffee    does not hold
+  tidy      does not hold
+  see       holds
+  placed    holds
+  teleport  does not hold
+Options, best first (by the values they promote), with their plans:
+  coffee    worth 2  plan ["to_kitchen", "brew", "pick", "to_office", "serve"]
+  tidy      worth 1  plan ["to_kitchen", "clean"]
+Pursuing its intentions:
+  gave up teleport (no plan reaches it)
+  did to_kitchen
+  did brew
+  did pick
+  did to_office
+  did serve
+  achieved coffee
+  did to_kitchen
+  did clean
+  achieved tidy
+  served: yes, kitchen clean: yes
+As a process, with the door closed behind it on the way:
+   1. gave up teleport (no plan reaches it)
+   2. did to_kitchen
+   3. did brew
+   4. did pick
+  (someone closes the door)
+   5. did open_door
+   6. did to_office
+   7. did serve
+   8. achieved coffee
+   9. did to_kitchen
+  10. did clean
+  11. achieved tidy
+  intentions left: []

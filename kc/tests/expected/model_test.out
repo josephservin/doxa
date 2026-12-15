@@ -1,0 +1,18 @@
+  problems with the model: 0
+  lem              at s0, a   no
+  lem              at s1, a   yes
+  dne              at s0, a   no
+  dni              valid       yes
+  box_pursuit      at s0, a   yes
+  dia_possession   at s0, a   no
+  dia_possession   at s1, a   yes
+  at_actual        at s0, b   no
+  at_actual        at s1, b   yes
+  self             valid       yes
+  is_b             at s0, c   no
+  is_b             at s1, c   yes
+  b_not_actual     at s1, b   yes
+  q_possession     at s0, a   no
+  q_possession     at s1, a   yes
+  q_pursuit        at s1, a   no
+  q_actual         valid       yes

@@ -1,0 +1,74 @@
+example 1: 7 complete traces
+    b(a) . b<a>
+    b(b) . b<a>
+    b(w0) . b<a>
+    b<a> . b(a)
+    b<a> . b(b)
+    b<a> . b(w1)
+    tau
+example 2: 6 complete traces
+    b(a) . b<a>
+    b(b) . b<a>
+    b(w0) . b<a>
+    b<a> . b(a)
+    b<a> . b(b)
+    b<a> . b(w1)
+example 3: 1 complete traces
+    tau
+example 4: 1 complete traces
+    a<(w0)>
+example 5: 19 complete traces
+    a(a) . a(a) . b<b>
+    a(a) . a(b) . b<b>
+    a(a) . a(w1) . b<b>
+    a(a) . b<b> . a(a)
+    a(a) . b<b> . a(b)
+    a(a) . b<b> . a(w2)
+    a(b) . b(a) . b<b>
+    a(b) . b(b) . b<b>
+    a(b) . b(w1) . b<b>
+    a(b) . b<b> . b(a)
+    a(b) . b<b> . b(b)
+    a(b) . b<b> . b(w2)
+    a(b) . tau
+    a(w0) . b<b> . w0(a)
+    a(w0) . b<b> . w0(b)
+    a(w0) . b<b> . w0(w2)
+    a(w0) . w0(a) . b<b>
+    a(w0) . w0(b) . b<b>
+    a(w0) . w0(w1) . b<b>
+example 6: 18 complete traces
+    a(a) . a(a) . b<b>
+    a(a) . a(b) . b<b>
+    a(a) . a(w1) . b<b>
+    a(a) . b<b> . a(a)
+    a(a) . b<b> . a(b)
+    a(a) . b<b> . a(w2)
+    a(b) . b(a) . b<b>
+    a(b) . b(b) . b<b>
+    a(b) . b(w1) . b<b>
+    a(b) . b<b> . b(a)
+    a(b) . b<b> . b(b)
+    a(b) . b<b> . b(w2)
+    a(w0) . b<b> . w0(a)
+    a(w0) . b<b> . w0(b)
+    a(w0) . b<b> . w0(w2)
+    a(w0) . w0(a) . b<b>
+    a(w0) . w0(b) . b<b>
+    a(w0) . w0(w1) . b<b>
+example 7: 6 complete traces
+    a<(w0)> . b<b> . w0(a)
+    a<(w0)> . b<b> . w0(b)
+    a<(w0)> . b<b> . w0(w2)
+    a<(w0)> . w0(a) . b<b>
+    a<(w0)> . w0(b) . b<b>
+    a<(w0)> . w0(w1) . b<b>
+example 8: 6 complete traces
+    a<(w0)> . b<b> . w0(a)
+    a<(w0)> . b<b> . w0(b)
+    a<(w0)> . b<b> . w0(w2)
+    a<(w0)> . w0(a) . b<b>
+    a<(w0)> . w0(b) . b<b>
+    a<(w0)> . w0(w1) . b<b>
+Example 5 has a trace that example 6 lacks (Section 11.4):
+    a(b) . tau

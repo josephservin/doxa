@@ -1,0 +1,66 @@
+# K — status and roadmap
+
+K is a logic programming language for agents, based on the π-calculus:
+
+- λProlog-style logic (Miller & Nadathur): kinds, types, clauses,
+  abstractions, `pi`, `sigma`, `=>`;
+- π-calculus processes as goals: `!`, `?`, `nu`, `|`, `+`, `bang`, `spawn`;
+- agent blocks for Atkinson-style agents;
+- compiled with LLVM, following the Kaleidoscope tutorial.
+
+The grammar is in [kgrammar.md](kgrammar.md).
+
+## Status
+
+| Item | State |
+|---|---|
+| Analysis of *LanguageInLaw.pdf* | done: [ANALYSIS.md](ANALYSIS.md) |
+| Grammar (λProlog + π-calculus + agents) | done: [kgrammar.md](kgrammar.md) |
+| Lexer and term reader for the grammar | done (`kc/src/lexer`, `kc/src/reader`) |
+| Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`kc/src/front`) |
+| Name resolution and type checking for kinds and types | done (`kc/src/check`) |
+| Mode and determinism inference (replacing declarations) | done (`kc/src/check/infer.cpp`) |
+| LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`kc/src/codegen`, `kc/runtime`) |
+| Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`kc/lib`) |
+| Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
+| Miller & Nadathur ch. 11 in K | done (`kc/examples/miller.k`); same output as before |
+| Tests | done: `kc/tests/run.sh` (35), `make -C atkinson test` (3), `case_study/run.sh` (3) |
+| *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
+| Language reference and technical report | done: [kc/docs/reference.md](kc/docs/reference.md), [docs/K-Technical-Report.md](docs/K-Technical-Report.md) |
+| System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`kc/src/front`; modules `kelsen`, `ihl`) |
+| Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`kc/lib/ihl.k`, `kc/lib/kelsen.k`; `kc/tests/multiagent_ihl_test.k`) |
+| *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.k`): 69 comparisons, all `ok` |
+| Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.k](case_study/conference.k) and §9 of the case document; not in `pierson_post.k` by decision |
+| Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [kgrammar.md](kgrammar.md) §7.3, [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) §7, reference §14.1, report §3.5/§8.3 |
+| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__k_fundamentals.md`, `HANDOFF.md` |
+| One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
+
+The previous version of K is archived in
+`archive/k-v1.tar.gz`.
+
+## Later
+
+- The rest of the chapter's programme, as K libraries:
+  - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
+    blocks);
+  - Kelsenian norms (a precedence preorder, conflict resolution): done
+    (`kelsen`, system blocks);
+  - deontic O/P: OS1 done (`kelsen`); the rest of the system OS remains;
+  - ontologies as modules of kinds and types (FIPA): remains.
+- Communication in the IHL model:
+  - a `comm_step` should require the sender to know what it sends;
+  - derive `comm_step`s from recorded π-calculus messages;
+  - block syntax for multi-agent models (e.g. `a sees b by ag:act in s`).
+- *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
+  conference round): only if decided, since results may differ from the
+  paper's.
+- Higher-order pattern unification, so that abstractions can be matched as
+  well as applied.
+- Garbage collection; fair scheduling options; true parallelism.
+- Proofs: the CPS translation against SLD resolution, and the scheduler's
+  steps against π-calculus reduction.
+
+## Testing
+- As an example of the K language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.
+- Also we need to take into account all paper form Atkinson-.pdf to compare the answer
+

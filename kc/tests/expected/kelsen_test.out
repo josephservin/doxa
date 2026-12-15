@@ -1,0 +1,28 @@
+A. As decided: the custom is not part of the legal order
+  chain of validity of occupancy                               [constitution, reception, occupancy]
+  hunters_custom is valid                                      no
+  normative connections between systems                        [reception -> occupancy, reception -> no_interference, reception -> free_hunting]
+  O not ownership                                              yes
+  F ownership                                                  yes
+  P ownership                                                  no
+  OS1: O not ownership <-> not P ownership                     yes
+  F interfere, for pierson                                     yes
+  F interfere, for post (not an addressee)                     no
+  P hunt                                                       yes
+  lawful verdicts                                              [find_for_defendant]
+  find_for_defendant fulfils an obligation                     yes
+B. The custom is recognised, with no precedence: an antinomy
+  hunters_custom is valid                                      yes
+  antinomies                                                   [hunters_custom / occupancy]
+  O ownership -> P ownership (axiom D)                         no
+  lawful verdicts                                              []
+C. Roman law precedes the custom (Tompkins)
+  constitution precedes hunters_custom (transitive)            yes
+  occupancy precedes occupancy (reflexive)                     yes
+  antinomies                                                   []
+  lawful verdicts                                              [find_for_defendant]
+D. The custom precedes Roman law (Livingston)
+  O ownership                                                  yes
+  lawful verdicts                                              [find_for_plaintiff]
+  violations after find_for_plaintiff                          []
+  ... under order A                                            [occupancy]

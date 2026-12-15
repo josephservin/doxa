@@ -1,0 +1,9 @@
+blocks.k:8: error: the moment one is declared twice: a nominal names one moment only
+blocks.k:9: error: a method is 'method Task Name [pre Conditions] steps s1, s2, ...'
+blocks.k:19: error: state s1 extends s9, which is not declared before it
+blocks.k:20: error: w2 is not a world of the state s0
+blocks.k:21: error: the nominal here names w3, which is not a world of the state s0
+blocks.k:21: error: the nominal here names w3, which is not a world of the state s1
+blocks.k:22: error: there in @there is not a declared nominal
+blocks.k:13: error: norm n1 is under nowhere, which is not a norm or basic norm
+blocks.k:14: error: precedence names ghost, which is not a norm or basic norm

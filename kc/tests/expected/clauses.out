@@ -1,0 +1,15 @@
+children of bob:            [cid, dan]
+grandchildren of fay:       [bob, eve]
+siblings of cid:            [dan]
+ancestors of dan:           [ada, bob, fay]
+relatives of eve:           [ada, bob, fay]
+no known city:              [cid, dan, fay, gus]
+fay is a                    founder
+ada is a                    parent
+dan is a                    child
+people:                     4 male, 3 female
+routes from paris to rome:
+     1480 km  [paris, lyon, milan, rome]
+     1625 km  [paris, lyon, nice, rome]
+shortest:                   [paris, lyon, milan, rome], 1480 km
+the mother of the father of cid: ada

@@ -1,0 +1,5 @@
+[ada, bob]
+node (node (node leaf 1 leaf) 2 leaf) 5 (node leaf 8 (node leaf 9 leaf))
+[1, 2, 5, 8, 9]
+9.0
+both ada [red, blue]

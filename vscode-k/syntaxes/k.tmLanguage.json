@@ -1,0 +1,397 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "K",
+  "scopeName": "source.k",
+  "fileTypes": [
+    "k"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#agent-header"
+    },
+    {
+      "include": "#clause-head"
+    },
+    {
+      "include": "#nominals"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#binders"
+    },
+    {
+      "include": "#variables"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.k",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "comment": "-- to the end of the line: two or more dashes not followed by another symbol character ('-->' is a DCG rule)",
+          "name": "comment.line.double-dash.k",
+          "match": "--+(?![+*/\\\\^<>=~:.?@#&$]).*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.k",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.k",
+              "match": "\\\\[nt\"\\\\]"
+            },
+            {
+              "name": "constant.other.placeholder.k",
+              "match": "%[-+ #0-9.]*[sdifeg%]"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.k",
+          "match": "'[^'\\n]*'"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.k",
+          "match": "(?<![A-Za-z0-9_])-?[0-9]+(\\.[0-9]+([eE][-+]?[0-9]+)?)?(?![A-Za-z0-9_])"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "kind tree A ::= leaf | node (tree A) A (tree A).  (may span several lines)",
+          "begin": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*)(?=[^.%]*::=)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "entity.name.type.k"
+            }
+          },
+          "end": "\\.(?=\\s|$)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.k"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "(::=|\\|)\\s*([a-z][A-Za-z0-9_']*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.operator.definition.k"
+                },
+                "2": {
+                  "name": "entity.name.function.constructor.k"
+                }
+              }
+            },
+            {
+              "include": "#types"
+            },
+            {
+              "name": "keyword.operator.arrow.k",
+              "match": "->"
+            },
+            {
+              "name": "punctuation.separator.colon.k",
+              "match": ":"
+            },
+            {
+              "include": "#variables"
+            }
+          ]
+        },
+        {
+          "comment": "module m.   accumulate a, b.",
+          "match": "^\\s*(module|accumulate|import)\\s+([a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "entity.name.namespace.k"
+            }
+          }
+        },
+        {
+          "comment": "kind tree A ::= ...   kind fact type.",
+          "match": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "entity.name.type.k"
+            }
+          }
+        },
+        {
+          "comment": "type p, q  person -> o.   func f  int -> int.   typeabbrev",
+          "match": "^\\s*(type|func|typeabbrev)\\s+(\\(?[a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*|[-+*/\\\\^<>=~:.?@#&$]+(\\s*,\\s*[-+*/\\\\^<>=~:.?@#&$]+)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "entity.name.function.k"
+            }
+          }
+        },
+        {
+          "comment": "foreign \"k_sym\" name ...",
+          "match": "^\\s*(foreign)\\s+(\"[^\"]*\")\\s+([^\\s(:]+)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "string.quoted.double.k"
+            },
+            "3": {
+              "name": "entity.name.function.k"
+            }
+          }
+        }
+      ]
+    },
+    "agent-header": {
+      "patterns": [
+        {
+          "comment": "agent name : T receives M uses t1, t2 {",
+          "match": "^\\s*(agent|template|system|model)\\s+([a-z][A-Za-z0-9_']*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.k"
+            },
+            "2": {
+              "name": "entity.name.type.class.k"
+            }
+          }
+        }
+      ]
+    },
+    "clause-head": {
+      "patterns": [
+        {
+          "comment": "the predicate or function a clause defines, at the start of a line",
+          "match": "^([a-z][A-Za-z0-9_']*)(?=\\s*[(\\s]|\\s*(:-|-->|=|\\.))",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.k"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "comment": "quantifiers, restriction, control",
+          "name": "keyword.control.k",
+          "match": "\\b(pi|sigma|nu|not|forall|once|if|then|else|is|true|fail|false)\\b"
+        },
+        {
+          "comment": "processes (pi-calculus)",
+          "name": "keyword.control.process.k",
+          "match": "\\b(spawn|bang|tau|stop)\\b"
+        },
+        {
+          "comment": "agent blocks",
+          "name": "keyword.other.agent.k",
+          "match": "\\b(believe|unknown|action|desire|derived|intend|prefer|pre|post|when|promotes|demotes|by|uses|receives|on|some|check|method|steps|moment|obeys|norm|obliges|permits|forbids|does|under|basic|precedence|state|extends|knows|sees|nominal|formula|implies|box|dia|single)\\b"
+        },
+        {
+          "name": "keyword.operator.word.k",
+          "match": "\\b(div|mod)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.builtin.k",
+          "match": "\\b(int|real|string|char|list|pair|channel|poly|agent|formula|belief|event)\\b"
+        },
+        {
+          "comment": "o, the type of propositions, after an arrow",
+          "match": "(->)\\s*(o)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.arrow.k"
+            },
+            "2": {
+              "name": "support.type.builtin.k"
+            }
+          }
+        },
+        {
+          "comment": "type main o.",
+          "match": "(?<=\\s)(o)(?=\\s*\\.)",
+          "captures": {
+            "1": {
+              "name": "support.type.builtin.k"
+            }
+          }
+        },
+        {
+          "comment": "the kind of a type: type, type -> type",
+          "match": "(?<=\\s|:)\\b(type)\\b(?=\\s*(->|\\.|::=))",
+          "captures": {
+            "1": {
+              "name": "support.type.builtin.k"
+            }
+          }
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.k",
+          "match": "\\b(print|write|nl|printf|format|flush|error|solutions|findall|sort|sort_unique|new_channel|replicate|term_to_string|int_to_string|real_to_string|int_to_real|string_to_int|string_to_real|join|concat|size|pad_left|pad_right|truncate|round|floor|ceiling|sqrt|abs|min|max)\\b(?=\\s*[(\\s])"
+        },
+        {
+          "name": "support.function.library.k",
+          "match": "\\b(member|memb|append|length|rev|nth|last|select|delete|map|filter|exclude|foldl|all|condense|remove_dups|sum|sublist|phrase)\\b(?=\\s*[(\\s])"
+        },
+        {
+          "name": "support.function.agents.k",
+          "match": "\\b(agent_name|world|actions|desires|values|audience|intentions|has_action|has_desire|has_belief|prom|cert|known|assumable|sat_s|sat_a|true_in|possible_in|after|realises|brings_about|perform|adopt|plan|options|deliberate|execute|pursue|intend|drop|achieved|serve_agent)\\b(?=\\s*[(\\s])"
+        },
+        {
+          "comment": "predicates of the libraries kelsen, ihl, hybrid, karo, cl and bratman",
+          "name": "support.function.library.logic.k",
+          "match": "\\b(valid|validity_chain|connections|precedes|strictly_precedes|applicable|prevailing|antinomy|is_forbidden|is_obliged|is_permitted|forbidden_state|violations|complies|fulfils|lawful_actions|merge_orders|norm_relation|allows|allows_in|allowed_at|allowed_in|kelsen_model|joint_kelsen_model|norms_of|system_of|isat|forces|ihl_valid|persistent|ihl_problems|ihl_states|worlds_at|comm_ihl_model|kst|hsat|bel_at|at_moment|run_timeline|timeline|karo|karo_step|able|clsat|cl_record|cl_record_all|bratman_options|bratman_run|bratman_step|admissible|consistent|intends_means|intends_that)\\b(?=\\s*[(\\s])"
+        },
+        {
+          "comment": "constructors of the logics: IHL formulas and models, norms and deontic modalities",
+          "name": "support.constant.logic.k",
+          "match": "\\b(iprop|inom|itop|ibot|iand|ior|iimp|ineg|ibox|idia|iat|isingle|ibox_ag|idia_ag|ibox_act|idia_act|iknow|iep_dia|kstate|mkstate|iedge|ieq|ihl|comm_step|lorder|obliged|permitted|forbidden|to_do|to_be|cumulative|separate|lit|all_of|any_of|neg)\\b"
+        },
+        {
+          "name": "constant.language.k",
+          "match": "\\b(nil|pr|active|derived|yes|no)\\b"
+        }
+      ]
+    },
+    "binders": {
+      "patterns": [
+        {
+          "comment": "X\\ body   x\\ body",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_']*)\\s*(\\\\)(?!=)",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.k"
+            },
+            "2": {
+              "name": "keyword.operator.lambda.k"
+            }
+          }
+        }
+      ]
+    },
+    "variables": {
+      "patterns": [
+        {
+          "name": "variable.language.anonymous.k",
+          "match": "\\b_\\b"
+        },
+        {
+          "name": "variable.other.k",
+          "match": "\\b[A-Z_][A-Za-z0-9_']*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.definition.k",
+          "match": ":-|-->|::="
+        },
+        {
+          "comment": "send and receive",
+          "name": "keyword.operator.process.k",
+          "match": "(?<![-+*/\\\\^<>=~:.?@#&$])(!|\\?)(?![-+*/\\\\^<>=~:.?@#&$])"
+        },
+        {
+          "comment": "parallel composition",
+          "name": "keyword.operator.process.k",
+          "match": "\\|"
+        },
+        {
+          "name": "keyword.operator.logical.k",
+          "match": "=>|->|;|&"
+        },
+        {
+          "name": "keyword.operator.k",
+          "match": "::|\\\\=|=<|>=|==|[-+*/^<>=~]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.comma.k",
+          "match": ","
+        },
+        {
+          "name": "punctuation.terminator.k",
+          "match": "\\.(?=\\s|$)"
+        }
+      ]
+    },
+    "nominals": {
+      "patterns": [
+        {
+          "comment": "a nominal of hybrid logic: @a, and @a(F) for the satisfaction operator",
+          "name": "constant.other.nominal.k",
+          "match": "@[a-z][A-Za-z0-9_']*"
+        }
+      ]
+    }
+  }
+}

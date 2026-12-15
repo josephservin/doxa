@@ -1,0 +1,25 @@
+The court's legal order as an IHL model (court_model)
+  states (norms): constitution, reception, no_interference, free_hunting, occupancy
+  worlds D: court:find_for_defendant, court:find_for_plaintiff, court:now
+  problems with the model: 0
+  occupancy: dia ownership                                   no
+  occupancy: dia not_ownership                               yes
+  reception: dia ownership                                   yes
+  constitution: dia ownership                                yes
+  occupancy: box not_ownership (also at higher norms)        no
+  valid: @court (dia not_ownership)                          yes
+  persistent: dia ownership                                  yes
+Livingston obeys the custom as well (livingston_model)
+  hunters_custom: dia ownership                              yes
+  hunters_custom: dia not_ownership                          no
+A system block on its own (new_york_model)
+  worlds D: court:find_for_defendant, court:find_for_plaintiff, court:now, pierson:hunt, pierson:interfere, pierson:now
+  no_interference: @pierson (dia pursuit)                    yes
+  no_interference: @pierson (dia not_possession)             no
+The village custom, each norm on its own (separate)
+  the access pierson:now -> pierson:interfere at village_custom is lost at no_interference
+  village_custom: dia not_possession (interfere)             yes
+... and with the frame of the higher norms (cumulative)
+  problems with the model: 0
+  village_custom: dia not_possession                         no
+  village_custom: dia pursuit (hunt)                         yes

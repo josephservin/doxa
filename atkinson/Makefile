@@ -1,0 +1,23 @@
+# Atkinson's theory of practical reasoning in K.
+# Requires the K compiler (../kc): cd ../kc && make
+KC ?= ../kc/build/kc
+PROGRAMS = diet pierson trains objections
+
+.PHONY: all test clean
+all: $(PROGRAMS:%=build/%)
+
+build/%: %.k atkinson.k ../kc/lib/agents.k ../kc/lib/lists.k $(KC)
+	@mkdir -p build
+	$(KC) $< -o $@
+
+test: all
+	@pass=0; fail=0; \
+	for p in $(PROGRAMS); do \
+	  ./build/$$p > build/$$p.out 2>&1; \
+	  if diff -u expected/$$p.out build/$$p.out > build/$$p.diff; then \
+	    echo "ok    $$p"; pass=$$((pass+1)); \
+	  else echo "FAIL  $$p"; cat build/$$p.diff; fail=$$((fail+1)); fi; \
+	done; echo "$$pass passed, $$fail failed"; [ $$fail = 0 ]
+
+clean:
+	rm -rf build

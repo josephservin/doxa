@@ -1,0 +1,772 @@
+---
+title: "The K Language Reference"
+date: "2026-12-13"
+mainfont: STIXGeneral
+mathfont: STIX Two Math
+monofont: DejaVu Sans Mono
+monofontoptions: "Scale=0.8"
+geometry: margin=2.2cm
+fontsize: 11pt
+colorlinks: true
+header-includes:
+  - \usepackage{fvextra}
+  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+K is a statically typed logic programming language for agents. It has three
+layers:
+
+- **λProlog logic** (Miller & Nadathur, *Programming with Higher-Order
+  Logic*): kinds, types, clauses, abstractions `X\ t`, `pi`, `sigma`, `=>`;
+- **π-calculus processes**, which are goals: `C ! V`, `C ? X`, `P | Q`,
+  `(P) + (Q)`, `nu c\ P`, `bang`, `spawn`;
+- **blocks**, which describe agents, legal orders and logical models:
+  `agent`, `template`, `system`, `model`.
+
+`kc` compiles a K program through LLVM to a native executable.
+
+This reference describes the language that `kc` accepts. The complete EBNF
+and the full operator table are in [../../kgrammar.md](../../kgrammar.md).
+The manual, [../../dokumentation/klang.md](../../dokumentation/klang.md),
+explains the concepts and the libraries with longer examples.
+
+## Contents
+
+1. [Programs and the compiler](#1-programs-and-the-compiler)
+2. [Lexical structure](#2-lexical-structure)
+3. [Modules](#3-modules)
+4. [Kinds and types](#4-kinds-and-types)
+5. [Terms](#5-terms)
+6. [Clauses, functions and grammars](#6-clauses-functions-and-grammars)
+7. [Goals](#7-goals)
+8. [Processes](#8-processes)
+9. [Operators](#9-operators)
+10. [Agent and template blocks](#10-agent-and-template-blocks)
+11. [System blocks](#11-system-blocks)
+12. [Model blocks](#12-model-blocks)
+13. [Execution](#13-execution)
+14. [Standard library](#14-standard-library)
+15. [Diagnostics](#15-diagnostics)
+
+---
+
+## 1. Programs and the compiler
+
+A program is a main module and the modules it accumulates. The main module
+defines `main`, a proposition:
+
+```prolog
+module hello.
+type main o.
+main :- print "Hello, world!\n".
+```
+
+```sh
+kc/build/kc hello.k --run
+```
+
+```
+kc [options] main.k [-- program arguments]
+  -o <file>      name of the executable (default: the main module's name)
+  -I <dir>       search <dir> for accumulated modules
+  --check        stop after semantic analysis
+  --dump         print the inferred procedures (modes and determinism)
+  --emit-llvm    write LLVM IR to <out>.ll and stop
+  -c             write an object file <out>.o and stop
+  -O0 | -O2      optimization level (default -O2)
+  --run          compile, link and run
+```
+
+`kc` searches for an accumulated module `m` as `m.k` in:
+
+1. the directory of the main file;
+2. the directories given with `-I`;
+3. the standard library, `kc/lib`.
+
+The executable exits with status 0 if `main` succeeds. It exits with
+status 1 on these errors: `main` fails, a runtime error, or a deadlock.
+
+## 2. Lexical structure
+
+| Token | Form | Examples |
+|---|---|---|
+| name | `[a-z][A-Za-z0-9_']*`, or any text in single quotes | `member`, `step'`, `'Hello world'` |
+| variable | `[A-Z_][A-Za-z0-9_]*`; `_` alone is anonymous | `X`, `Reply`, `_` |
+| symbol | a sequence of `+ * / \ ^ < > = ~ : . ? @ # & $ ! -` | `:-`, `-->`, `=<`, `::` |
+| integer | digits, optionally grouped with `_` | `42`, `1_000_000` |
+| real | digits `.` digits, optional exponent | `0.5`, `1.2e-4` |
+| string | `"…"` with `\n \t \r \" \\` and `""` | `"%s wins\n"` |
+| nominal | `@` immediately followed by a name | `@now`, `@a(F)` |
+
+Comments:
+
+- `--` followed by a space or by a character that is not a symbol starts a
+  comment that runs to the end of the line. `-->` is not a comment.
+- `/* … */` is a block comment.
+- `%` comments are rejected.
+
+A period ends a clause or declaration only when layout, a comment or the end
+of the file follows it. Elsewhere `.` is part of a symbol, as in `1.5`.
+
+**Adjacency.**
+
+- `f(a, b)` (no space before `(`) is standard notation and the same term as
+  `f a b`.
+- `f (a, b)` (with a space) applies `f` to one argument, the parenthesized
+  term.
+
+**Reserved words.**
+
+- Everywhere:
+  - `module accumulate import kind type func typeabbrev foreign`
+  - `pi sigma nu not forall once if then else is true fail`
+  - `spawn bang tau stop`
+  - `some check`
+- Only inside the corresponding blocks (context-sensitive):
+  - agent and template blocks: `believe unknown action pre post desire when derived intend by promotes demotes prefer receives uses on method steps moment obeys`;
+  - system blocks, and norm items in agent blocks: `system norm obliges permits forbids does under basic precedence anyone`;
+  - model blocks: `model state extends knows sees same holds at in nominal formula and or implies box dia single top bot`.
+
+## 3. Modules
+
+```prolog
+module court.
+accumulate lists, kelsen.
+```
+
+- Every file starts with `module name.`, and the name matches the file name.
+- `accumulate m1, m2.` makes the declarations of `m1` and `m2` visible,
+  transitively, as in λProlog. `import` is a synonym.
+- Every module sees `builtin` without accumulating it.
+- A module that contains blocks accumulates the libraries they need
+  automatically:
+  - agent blocks: `agents`;
+  - methods: `bratman`;
+  - moments: `hybrid`;
+  - norms, and system blocks: `kelsen`;
+  - model blocks: `ihl`.
+
+There is one global namespace for kinds. A predicate, function or constructor
+name may be overloaded by type; the type checker selects the one reading
+that type-checks (§15).
+
+## 4. Kinds and types
+
+### Declarations
+
+| Form | Declares | Example |
+|---|---|---|
+| `kind k type.` | a type | `kind person type.` |
+| `kind k type -> type.` | a type constructor | `kind tree type -> type.` |
+| `kind k ::= c1 \| c2 T.` | a type and its constructors | `kind shape ::= circle real \| rect real real.` |
+| `kind k A : type -> type ::= …` | a polymorphic data type | `kind tree A : type -> type ::= leaf \| node (tree A) A (tree A).` |
+| `type c T1 -> … -> k.` | a constructor of kind `k` | `type node tree A -> A -> tree A -> tree A.` |
+| `type p T1 -> … -> o.` | a predicate (or process) | `type append list A -> list A -> list A -> o.` |
+| `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
+| `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
+| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "k_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+
+Several names may share one declaration: `type parent, child person -> person -> o.`
+
+Types are curried, and `->` associates to the right. The last type decides
+what a name is:
+
+- `o`: a predicate;
+- a kind: a constructor;
+- any other type, declared with `func`: a function.
+
+Type variables are variables (`A`, `T`). Every predicate, function and
+constructor is polymorphic in its type variables.
+
+**Modes and determinism are never declared for K code.** The compiler infers
+them (§13.2). Only `foreign` declarations state them, because the compiler
+cannot see the C code. The modes are `in` and `out`. The determinism is one
+of:
+
+- `det`, `semidet`, `multi`, `nondet`;
+- `cc_multi`, `cc_nondet`;
+- `erroneous`, `failure`.
+
+### Built-in types
+
+| Type | Values |
+|---|---|
+| `o` | propositions: goals and processes |
+| `int` | 64-bit integers |
+| `real` | IEEE-754 doubles |
+| `string` | UTF-8 strings |
+| `char` | code points |
+| `list A` | `nil`, `X :: Xs`, `[a, b \| T]` |
+| `pair A B` | `pr(X, Y)` |
+| `channel A` | π-calculus channels that carry values of type `A` |
+| `poly` | `i(Int)`, `r(Real)`, `s(String)`: arguments for `printf` and `format` |
+
+A `channel A` carries only values of type `A`. A channel can carry channels
+(`channel (channel int)`); passing a channel is how the topology of a
+process network changes (name passing).
+
+The libraries add the types that blocks use:
+
+- `agent P`, `formula P`, `belief P` and `event` (module `agents`);
+- `lorder P` (module `kelsen`);
+- `ihl_model`, `kstate`, `ihf` (module `ihl`);
+- `mind P` (module `bratman`);
+- `moment P` and `history P` (module `hybrid`).
+
+## 5. Terms
+
+| Form | Meaning |
+|---|---|
+| `f a b`, `f(a, b)` | application by juxtaposition; both notations are the same term |
+| `X\ t` | the abstraction λX. t; its scope extends as far right as possible |
+| `t1 op t2`, `op t` | operator application (§9) |
+| `[a, b, c]`, `[H \| T]`, `X :: Xs` | lists |
+| `(if G then T else E)` | conditional term: the value of `T` if the goal `G` succeeds, else of `E` |
+| `{G}` | a goal used as a term |
+| `@a` | the nominal `a`: `nom("a")` in a term, the declared nominal in a model block |
+| `@a(F)` | the satisfaction operator: `F` holds at `a`; written `sat("a", F)`, and `iat("a", F)` in a model block |
+
+Functions declared with `func`, and arithmetic, are evaluated eagerly where
+they occur in a term: `X is square(3) + 1`, `p(f(X))`.
+
+An abstraction whose body has type `o` is an anonymous predicate:
+
+```prolog
+filter (X\ X > 2) [1, 2, 3, 4] L      -- L = [3, 4]
+map (X\ Y\ Y is X * X) [1, 2, 3] L    -- L = [1, 4, 9]
+```
+
+A variable in head position is a higher-order call: `P X Y` calls the
+predicate bound to `P`. The compiler lifts abstractions to predicates, and
+their closures capture the abstraction's free variables (§13.3).
+Abstractions can be applied, but not matched: unification does not look
+inside them (there is no higher-order pattern unification).
+
+The formula after a nominal is always in parentheses: `@five(here(holding))`.
+`@a F` is an error ("write @a(F)"). `@(X, Y)` is the ordinary name `@` in
+standard notation.
+
+## 6. Clauses, functions and grammars
+
+```prolog
+append nil L L.
+append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
+
+func square int -> int.
+square(X) = X * X.
+
+func sign int -> int.
+sign(X) = 1  :- X > 0.
+sign(X) = 0  :- X = 0.
+sign(X) = -1 :- X < 0.
+
+type greeting, name list string -> list string -> o.
+greeting --> ["hello"], name.
+name --> ["world"].
+name --> ["k"].
+```
+
+- **Clauses** are `Head.` or `Head :- Goal.` They are hereditary Harrop
+  formulas: a body may contain `pi`, `sigma` and `=>`.
+- **Equations** `f(Args) = R :- G.` define a `func`. They stand for the
+  clause `f(Args, Result) :- G, Result = R.` The first equation that applies
+  gives the value. If none applies, the call fails.
+- **Grammar rules** `H --> B.` thread two list arguments through the body,
+  as DCGs in Prolog do:
+  - `[t1, t2]` is a terminal;
+  - `{G}` is a goal that consumes nothing;
+  - `,`, `;`, `not` and `if-then-else` keep their usual meaning;
+  - `phrase(nt, List)` (module `lists`) runs a grammar.
+
+## 7. Goals
+
+| Goal | Meaning |
+|---|---|
+| `true`, `fail` | success; failure |
+| `G1, G2` (also `G1 & G2`) | conjunction, left to right |
+| `G1 ; G2` | disjunction (backtracking) |
+| `(C -> T ; E)`, `if C then T else E` | if-then-else: commits to the first solution of `C` |
+| `not G` | negation as failure |
+| `once G` | the first solution of `G` |
+| `forall C A` | for every solution of `C`, `A` succeeds |
+| `pi x\ G` | universal goal: proves `G` for a fresh constant `x` |
+| `sigma X\ G` | existential goal: `X` is a fresh logic variable |
+| `D => G` | hypothetical goal: proves `G` with the clauses `D` added |
+| `T1 = T2`, `T1 \= T2`, `T1 == T2` | unification, its failure, syntactic identity |
+| `X is E` | evaluates the arithmetic expression `E` |
+| `<`, `>`, `=<`, `>=` | arithmetic comparison |
+| `p a b`, `P a b` | a call; a higher-order call |
+
+In `D => G`, `D` is a clause or a comma-separated list of clauses, and each
+may be quantified by `pi`. The clauses are visible only while `G` is
+proved:
+
+```prolog
+pi x\ (parent bob x => ancestor ada x)
+```
+
+The goals `=` and `not` are not values. To pass them to a higher-order
+predicate, wrap them in a predicate:
+
+```prolog
+eq X X.
+fails G :- not G.
+```
+
+## 8. Processes
+
+A process is a goal. A π-calculus process is a goal of type `o`, so the
+following hold:
+
+- a process definition is a clause;
+- process sequencing is conjunction;
+- the inactive process 0 is `true`.
+
+| π-calculus | K | Meaning |
+|---|---|---|
+| x̄⟨v⟩.P | `X ! V, P` | send `V` on `X` (synchronous), then continue with `P` |
+| x(y).P | `X ? Y, P` | receive on `X`, unify with `Y`, then continue with `P` |
+| τ.P | `tau, P` | a silent step |
+| P \| Q | `P \| Q` | parallel composition; it succeeds when both branches have succeeded |
+| P + Q | `(X ? A, P) + (Y ! B, Q)` | guarded choice: commits to the first branch whose guard can fire |
+| (νx)P | `nu x\ P` | a fresh private channel `x` |
+| !x(y).P | `bang (X ? Y, P)` | a replicated receiver |
+| — | `spawn P` | runs `P` as an independent process |
+| — | `stop` | ends the current process |
+
+Every branch of a choice starts with a guard:
+
+- `X ? Y`;
+- `X ! V`;
+- `tau`.
+
+`new_channel(C)` creates a channel outside a `nu`.
+
+```prolog
+type server channel (pair int (channel int)) -> o.
+server C :- C ? pr(N, Reply), M is N * N, Reply ! M, server C.
+
+type main o.
+main :- nu c\ (spawn (server c),
+               nu r\ (c ! pr(7, r), r ? X, printf "%d\n" [i(X)])).
+```
+
+**Communication and backtracking.** Logic goals backtrack. Communication
+does not:
+
+- a `!` or `?` that has taken place, a `spawn` and a `nu` are committed;
+- a later failure does not undo them.
+
+A process can still backtrack between its communications.
+
+## 9. Operators
+
+Lower priority numbers bind more tightly (ISO Prolog convention). The
+general operators are:
+
+| Priority | Type | Operators |
+|---|---|---|
+| 1200 | xfx | `:-` `-->` |
+| 1195 | xfx | `::=` |
+| 1175 | xfx | `:` |
+| 1170 | xfy | `else` |
+| 1160 | fx | `if` |
+| 1150 | xfy / xfx | `\|` / `then` |
+| 1100 | xfy | `;` |
+| 1050 | xfy | `->` |
+| 1000 | xfy | `,` `&` |
+| 960 | xfy | `=>` |
+| 900 | fy | `not` |
+| 700 | xfx | `=` `\=` `==` `<` `=<` `>=` `is` `!` `?` |
+| 700 | xfy | `>` |
+| 600 | xfy | `::` |
+| 500 | yfx | `+` `-` `^` |
+| 400 | yfx | `*` `/` `div` `mod` |
+| 200 | fy | `~` `-` (prefix) |
+
+`\` (abstraction) extends as far right as possible. `+` between goals is
+choice, and between numbers it is addition. `^` is string concatenation.
+
+Blocks add their own operators: `receives`, `uses`, `pre`, `post`, `when`,
+`promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `under`, `sees`,
+`and`, `or`, `implies`, `box`, `dia` and others. These operators exist only
+inside the blocks, so they do not reserve names in the rest of the program.
+Their priorities are in [kgrammar.md §6](../../kgrammar.md).
+
+## 10. Agent and template blocks
+
+An agent is written as a block that holds its mental state and the handlers
+of its messages:
+
+```prolog
+agent Name : PropType [receives MsgType] [uses T1, T2] {
+    item.  item.  ...
+}
+template Name : PropType [receives MsgType] [uses ...] { item. ... }
+```
+
+- `PropType` is the agent's ontology: the type of the propositions it has
+  beliefs about.
+- `MsgType` is the type of the messages its inbox receives.
+- A template has the same items as an agent, but it is not an agent itself.
+- `uses T1, T2` copies the items of the templates into the agent:
+  - a template must come before its use;
+  - an item of the agent replaces a template item with the same name;
+  - the agent takes the template's message type, unless it declares its own.
+
+### Items
+
+| Item | Meaning |
+|---|---|
+| `believe p, not q, r = 0.8` | beliefs with a certainty in [-1, 1]: `p` is 1.0, `not q` is -1.0 |
+| `unknown p, q` | certainty 0.0 |
+| `action a pre c1, not c2 post e1, not e2, e3 = 0.5` | an action: preconditions and effects (certainties after the action) |
+| `desire d [when F]` | an active desire, satisfied when the formula `F` holds |
+| `derived d when F` | a desire held only after `adopt(d, K, K1)` |
+| `d promotes v [by w]`, `d demotes v [by w]` | satisfying `d` promotes or demotes the value `v` (default weight 1.0) |
+| `prefer v1 > v2 > v3` | the agent as an audience: a strict order on values; several `prefer` items add chains |
+| `intend d [by [a1, a2]]` | an initial intention, optionally with a plan |
+| `method task m [pre C] steps s1, s2` | a way to do an abstract task (module `bratman`) |
+| `moment t : b1, not b2` or `@t : b1, not b2` | a named moment; its beliefs are the previous moment's, changed by `b1, not b2` (module `hybrid`) |
+| `obeys s1, s2` | the system blocks the agent is subject to |
+| `norm …`, `basic …`, `precedence …` | norms of the agent's own (§11) |
+| `on(Msg, K, K1) :- Goal` | a handler: on a message matching `Msg`, the knowledge `K` becomes `K1` |
+
+Conditions (`pre`, and literals in formulas):
+
+- `p` holds when its certainty is above 0;
+- `not p` holds when its certainty is below 0;
+- `p >= 0.7` and `p =< -0.5` set thresholds.
+
+Formulas (`when`) combine conditions with:
+
+- `,` (and), `;` (or), `not`;
+- `some x\ F`;
+- `check G`, which calls an arbitrary K goal.
+
+### What a block generates
+
+`agent a : T receives M { … }` generates:
+
+```prolog
+type a         agent T -> o.                 -- a K: the initial knowledge
+type a_handle  M -> agent T -> agent T -> o. -- the on handlers
+type a_start   channel M -> o.               -- the agent as a process
+a_start Inbox :- a K, serve_agent a_handle K Inbox.
+```
+
+Some items generate more predicates:
+
+| Items | Generated predicates |
+|---|---|
+| methods | `a_methods Ms` and `a_mind M` (module `bratman`) |
+| moments | `a_timeline Ms` (module `hybrid`) |
+| norms, or `obeys` | `a_order O` (module `kelsen`): the agent's own norms merged with those of the systems it obeys |
+| norms, or `obeys` | `a_model F M`: the agent's legal order as a model of intuitionistic hybrid logic (frame `F`: `cumulative` or `separate`) |
+
+The knowledge `K` is the term `agent(Name, W, A, D, V, Prefs, I)`:
+
+- `W`: the beliefs;
+- `A`: the actions;
+- `D`: the desires;
+- `V`: the value links;
+- `Prefs`: the preference chains;
+- `I`: the intentions.
+
+The process `a_start Inbox` serves the inbox. It receives a message, runs
+the first handler that matches it, and continues with the new knowledge. If
+no handler succeeds, it continues with the old knowledge.
+
+```prolog
+template judge : fact receives command {
+    believe not productive.
+    action findOwnership post ownership.
+    desire clearLaw when (ownership, plaintiff) ; (not ownership, defendant).
+    clearLaw promotes lessLitigation.
+    on(decide(L, Reply), K, K2) :- evaluate_level(K, L, _, _, _, D),
+                                   perform(D, K, K2), Reply ! D.
+}
+agent tompkins : fact uses judge {
+    believe f1, f2, f3.
+    prefer lessLitigation > economicBenefit.
+    obeys new_york, english.
+}
+```
+
+## 11. System blocks
+
+A system block is a Kelsenian legal order: a set of norms with a validity
+hierarchy and a precedence.
+
+```prolog
+system new_york : fact {
+    basic constitution.
+    norm reception permits anyone does findDefendant under constitution.
+    norm occupancy forbids ownership when f2 under reception.
+    norm remedy obliges anyone does findPlaintiff when ownership under reception.
+}
+system livingston_law : fact {
+    norm pursuit_rule obliges ownership when f1, encouraged under reception.
+    precedence pursuit_rule > occupancy.
+}
+```
+
+| Item | Meaning |
+|---|---|
+| `basic n` | a basic norm (*Grundnorm*): presupposed, not derived |
+| `norm n M T [when C] [under n1, …]` | the norm `n`, with modality `M` ∈ {`obliges`, `permits`, `forbids`}, applies to the target `T` when the formula `C` holds; it derives its validity from `n1`, … |
+| `precedence n1 > n2 > …` | `n1` ranks above `n2`; precedence is closed reflexively and transitively |
+
+The target of a norm is either:
+
+- a formula (*ought to be*), addressed to everyone; or
+- `who does a` (*ought to do*), where `who` is a name, a list `[a, b]` or
+  `anyone`.
+
+`under` may name a norm of another system. This creates a normative
+connection between systems: `keeble` in `english` is valid `under
+reception` in `new_york`.
+
+A system block `s : T` generates:
+
+- `s O`: the order, of type `lorder T`;
+- `s_model Ks F M`: the order as an IHL model for the agents `Ks`.
+
+The module `kelsen` decides validity, precedence and the deontic operators
+(§14). An agent's norm items form its own system, named after the agent,
+which is merged with the systems the agent `obeys`.
+
+## 12. Model blocks
+
+A model block declares a finite model of intuitionistic hybrid logic (Braüner
+& de Paiva) and formulas to check in it:
+
+```prolog
+model court {
+    state s0 knows w1, w2.
+    state s1 extends s0 knows w3.
+    w1 sees w2 in s0.
+    same w2, w3 in s1.
+    holds possession at w2 in s0.
+    nominal actual = w1.
+    formula f1 : @actual(dia possession).
+    formula f2 : box (possession implies not bot).
+}
+```
+
+| Item | Meaning |
+|---|---|
+| `state s [extends s1, …] [knows w1, …]` | a state of knowledge above `s1` (s1 ≤ s), with the worlds `w1`, … in addition to those of `s1` |
+| `w1 sees w2 in s` | accessibility $\prec_s$ |
+| `same w1, w2 in s` | identification $\sim_s$ |
+| `holds p at w1, w2 in s` | valuation $\nu_s$ |
+| `nominal a = w` | the nominal `a` names `w`; `w` must be a world of every state |
+| `formula name : F` | a named formula |
+
+Each item declared at a state also holds at every state that extends it,
+so the model is monotone by construction.
+
+The formulas are built from:
+
+- propositions, `top`, `bot`;
+- `and`, `or`, `implies`, `not`;
+- `box`, `dia`;
+- `@a`, `@a(F)`;
+- `single p`, the operator Q: p is true at exactly one world.
+
+`model m` generates:
+
+- `m M`, the model, of type `ihl_model`;
+- `m_formula Name F`, the declared formulas.
+
+Check them with `isat`, `ihl_valid` and `ihl_problems` of the module `ihl`.
+
+## 13. Execution
+
+### 13.1 Proof search
+
+Goals run left to right. Clauses are tried in order, and failure
+backtracks to the most recent choice point, as in λProlog:
+
+- `pi x\ G` introduces a fresh constant;
+- `D => G` adds `D` to the program while `G` runs;
+- if-then-else, `not` and `once` cut away the remaining choices of their
+  condition.
+
+Arithmetic needs ground arguments. An unbound argument is an
+*instantiation error* at run time.
+
+### 13.2 Modes and determinism
+
+The compiler infers, for each predicate:
+
+- **Procedures.** A predicate is compiled once per call pattern: the set of
+  its arguments that are ground at the call. Procedures are created on
+  demand, starting from `main`. Closures, and predicates that `=>` can
+  extend, use the generic procedure, in which no argument is assumed ground.
+- **Groundness.** Which arguments are ground on success. This is a least
+  fixpoint.
+- **At most one solution.** A procedure has at most one solution when two
+  conditions hold:
+  - its clauses are mutually exclusive on a ground input;
+  - each clause body has at most one solution.
+
+  This is a greatest fixpoint. Such procedures are compiled as direct calls
+  that leave no choice point. The analysis is conservative, so it never
+  loses a solution.
+
+`kc --dump` prints the inferred procedures.
+
+### 13.3 Processes and scheduling
+
+- **Processes.** Each process is a thread with its own stack and trail.
+  This applies to `main`, to each `spawn`, and to each branch of `P | Q`.
+- **Scheduling.** Scheduling is cooperative. Exactly one process runs at a
+  time, and control passes only when the running process blocks or ends.
+  Waiting processes are resumed in FIFO order.
+- **Determinism.** Execution is deterministic. With a seed, the runtime
+  picks at random among the enabled branches of a choice.
+- **Rendezvous.** Communication is synchronous. A sender and a receiver
+  meet, the message is unified with the receiver's pattern, and both
+  continue.
+- **Deadlock.** If every process is blocked, the program stops with
+  `K runtime error: deadlock: every process is blocked`.
+
+### 13.4 Agents
+
+An agent runs as a process that receives messages on its inbox (§10). The
+library `agents` provides the BDI cycle:
+
+```prolog
+execute(K, K1, E)      -- one step of the current intention:
+                       -- E = acted(A) | succeeded(D) | failed(D) | idle
+deliberate(K, K1)      -- with no intention: commit to the best option
+pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
+```
+
+## 14. Standard library
+
+The modules are in `kc/lib`, written in K.
+
+| Module | Contents |
+|----------|------------------------------------------------------------|
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`); I/O (`print`, `write`, `nl`, `printf`, `flush`, `error`); `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
+| `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
+| `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
+| `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
+| `cl` | Cohen and Levesque's Happ, AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record` |
+| `hybrid` | nominals and @ over timelines: `hsat`, `at_moment`, `bel_at` ($\mathrm{Bel}_g^t$), `well_named`, `run_timeline` |
+| `kelsen` | legal orders: `norm`, `valid`, `validity_chain`, `connections`, `precedes`, `prevailing`, `antinomy`, `is_obliged`, `is_permitted`, `is_forbidden` (with OS1: Op ≡ ¬P¬p), `complies`, `lawful_actions`, `allowed_in`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model`, `joint_kelsen_model` |
+| `ihl` | intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`. Multi-agent models: `mkstate`, labelled transitions `iedge`, epistemic relations `ieq`, and the formulas `ibox_act`/`idia_act` ([g:a], ⟨g:a⟩), `ibox_ag`/`idia_ag`, `iknow`, `iep_dia`. Communication as refinement: `comm_step`, `comm_ihl_model` |
+
+The manual has a chapter on each library:
+
+- [klang.md](../../dokumentation/klang.md) §6–11: the agent libraries;
+- [../../atkinson](../../atkinson): argument scheme AS1, the objections to it,
+  value-based argumentation frameworks, and AATS with argument scheme AS2.
+
+### 14.1 Multi-agent IHL models and communication
+
+Multi-agent models are data of the module `ihl`; there is no block syntax
+for them.
+
+```prolog
+kind iedge     ::= iedge string string string string.     -- iedge(D, Ag, Act, E)
+kind ieq       ::= ieq string string string.              -- ieq(Ag, D, E)
+kind comm_step ::= comm_step string string string string. -- comm_step(Next, Sender, Receiver, Prop)
+kstate ::= ... | mkstate string (list string) (list (pair string string))
+                         (list iedge) (list ieq) (list (pair string string)).
+               -- mkstate(S, Worlds, Same, Edges, Eqs, Val)
+```
+
+| Constructor | Meaning |
+|---|---|
+| `iedge(D, Ag, Act, E)` | at the state, the agent `Ag`, by the action `Act`, goes from world `D` to world `E` |
+| `ieq(Ag, D, E)` | at the state, `Ag` cannot tell `D` from `E` ($D \approx_{s,\mathit{Ag}} E$) |
+
+$\approx_{s,\mathit{Ag}}$ is the `ieq` pairs of `Ag` together with $\sim_s$,
+closed to an equivalence (`ep_same`). The global access $\prec_s$ is the
+union of all edges, whatever the agent and action.
+
+| Formula | Holds at state s, world d, when |
+|---|---|
+| `ibox_act(Ag, Act, F)`, [Ag:Act] F | for every t ≥ s and every edge `iedge(d, Ag, Act, e)` at t, F holds at (t, e) |
+| `idia_act(Ag, Act, F)`, ⟨Ag:Act⟩ F | for some edge `iedge(d, Ag, Act, e)` at s, F holds at (s, e) |
+| `ibox_ag(Ag, F)`, `idia_ag(Ag, F)` | the same, over every action of `Ag` |
+| `iknow(Ag, F)`, $K_{\mathit{Ag}}$ F | for every t ≥ s and every e with $d \approx_{t,\mathit{Ag}} e$, F holds at (t, e) |
+| `iep_dia(Ag, F)` | for some e with $d \approx_{s,\mathit{Ag}} e$, F holds at (s, e) |
+
+All agents share the worlds of a state. An agent follows only the edges
+labelled with its name and knows only what holds in every world it cannot
+tell apart; no relation takes an agent to worlds that are not in the
+state. `iat(Nom, F)` (@) evaluates F at the world named `Nom` from any
+world; it carries no agent.
+
+**Communication.**
+
+```prolog
+comm_ihl_model(InitS, Worlds, Edges, Val, Obs, Steps, Noms, M)
+  Obs    list (pair string (list string)): the propositions each agent observes at InitS
+  Steps  list comm_step, in order
+```
+
+`comm_ihl_model` builds the model M:
+
+- the state `InitS`, and one state `Next` for each step, each above the
+  previous one; all have the worlds `Worlds`, the edges `Edges`, the
+  valuation `Val` and no `Same` pairs;
+- at each state, `ieq(Ag, D, E)` for D ≠ E exactly when D and E agree on
+  every proposition Ag observes there (`build_ieqs`);
+- at `Next`, the `Prop` of `comm_step(Next, Sender, Receiver, Prop)` is
+  added to what `Receiver` observes.
+
+So $\approx_{\mathit{Receiver}}$ can only shrink along ≤, and $K_{\mathit{Ag}}$
+F, once true, stays true. `ihl_problems` checks that edges grow along ≤
+(covariant) and that indistinguishability only shrinks (contravariant).
+
+Notes:
+
+- `Sender` is not used: the model does not require the sender to know
+  `Prop`.
+- A step passes a proposition only; edges and valuation are unchanged.
+  Beliefs and intentions of agents change in the module `agents`
+  (`set_belief`, `drop`, `intend`).
+- Messages on channels are not turned into `comm_step`s; a program that
+  wants both builds the steps itself.
+- Inside an agent block `intend` is a keyword; call the library predicate
+  through a wrapper defined outside the block.
+
+Example ([case_study/conference.k](../../case_study/conference.k)):
+
+```prolog
+comm_ihl_model "before" ["w_malice", "w_innocent"] []
+    [pr "malice" "w_malice", pr "not_malice" "w_innocent"]
+    [pr "trollope" ["malice"], pr "livingston" []]
+    [comm_step "conference" "trollope" "livingston" "malice"]
+    [pr "actual" "w_malice"] M
+```
+
+`iknow "livingston" (iprop "malice")` fails at `before` (Livingston cannot
+tell the two worlds apart) and holds at `conference`; `ihl_problems M []`.
+
+## 15. Diagnostics
+
+`kc` reports errors with the file and the line. The main classes:
+
+| Error | Example |
+|---|---|
+| lexical or syntax | `%` comment; `@a F` ("write @a(F)"); an unknown block item |
+| undeclared name | a predicate, function, constructor or kind with no declaration |
+| type error | an argument whose type does not match; no reading of an overloaded name type-checks; several readings type-check |
+| undefined predicate | a declared predicate without clauses |
+| blocks | an unknown template; a world not in its state; a nominal not in every state |
+
+At run time:
+
+- **instantiation error**: arithmetic on an unbound variable;
+- **failure of `main`**;
+- **deadlock**.
+
+The negative tests in `kc/tests/errors/` show one example of each.

@@ -1,0 +1,23 @@
+Run 1: a train strike after seven steps
+  (15 points)
+  AGoal paris (at the start)                                     yes
+  PGoal paris                                                    yes
+  Intend paris                                                   yes
+  G (Intend paris -> Bel not paris)                              yes
+  F Bel paris                                                    yes
+  Happ book_hotel Bel hotel (where it is done)                   yes
+  Happ book_hotel Bel hotel (at the start)                       no
+  The expected side effect of the 7am train:
+  AGoal tired (realistic preference: it is expected)             yes
+  Intend tired (it persists until out of reach)                  yes
+  module bratman: expects tired (7am train chosen)               yes
+  module bratman: intends tired (7am train chosen)               no
+  Bel paris (at the end)                                         yes
+Run 2: the flights are cancelled as well
+  Intend paris (at the start)                                    yes
+  Bel G not paris (at the end)                                   yes
+  AGoal paris (at the end)                                       no
+Run 3: the traveller loses interest after three steps
+  AGoal paris (at the start)                                     yes
+  PGoal paris (dropped, neither achieved nor out of reach)       no
+  Intend paris                                                   no

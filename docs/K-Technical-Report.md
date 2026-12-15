@@ -1,0 +1,846 @@
+---
+title: "K: a logic programming language for agents, based on the π-calculus"
+subtitle: "Technical report on the formalism and the implementation"
+date: "2026-12-13"
+mainfont: STIXGeneral
+mathfont: STIX Two Math
+monofont: DejaVu Sans Mono
+monofontoptions: "Scale=0.8"
+geometry: margin=2.2cm
+fontsize: 11pt
+colorlinks: true
+header-includes:
+  - \usepackage{fvextra}
+  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+*TheLang project, December 2026. Language reference:
+[../kc/docs/reference.md](../kc/docs/reference.md). Grammar:
+[../kgrammar.md](../kgrammar.md). Manual:
+[../dokumentation/klang.md](../dokumentation/klang.md).*
+
+---
+
+## Abstract
+
+K is a compiled logic programming language for multi-agent systems. It
+combines three parts:
+
+- the higher-order logic programming of λProlog;
+- the π-calculus, whose processes are goals in K;
+- declarative blocks for agents, legal orders and models of intuitionistic
+  hybrid logic.
+
+The project started from the chapter *Towards a Formal Language in Law*
+(Vidal-López et al. 2023; "the chapter", `LanguageInLaw.pdf`). This report
+covers:
+
+- what the chapter supplies, and what had to come from other sources;
+- the formal basis of each layer;
+- the compiler `kc`, written in C++ on LLVM and structured like the LLVM
+  Kaleidoscope tutorial;
+- the runtime;
+- the standard library;
+- two case studies:
+  - Atkinson and Bench-Capon's theory of practical reasoning;
+  - *Pierson v. Post* as a multi-agent hearing.
+
+All 41 automated checks pass.
+
+---
+
+## 1. Aims
+
+The brief (CLAUDE.md) asked for these:
+
+1. Decide whether `LanguageInLaw.pdf` contains enough to build a
+   programming language.
+2. Base the language on the π-calculus. Agents are concurrent processes that
+   communicate by passing names.
+3. Take the syntax from *Programming with Higher-Order Logic* (Miller &
+   Nadathur). K is a logic programming language.
+4. Compile with LLVM, following Kaleidoscope. The compiler is a separate
+   project (`kc/`).
+5. Implement Atkinson's theory, with agents defined in K and all logical
+   operators.
+6. Document the language and report on the formalism and the
+   implementation (this document).
+
+## 2. Is the chapter enough? (summary of [ANALYSIS.md](../ANALYSIS.md))
+
+**Verdict: no, not alone.** The chapter sketches a logic for legal agents:
+
+- a many-sorted first-order language;
+- hybrid modal operators (□, ◇, nominals, @, Q);
+- models of intuitionistic hybrid logic (IHL);
+- a Kelsenian normative system read as such a model:
+  $\mathcal{K}$ = $\langle (N, <), \{D, \emptyset, R^n_{a,g}, \nu\} \rangle$;
+- Cohen and Levesque's Poss, After and Bel;
+- Bratman's properties of intention;
+- the deontic law OS1: Op ≡ ¬P¬p;
+- *Pierson v. Post* as a motivating example.
+
+A programming language needs four things the chapter does not give:
+
+- an operational semantics;
+- a concrete syntax;
+- a type discipline for programs;
+- a model of communication.
+
+These came from other sources:
+
+| Need | Source |
+|---|---|
+| Executable logic, types, higher-order terms | Miller & Nadathur, *Programming with Higher-Order Logic* (λProlog) |
+| Concurrency and communication | Milner, the π-calculus; Miller & Nadathur ch. 11 (π-calculus in λProlog) |
+| Agents and practical reasoning | Atkinson, Bench-Capon & McBurney; Atkinson & Bench-Capon 2005, 2007 |
+| Norms | Kelsen; Braga, Haeusler & Santos 2017 (Kelsenian systems in IHL) |
+| IHL | Braüner & de Paiva 2006; Braüner 2011 |
+| Intention, BDI | Cohen & Levesque 1990; Bratman 1987; Meyer, Broersen & Herzig (KARO) |
+
+[ANALYSIS.md](../ANALYSIS.md) maps each element of the chapter to K.
+
+- **Realised:**
+  - the language and its axioms (clauses);
+  - the hybrid operators;
+  - IHL models;
+  - the Kelsenian system and $\mathcal{K}$;
+  - O and P with OS1;
+  - Cohen–Levesque;
+  - Bratman;
+  - time through nominals;
+  - ontologies as kinds;
+  - *Pierson v. Post*.
+- **Not realised:**
+  - the FIPA ontology translation;
+  - the topos, sheaf and Kripke–Joyal semantics, which remain research
+    questions.
+
+---
+
+## 3. The formalism
+
+### 3.1 Logic: hereditary Harrop formulas
+
+K's logic is λProlog's: simply typed λ-terms with polymorphism, and
+clauses that are *hereditary Harrop formulas*:
+
+```
+G ::= ⊤ | A | G ∧ G | G ∨ G | ∃x.G | ∀x.G | D ⊃ G
+D ::= A | G ⊃ A | ∀x.D | D ∧ D
+```
+
+In K, these are written as:
+
+| Formula | K |
+|---|---|
+| G ∧ G | `,` |
+| G ∨ G | `;` |
+| ∃x.G | `sigma X\ G` |
+| ∀x.G | `pi x\ G` |
+| D ⊃ G | `D => G` |
+| a clause D | `A :- G` |
+
+Proofs are uniform proofs: goal-directed search with left-to-right goals,
+clauses tried in order, and backtracking.
+
+- `pi` introduces a fresh constant (an eigenvariable).
+- `=>` adds clauses to the program for the proof of a goal.
+
+Negation as failure, if-then-else and `once` are the usual extra-logical
+controls.
+
+**Types.** These follow λProlog:
+
+- kinds declare type constructors;
+- `type` declarations give polymorphic types to predicates (result `o`) and
+  constructors (result a kind);
+- functions (`func`) are defined by equations and evaluated eagerly.
+
+λProlog and Mercury require mode and determinism declarations. K infers both
+(§5.4). Only `foreign` primitives declare them.
+
+**Abstractions.** `X\ t` is λX.t. Abstractions are values: they are passed
+to and called by higher-order predicates. Unification treats them as opaque
+closures. K implements λProlog's higher-order *programming*, but not
+higher-order *pattern unification* (§9).
+
+### 3.2 Processes are goals
+
+K takes the encoding of Miller & Nadathur ch. 11 literally: a π-calculus
+process is a goal of type `o`.
+
+| π-calculus | K | Logic reading |
+|---|---|---|
+| 0 | `true` | ⊤ |
+| x̄⟨v⟩.P | `X ! V, P` | conjunction with a communication atom |
+| x(y).P | `X ? Y, P` | the same; `Y` is bound by unification |
+| P \| Q | `P \| Q` | concurrent conjunction |
+| P + Q | `(g1, P) + (g2, Q)` | guarded choice |
+| (νx)P | `nu x\ P` | like `pi`: a fresh name, here a channel |
+| !x(y).P | `bang (X ? Y, P)` | replication |
+
+The reduction rules implemented by the runtime are:
+
+```
+(X ! V, P) | (X ? Y, Q)  →  P | Q{V/Y}                   (communication)
+(g1, P1) + … + (gn, Pn)  →  Pi        when gi can fire   (choice)
+nu x\ P | Q  ≡  nu x\ (P | Q)         x not free in Q    (scope extrusion)
+```
+
+Communication is synchronous and typed: a `channel A` carries values of
+type `A`. Channels are values, so they can be sent over channels. This is
+name passing, which lets a network of agents reconfigure itself.
+
+**Logic and communication.** The two layers meet at one rule:
+communication is committed.
+
+- A process may backtrack between communications.
+- A communication that has taken place is never undone.
+- The same holds for `spawn` and `nu`.
+
+This keeps the semantics of proof search within each process and gives
+π-calculus semantics between processes.
+
+### 3.3 Agents: practical reasoning
+
+An agent, following Atkinson, Bench-Capon and McBurney, is
+⟨W, A, D, V⟩ with an audience:
+
+- W, its beliefs: propositions with a certainty in [−1, 1];
+- A, its actions: preconditions and effects;
+- D, its desires: goal formulas;
+- V: how satisfying a desire promotes or demotes values;
+- the audience: a strict order on values.
+
+**Satisfaction (Definition 6) has two strengths:**
+
+- `sat_s`: a condition is *known* when the certainty passes its threshold;
+- `sat_a`: a condition is *assumable* when the certainty does not
+  contradict it.
+
+**Argument scheme AS1.**
+
+> In circumstances R we should do A, which results in S, which realises G,
+> which promotes V.
+
+The critical questions CQ1–CQ16 are the objections to AS1. (In the argumentation literature, after Dung, an objection is called an *attack*.) A value-based
+argumentation framework (VAF; Bench-Capon 2003, after Dung 1995) evaluates
+the arguments for an audience:
+
+- an objection is a *defeat* unless the audience prefers the value of the
+  argument objected to to the value of the objector;
+- the accepted arguments form the grounded extension.
+
+The 2007 paper adds:
+
+- AATS (action-based alternating transition systems);
+- argument scheme AS2;
+- critical questions CQ1–CQ17.
+
+The library `agents` holds the agent model, satisfaction and a BDI cycle:
+
+- `options`, `deliberate`, `execute`, `pursue`;
+- `execute` steps an intention and returns `acted`, `succeeded`, `failed` or
+  `idle`.
+
+The theory of argument is in [../atkinson/atkinson.k](../atkinson/atkinson.k).
+
+An **agent block** is the concrete syntax of ⟨W, A, D, V⟩ plus an audience
+and message handlers. The compiler desugars it:
+
+- `a K` gives the knowledge term;
+- `a_handle` holds the handlers;
+- `a_start Inbox` runs the agent as a π-calculus server on its inbox.
+
+So an agent is literally a process, as the brief asks.
+
+### 3.4 Norms: the Kelsenian legal order and $\mathcal{K}$
+
+A legal order (`lorder P`, module `kelsen`; `system` blocks) is a set of
+norms. Each norm has:
+
+- a modality: O, P or F;
+- a target: ought-to-be (a formula), or ought-to-do (`g does a`);
+- a condition;
+- the norms it derives its validity from (`under`).
+
+The order has three properties:
+
+- **Validity.** A norm is valid when a chain of `under` links leads from it
+  to a basic norm (*Grundnorm*).
+- **Normative connections.** A norm may derive its validity from a norm of
+  another system (the chapter's principle III).
+- **Precedence.** The order is the validity hierarchy plus the declared
+  `precedence`, closed reflexively and transitively. `prevailing` resolves
+  conflicts (antinomies).
+
+`is_obliged`, `is_permitted` and `is_forbidden` implement O, P and F, and
+satisfy OS1.
+
+**The chapter's model $\mathcal{K}$ = $\langle (N, <), \{D, \emptyset, R^n_{a,g}, \nu\} \rangle$** is built as an
+IHL model by `kelsen_model` and by the generated `s_model` and `a_model`:
+
+- the states of knowledge are the norms N, ordered by validity (a norm lies
+  below the norm it derives from);
+- D is the set of worlds: the agents' belief states;
+- $R^n_{a,g}$ (`norm_relation`) relates two worlds when norm n allows agent g
+  to perform a between them;
+- ν is the agents' beliefs;
+- the identification is ∅.
+
+`joint_kelsen_model` unrolls the actions of several agents over one shared
+world, so one agent's action can trigger or defeat norms for the others.
+
+Under this reading, Cohen and Levesque's operators become modal formulas:
+
+- $\mathrm{Poss}_a$ is ⟨g:a⟩;
+- $\mathrm{After}_a$ is [g:a];
+- $\mathrm{Bel}_g^t$ is $@_t\,p$, with a nominal t for the world of g at time t.
+
+### 3.5 Intuitionistic hybrid logic
+
+The module `ihl` is a model checker for finite IHL models (Braüner & de
+Paiva):
+
+- a preorder (S, ≤) of states;
+- for each state s, the worlds $W_s$, the identification $\sim_s$, the
+  accessibility $\prec_s$ and the valuation $\nu_s$.
+
+The forcing relation `isat` covers:
+
+- ∧, ∨, → and ¬, intuitionistic: they quantify over the states t ≥ s;
+- □ and ◇;
+- nominals and @;
+- the operator Q (`single`). Q is evaluated by its meaning, "p holds at
+  exactly one world", rather than by its second-order formula.
+
+`ihl_problems` checks the conditions for a structure to be an IHL model,
+monotonicity along ≤ among them. Multi-agent models (`mkstate`) add two
+things:
+
+- labelled transitions `iedge(w, g, a, w')`, with the formulas
+  [g:a] and ⟨g:a⟩;
+- epistemic relations per agent, with $K_g$.
+
+Communication is modelled as refinement (`comm_step`): a message moves to a
+higher state in which the receiver distinguishes fewer worlds. Transitions
+grow along ≤ (they are covariant), while epistemic indistinguishability
+shrinks along ≤ (it is contravariant). `ihl_problems` checks both
+conditions.
+
+The builder `comm_ihl_model` makes such a model from data:
+
+- each agent g has a set $\mathit{Obs}(g)$ of observed propositions;
+- $w \approx_{s,g} w'$ holds exactly when w and w′ agree on every
+  proposition in $\mathit{Obs}(g)$ at s (`build_ieqs`);
+- a step `comm_step(t, sender, receiver, p)` makes a state t ≥ s in which p
+  joins $\mathit{Obs}(\mathit{receiver})$, and $\approx$ is rebuilt.
+
+$K_g\,\varphi$ holds at (s, w) when $\varphi$ holds at (t, w′) for every
+t ≥ s and every $w' \approx_{t,g} w$ (`iknow`). Since $\approx$ only shrinks,
+knowledge only grows. All agents share the worlds: communication does not
+give an agent access to another agent's worlds; it removes the receiver's
+uncertainty between worlds both already have. The sender is not checked
+(it need not know p), and only a proposition passes: transitions, decisions
+and values are unchanged.
+
+**Model blocks** declare such models directly. A state that `extends`
+another inherits all its worlds and relations, so monotonicity holds by
+construction.
+
+### 3.6 Time and intention
+
+Four libraries cover time and intention:
+
+| Module | Realises |
+|---|---|
+| `hybrid` | moments of an agent's timeline named by nominals (`moment` / `@t` items in agent blocks); `hsat` over timelines; $\mathrm{Bel}_g^t$ as `bel_at` |
+| `cl` | Cohen and Levesque's Happ, AGoal, PGoal and Intend, over finite runs with weak until |
+| `bratman` | intentions as partial plans: refinement by `method` items, consistency, admissibility, inertia, three conditions for dropping an intention |
+| `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, commit and uncommit |
+
+---
+
+## 4. Language design
+
+Several decisions shape K's concrete syntax:
+
+1. **λProlog syntax, with a standard-notation alternative.**
+   - Application is by juxtaposition, `f a b`.
+   - `f(a, b)` with no space before the parenthesis is the same term. This
+     is what makes clauses written in standard notation readable.
+   - `f (a, b)` with a space has one argument.
+2. **Comments.** They are `--` and `/* */`. `%` is rejected so that `%` can
+   appear in format strings.
+3. **No mode or determinism declarations.** They are inferred (§5.4). This
+   keeps K programs as λProlog programs while the compiler generates
+   Mercury-style specialised code.
+4. **Blocks are syntax, not semantics.** Every `agent`, `template`,
+   `system` and `model` block desugars into ordinary kinds, types and
+   clauses that call library predicates. The semantics of an agent is
+   therefore the semantics of a K program, and every block can also be
+   written by hand.
+5. **Context-sensitive keywords.** Block words (`believe`, `obliges`,
+   `sees`, …) are operators only inside their blocks. Ordinary programs keep
+   these names free.
+6. **Nominals everywhere.** `@a` and `@a(F)` are part of the term syntax.
+   The formula is always in parentheses, which avoids the ambiguity of
+   `@a F` under juxtaposition.
+7. **Propositions typed by an ontology.**
+   - `agent a : fact` types the agent's beliefs by the kind `fact`.
+   - Two agents, or an agent and a system, can share propositions only
+     when they share the ontology.
+   - This realises the chapter's "ontology as sorts".
+
+---
+
+## 5. The compiler
+
+### 5.1 Pipeline
+
+```
+source ─lexer─▶ tokens ─reader─▶ terms ─front end─▶ declarations, clauses, goals
+       ─resolve─▶ ─typecheck─▶ ─flatten─▶ ─infer─▶ HLDS (procedures)
+       ─codegen─▶ LLVM IR ─opt (O2)─▶ object ─link with libkrt.a─▶ executable
+```
+
+| Stage | Files | Lines | Kaleidoscope counterpart |
+|---|---|---|---|
+| Lexer | `src/lexer/` | 349 | `lexer` |
+| Reader (operator precedence, juxtaposition, `\`) | `src/reader/` | 862 | `parser` |
+| Front end (declarations, goals, processes, blocks, desugaring) | `src/front/` | 2187 | `parser` + `ast` |
+| HLDS (types, predicates, procedures, goals) | `src/hlds/` | 425 | `ast` |
+| Analyses (resolution, types, flattening, inference) | `src/check/` | 1923 | — |
+| Code generation | `src/codegen/` | 921 | `codegen()` |
+| Driver | `src/main.cpp` | 313 | `main.cpp` |
+| Runtime | `runtime/` | 1396 | — |
+
+The design follows Kaleidoscope: a hand-written lexer, a parser that builds
+an AST, code generation through `IRBuilder`, and a driver that runs the
+optimisation pipeline and emits an object file. A logic language needs more
+analysis than Kaleidoscope does, so a high-level data structure (HLDS, after
+Mercury's compiler) sits between the AST and the IR.
+
+### 5.2 Reading terms
+
+The reader is an operator-precedence parser over a dynamic operator table
+(ISO priorities, `xfx`, `xfy`, `yfx`, `fy`, …). It extends the classic
+Prolog reader in three ways:
+
+- it supports application by juxtaposition;
+- it supports λ-abstraction `X\ t`, whose scope extends as far right as
+  possible;
+- blocks push their own operators while they are read (`pre`, `post`,
+  `obliges`, `sees`, …).
+
+The period ends a clause only before layout. Adjacency decides between
+`f(a,b)` and `f (a,b)`.
+
+### 5.3 Front end and blocks
+
+The front end classifies terms as declarations, clauses, equations, DCG
+rules or blocks. It translates bodies into goals and processes. It
+desugars:
+
+- equations into clauses with a result argument;
+- DCG rules into clauses with two list arguments;
+- blocks into declarations and clauses.
+
+| Block | Generates |
+|---|---|
+| `agent a : T receives M uses t…` | `a` (knowledge), `a_handle`, `a_start`; with methods `a_methods`, `a_mind`; with moments `a_timeline`; with norms or `obeys`, `a_order` and `a_model` |
+| `template t` | nothing by itself; its items are copied into the agents that use it (the agent's own items win) |
+| `system s : T` | `s` (the `lorder`), `s_model` |
+| `model m` | `m` (the `ihl_model`), `m_formula` |
+
+A module that contains blocks accumulates the libraries they need.
+
+### 5.4 Analyses
+
+1. **Resolution.** This stage resolves:
+   - module scopes, with `accumulate` transitive as in λProlog;
+   - kinds, in one global namespace;
+   - constructors, predicates and functions.
+2. **Type checking.** Each clause is checked against a rigid instance of its
+   predicate's declared type. Every call and constructor takes a fresh
+   instance of its polymorphic type.
+   - Names may be overloaded. The checker carries a *set* of consistent type
+     assignments, one per combination of readings, and requires exactly one
+     to survive.
+3. **Flattening.** This stage does two things:
+   - Function calls and higher-order applications inside terms become
+     separate goals with a result variable.
+   - λ-abstractions are lifted to fresh predicates whose closures capture
+     their free variables (λ-lifting).
+4. **Mode and determinism inference.** This replaces Mercury's
+   declarations with three analyses:
+   - **Procedures by call pattern.** A predicate is compiled once per set of
+     ground arguments at a call. Procedures are created on demand from
+     `main`. Closures, and predicates that `=>` may extend, use the
+     generic procedure.
+   - **Groundness on success.** A least fixpoint, starting from "only the
+     inputs".
+   - **At most one solution.** A greatest fixpoint. A procedure has at most
+     one solution when two conditions hold:
+     - its clauses are mutually exclusive on a ground input, by different
+       constructors or constants;
+     - each clause body has at most one solution.
+
+   The analysis is conservative, so committing to the first solution never
+   loses an answer. Builtins that need ground inputs check them at run time
+   and raise an instantiation error otherwise.
+
+### 5.5 Code generation
+
+Procedures are compiled in **continuation-passing style**:
+
+```
+i64 @proc(ptr args, ptr cont)    -- calls cont once per solution
+i32 @proc$d(ptr args)            -- direct entry, at most one solution: 1 = success
+```
+
+**Clauses and continuations.**
+
+- A clause runs in a frame [args, cont, variables, barrier slots] on the C
+  stack of its function.
+- The goals after a call that may succeed more than once become
+  continuation functions. These continuations use the clause's frame,
+  because they run while the clause function is still active, above it on
+  the stack.
+- Goals with at most one solution are compiled inline, with a branch to a
+  failure block.
+- Procedures inferred to have at most one solution get a direct entry and
+  leave no choice point.
+
+**Backtracking.**
+
+- Returning 0 from a procedure means "no more solutions".
+- To cut (if-then-else, `not`, `once`, committed calls), the code returns a
+  *barrier id*. A nonzero status unwinds every procedure on the C stack
+  until the frame that created the barrier catches it.
+- Variable bindings are recorded on a trail and undone on backtracking.
+
+**Primitives.**
+
+- Unification, term construction, `pi` (`k_fresh`), `=>` (`k_assume`, a
+  context of assumed clauses per predicate), choice (`k_select`) and
+  parallel composition (`k_par_spawn`, `k_par_join`) are calls into the
+  runtime.
+
+The module is verified, optimised with the LLVM pass pipeline (`-O2` by
+default) and emitted for the host target. The driver links it with
+`libkrt.a`.
+
+## 6. The runtime
+
+- **Terms** are heap cells:
+  - variables, integers, reals, strings and atoms;
+  - structures;
+  - closures (a code pointer, a direct entry, an arity and captured terms).
+
+  Unification binds variables and records them on the trail. Allocation is
+  a bump allocator, with no garbage collection.
+- **Processes** are threads, each with its own C stack and trail, so a
+  process can backtrack internally while others are suspended. This covers
+  `main`, every `spawn` and every branch of `|`.
+- **Scheduling** is cooperative:
+  - exactly one process runs at a time;
+  - control passes only when the running process blocks or ends;
+  - waiting processes resume in FIFO order.
+
+  Execution is therefore deterministic. A seed makes the choice among
+  enabled branches of a `+` random.
+- **Channels** are rendezvous points. `k_select` offers several prefixes
+  at once and commits to one. A plain send or receive is the one-branch
+  case.
+- **Termination.**
+  - If `main` succeeds, the exit status is 0.
+  - If `main` fails, the program prints `main failed` and exits with
+    status 1.
+  - If every process is blocked, it reports `deadlock` and exits with
+    status 1.
+
+## 7. The standard library
+
+The library is written in K (`kc/lib`, about 1,750 lines).
+
+| Module | Lines | Contents |
+|---|---|---|
+| `builtin` | 118 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
+| `lists` | 85 | list predicates, higher-order `map`/`filter`/`foldl`, `phrase` |
+| `agents` | 277 | ⟨W, A, D, V⟩, satisfaction, `perform`, `adopt`, planning, the BDI cycle, `serve_agent` |
+| `karo` | 144 | KARO logic |
+| `bratman` | 256 | Bratman's intentions |
+| `cl` | 105 | Cohen and Levesque |
+| `hybrid` | 77 | nominals and time |
+| `kelsen` | 377 | legal orders, O/P/F, OS1, $\mathcal{K}$, joint models |
+| `ihl` | 305 | IHL model checking, multi-agent models, communication |
+
+## 8. Case studies
+
+### 8.1 Atkinson's theory ([../atkinson](../atkinson))
+
+`atkinson.k` (700 lines) implements:
+
+- AS1 and its objections;
+- VAFs and their evaluation by an audience;
+- choice and explanation;
+- AATS, AS2 and its critical questions.
+
+Three programs use it:
+
+| Program | Shows |
+|---|---|
+| `diet.k` | two agents argue about dieting |
+| `pierson.k` | *Pierson v. Post*, with the frameworks generated from the objections of the 2006 paper |
+| `trains.k` | the two trains and the social law SL1 (AATS, AS2) |
+
+### 8.2 *Pierson v. Post* in the multi-agent model ([../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md))
+
+[../case_study/pierson_post.k](../case_study/pierson_post.k) solves the case as
+posed by Atkinson & Bench-Capon (2005), in the chapter's multi-agent model.
+
+**Agents.** There are four agents, built from three templates (`judge`,
+`public_minded`, `humane`):
+
+| Agent | Audience |
+|---|---|
+| Livingston (L) | publicBenefit > lessLitigation > economicBenefit |
+| Tompkins (T) | lessLitigation > economicBenefit |
+| Banks (B) | humaneness > publicBenefit > lessLitigation > economicBenefit |
+| Trollope (A) | publicBenefit > lessLitigation > economicBenefit |
+
+Their beliefs are those of the paper's Table III.
+
+**Law.** Three system blocks hold the law:
+
+- `new_york`, the received law: occupancy, remedy, no title;
+- `english`, the precedent *Keeble v. Hickeringill*, which is valid under
+  `reception`;
+- `livingston_law`, Livingston's pursuit rule, which takes precedence over
+  occupancy.
+
+**The hearing.** The hearing is a π-calculus program:
+
+- each judge runs as `j_start inbox`;
+- at each of the three levels, the court process sends `propose L r` and
+  `decide L r`, each with a fresh reply channel `r`;
+- the judges reply with the arguments they can make;
+- the court hands every judge all the arguments put forward at that level
+  (`decide L Heard r`), so the judges hear each other;
+- each judge replies with its ruling.
+
+A judge weighs a heard objection against its own knowledge. It dismisses the
+objection when the objection rests on a factual disagreement or denies a desire or
+value the judge holds. It acts only on arguments for values in its own
+ordering.
+
+A judge's `decide` handler changes its knowledge:
+
+- it performs the chosen action;
+- it adopts the derived desire that the action realises;
+- it serves the next level with the new knowledge.
+
+So each decision is a premise of the judge's next level. The judges share
+arguments but not beliefs.
+
+**Results.**
+
+- **Paper decisions.** All 12 per-level decisions and the argument each
+  judge relies on agree with the paper.
+- **Who makes each argument.** For each of the 22 arguments of Figures
+  1–3, the judges the paper names are among those the program computes. In
+  5 cases the program also finds judges that the figures do not name; this
+  never changes a decision.
+- **Final rulings.** L and A find for the plaintiff; T and B find for the
+  defendant.
+- **Resolution after deliberation.** The four judges divide 2–2, but Banks
+  and Trollope are the paper's hypothetical judges, not members of the
+  court. The court's opinion, by Tompkins, is judgment for the defendant,
+  Pierson. Livingston dissents.
+- **The court record.** The program holds the historical resolution as fixed
+  facts and prints it to standard output:
+  - the citation: *Pierson v. Post*, 3 Cai. R. 175 (N.Y. Sup. Ct. 1805);
+  - the judgment: for the defendant, Pierson, reversing the judgment below
+    for Post;
+  - the opinion of the court by Tompkins, and Livingston's dissent;
+  - the holding: pursuit alone gives no property in a wild animal, and
+    possession needs mortal wounding, capture or certain control.
+
+  It then checks the computed rulings against the record. Tompkins's
+  ruling, Livingston's ruling and the judgment all agree.
+- **The resolution in words.** For each of the four judges, the program
+  prints an opinion to standard output. At each level the opinion gives:
+  - the question and the judge's decision;
+  - the accepted argument the decision rests on: the one whose value ranks
+    best in the judge's ordering, by the same rule that decided;
+  - each rejected argument for another decision, with the accepted
+    arguments that defeat it.
+
+  Every word is a string written in the program:
+  - the argument texts;
+  - four phrase tables (`decision_words`, `value_words`, `level_question`,
+    `role_words`);
+  - the sentence templates.
+
+  The computed rulings choose which strings appear. The program adds no
+  other words, and it prints a note saying so. For example, Tompkins's
+  opinion reads at Level 3:
+
+  ```
+  Decision: judgment for the defendant, Pierson.
+  Because: "where there is no ownership: find for defendant" (Arg7; value: less litigation).
+  Rejected: "where there is malicious interference by the defendant: find for plaintiff,
+    condemning immoral behaviour" (Arg8; value: public benefit),
+    defeated by "where there is no ownership: find for defendant" (Arg7; value: less litigation)
+    defeated by "given the facts of Keeble (productive activity), finding for the defendant
+    demotes economic benefit" (Arg10; value: economic benefit)
+    defeated by "public benefit is not a value the law should promote" (V1c; value: no value)
+  ```
+
+  Long lines of the program's output are broken here to fit the page.
+- **Legal order.**
+  - Livingston's course of action (to encourage hunting, find ownership and
+    then find for the plaintiff) is allowed only under his own pursuit
+    rule.
+  - Trollope's verdict is forbidden by `no_remedy`.
+  - OS1 holds for every judge.
+- **Model $\mathcal{K}$.** The model of the hearing has 8 states (norms) and 15
+  worlds, and it meets every condition of an IHL model.
+- **Model formulas.** 16 formulas are checked: Poss, After and $\mathrm{Bel}_g^t$
+  along each judge's decisions. All are as expected.
+
+In total the program prints 69 comparisons, and all of them are `ok`:
+66 against the paper and the model, and 3 against the court record. The
+final decisions also agree with the generative model in
+`atkinson/pierson.k`.
+
+### 8.3 Communication between judges in the IHL model (exploratory)
+
+This subsection explores what the IHL model and K can do. It changes
+nothing in `pierson_post.k`, whose output and checks are those of 8.2.
+The full account is section 9 of
+[../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md).
+
+**No judge enters another judge's world.** In the model of the hearing all
+judges share one set of worlds; they differ in which relations they may
+follow:
+
+| Mechanism | In `ihl.k` | In `pierson_post.k` |
+|---|---|---|
+| Action access $\prec$, [g:a], ⟨g:a⟩ | `iedge(D, Ag, Act, E)`, `acc_act`, `ibox_act` | each judge has only its own path `N@facts`, `N@level1`, ...; no edge joins two judges |
+| Indistinguishability $\approx_{s,g}$, $K_g$ | `ieq(Ag, D, E)`, `ep_same`, `iknow` | empty (`mkstate N Worlds nil Edges nil Val`): each judge knows what holds in its own world |
+| Identity $\sim_s$ | the third field of `mkstate` | empty |
+| @ | `iat(Nom, F)` | used by `verify`; it belongs to the observer, not to a judge |
+
+So the judges do not communicate inside the model of the hearing: they
+share arguments in the π-calculus hearing (8.2), not knowledge in the model.
+
+**What K can do.** A separate test, `case_study/conference.k`, shows that
+the current language and libraries model communication between judges:
+
+- the court passes Trollope the channel of Livingston's inbox (name
+  passing), and Trollope then argues with Livingston directly;
+- Livingston, with no view on malice, adopts Trollope's: `set_belief`,
+  then `drop` of its intention to find for the defendant and a new
+  intention to find for the plaintiff;
+- the same exchange as an IHL model, with one `comm_step` from Trollope to
+  Livingston.
+
+```
+  livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
+  livingston after : certainty of malice 1.0, intentions [intention "forPlaintiff" ["findPlaintiff"]]
+  IHL model: 0 problems
+  at before: K_livingston malice = no
+  at conference: K_livingston malice = yes
+```
+
+| State | Livingston observes | Livingston tells `w_malice` from `w_innocent` | $K_{\mathit{livingston}}$ malice |
+|---|---|---|---|
+| before | nothing | no | no |
+| conference | malice | yes | yes |
+
+The modeller must still write the persuasion rule (when a judge changes its
+view), fix the protocol order (synchronous sends between two judges at the
+same moment deadlock), and link the two layers: nothing turns π-calculus
+messages into `comm_step`s. A communicating hearing in `pierson_post.k`
+would fill the empty `ieq` field, for instance with `comm_ihl_model`;
+keeping the edges $\prec$ would keep the paper's decisions. It is a
+possible scenario, not implemented.
+
+## 9. Verification
+
+| Suite | Command | Result |
+|---|---|---|
+| Compiler and library | `sh kc/tests/run.sh` | 35 passed, 0 failed |
+| Atkinson | `make -C atkinson test` | 3 passed, 0 failed |
+| *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
+
+**Compiler and library tests.**
+
+- 25 programs are compared with their expected output. They cover:
+  - syntax, kinds, standard notation, comments;
+  - logic: `pi`, `sigma`, `=>`, higher order;
+  - processes;
+  - every library;
+  - agent, system and model blocks;
+  - Miller & Nadathur ch. 11;
+  - the `kc/examples` programs.
+- 10 negative tests check the diagnostics:
+  - bad kind, type error, undeclared name, undeclared function, undefined
+    predicate;
+  - block errors, nominal without parentheses;
+  - failure, instantiation error, deadlock.
+
+**The Pierson suite** checks three things:
+
+- the output against the expected output;
+- that no comparison with the paper or the court record differs;
+- the final rulings against `atkinson/pierson.k`.
+
+## 10. Limitations and further work
+
+| Limitation | Consequence | Direction |
+|---|---|---|
+| No higher-order pattern unification | abstractions are applied, never matched | implement Miller's pattern fragment |
+| No garbage collection | long-running agent systems grow without bound | a copying or mark-sweep collector over the bump allocator |
+| Cooperative, single-core scheduling | deterministic but unfair; no parallelism | fair scheduling options; OS-thread parallelism for independent processes |
+| Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
+| Q evaluated by its meaning | the second-order definition is not checked | — |
+| FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
+| The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |
+| Judges in *Pierson* share arguments, not beliefs | hearing an argument never changes what a judge believes | belief revision from testimony, e.g. `comm_step` refinement in the hearing |
+| `comm_step` does not check the sender | a model may let an agent communicate what it does not know | require $K_{\mathit{sender}}\,p$ before the step |
+| π-calculus messages and `comm_step`s are separate | the IHL model of a conversation is written by hand | record the messages and build the steps from the record |
+| Proofs | the compilation is tested, not proved | the CPS translation against SLD/uniform proofs; the scheduler against π-calculus reduction |
+
+## References
+
+- Atkinson, K., Bench-Capon, T. (2005). Legal case-based reasoning as
+  practical reasoning. *Artificial Intelligence and Law* 13.
+- Atkinson, K., Bench-Capon, T. (2007). Practical reasoning as presumptive
+  argumentation using action based alternating transition systems.
+  *Artificial Intelligence* 171.
+- Atkinson, K., Bench-Capon, T., McBurney, P. (2006). Computational
+  representation of practical argument. *Synthese*.
+- Bench-Capon, T. (2003). Persuasion in practical argument using
+  value-based argumentation frameworks. *Journal of Logic and Computation*.
+- Braga, C., Haeusler, E. H., Santos, B. C. (2017). Kelsenian legal systems
+  in intuitionistic hybrid logic. *JURIX 2017*.
+- Bratman, M. E. (1987). *Intention, Plans, and Practical Reason*.
+- Braüner, T. (2011). *Hybrid Logic and its Proof-Theory*.
+- Braüner, T., de Paiva, V. (2006). Intuitionistic hybrid logic.
+- Cohen, P. R., Levesque, H. J. (1990). Intention is choice with commitment.
+- Dung, P. M. (1995). On the acceptability of arguments and its fundamental
+  role in nonmonotonic reasoning, logic programming and n-person games.
+- Kelsen, H. (1967). *Pure Theory of Law*.
+- Meyer, J.-J. Ch., Broersen, J., Herzig, A. (2015). BDI logics. In
+  *Handbook of Epistemic Logic*.
+- Miller, D., Nadathur, G. (2012). *Programming with Higher-Order Logic*.
+- Milner, R. (1999). *Communicating and Mobile Systems: the π-Calculus*.
+- Vidal-López, R., González-Ruíz, J. L., Marcial-Romero, J. R.,
+  Hernández-Servín, J. A. (2023). Towards a Formal Language in Law. In
+  *Handbook of Research on Applied Artificial Intelligence and Robotics for
+  Government Processes*.

@@ -1,0 +1,14 @@
+Ann's positions:
+  in circumstances {} perform act, resulting in {p}, which realises goal, which promotes v
+bob's objections:
+  act does not realise other, which promotes w
+  act realises none of the goals that promote a value other than v
+  act will not have the consequences {p}
+  act will not have the consequences {p}, and realises no goal
+  the result of act will not realise goal
+carol's objections:
+  act will not have the consequences {p}
+  the result of act will not realise goal
+  the result of act will not realise goal but realises another goal
+  act will not realise goal but third, which promotes v
+  act has side effect third, which promotes v

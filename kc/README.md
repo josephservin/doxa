@@ -1,0 +1,65 @@
+# kc — the K compiler
+
+K is a logic programming language for agents, based on the π-calculus:
+
+- λProlog-style logic (Miller & Nadathur, *Programming with Higher-Order
+  Logic*): kinds, types, clauses, abstractions, `pi`, `sigma`, `=>`;
+- π-calculus processes as goals: output `C ! V`, input `C ? X`, restriction
+  `nu c\ P`, parallel composition `P | Q`, guarded choice `(P) + (Q)`,
+  replication `bang`;
+- agent blocks: knowledge (beliefs, actions, desires, values, preferences)
+  plus message handlers.
+
+The grammar is in [../kgrammar.md](../kgrammar.md).
+
+`kc` compiles K to native code with **LLVM**. Its structure follows the LLVM
+Kaleidoscope tutorial: a lexer, a parser that builds an AST, `codegen()`
+into LLVM IR, and a driver that optimizes and emits an object file.
+
+> **Status:** the whole pipeline works on the new grammar: front end,
+> resolution, type checking, inference of modes and determinism, LLVM code
+> generation and the runtime. The tests, the Miller & Nadathur example and
+> the Atkinson programs (`../atkinson`) pass. See [../PLAN.md](../PLAN.md).
+
+## A first program
+
+```prolog
+module hello.
+type main o.
+main :- print "Hello, world!\n".
+```
+
+```sh
+build/kc tests/hello.k --run
+```
+
+`kc [options] main.k`: `-o file`, `-I dir` (search for accumulated modules),
+`--run`, `--check` (stop after analysis), `--dump` (print the inferred
+procedures), `--emit-llvm`, `-c`, `-O0`/`-O2`.
+
+## Build
+
+Requirements:
+
+- LLVM ≥ 21 with `llvm-config` (tested with Homebrew LLVM 23.1);
+- a C++17 compiler.
+
+```sh
+make            # builds build/kc and build/libkrt.a
+make test       # runs tests/run.sh
+```
+
+## Layout
+
+| Path | Contents | Kaleidoscope counterpart |
+|---|---|---|
+| `src/lexer/` | tokens, `Lexer::gettok()` | `lexer/` |
+| `src/reader/` | terms, operator table, reader (juxtaposition, abstractions) | `parser/` |
+| `src/front/` | declarations, clauses, goals, processes, agent blocks | `parser/` + `ast/` |
+| `src/hlds/` | types, constructors, predicates, procedures, goals | `ast/` |
+| `src/check/` | name resolution, type checking, flattening, inference of modes and determinism | — |
+| `src/codegen/` | LLVM IR generation (continuation-passing procedures) | `ast/*::codegen()` |
+| `src/main.cpp` | driver: pipeline, optimization, object emission, linking | `main.cpp` |
+| `runtime/` | `libkrt.a`: terms, unification, trail, process scheduler, channels, primitives | — |
+| `lib/` | the standard library, in K: `builtin` (seen by every module), `lists`, `agents`, `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
+| `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.k`); tests with their expected output | — |

@@ -1,0 +1,9 @@
+  moments: four, five, six
+  the timeline is well named                                 yes
+  @five holding                                              yes
+  @six holding                                               no
+  at four: future holding                                    yes
+  @four future (six and not holding)                         yes
+  @five O put_down                                           yes
+  @four O put_down                                           no
+  Bel_robot^five holding                                     yes
