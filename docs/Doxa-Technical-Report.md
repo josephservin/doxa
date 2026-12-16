@@ -16,7 +16,7 @@ header-includes:
 ---
 
 *TheLang project, December 2026. Language reference:
-[../kc/docs/reference.md](../kc/docs/reference.md). Grammar:
+[../doxac/docs/reference.md](../doxac/docs/reference.md). Grammar:
 [../kgrammar.md](../kgrammar.md). Manual:
 [../dokumentation/klang.md](../dokumentation/klang.md).*
 
@@ -61,7 +61,7 @@ The brief (CLAUDE.md) asked for these:
 3. Take the syntax from *Programming with Higher-Order Logic* (Miller &
    Nadathur). Doxa is a logic programming language.
 4. Compile with LLVM, following Kaleidoscope. The compiler is a separate
-   project (`kc/`).
+   project (`doxac/`).
 5. Implement Atkinson's theory, with agents defined in Doxa and all logical
    operators.
 6. Document the language and report on the formalism and the
@@ -460,7 +460,7 @@ Several decisions shape Doxa's concrete syntax:
 ```
 source ─lexer─▶ tokens ─reader─▶ terms ─front end─▶ declarations, clauses, goals
        ─resolve─▶ ─typecheck─▶ ─flatten─▶ ─infer─▶ HLDS (procedures)
-       ─codegen─▶ LLVM IR ─opt (O2)─▶ object ─link with libkrt.a─▶ executable
+       ─codegen─▶ LLVM IR ─opt (O2)─▶ object ─link with libdoxart.a─▶ executable
 ```
 
 | Stage | Files | Lines | Kaleidoscope counterpart |
@@ -588,7 +588,7 @@ i32 @proc$d(ptr args)            -- direct entry, at most one solution: 1 = succ
 
 The module is verified, optimised with the LLVM pass pipeline (`-O2` by
 default) and emitted for the host target. The driver links it with
-`libkrt.a`.
+`libdoxart.a`.
 
 ## 6. The runtime
 
@@ -621,7 +621,7 @@ default) and emitted for the host target. The driver links it with
 
 ## 7. The standard library
 
-The library is written in Doxa (`kc/lib`, about 1,750 lines).
+The library is written in Doxa (`doxac/lib`, about 1,750 lines).
 
 | Module | Lines | Contents |
 |---|---|---|
@@ -831,7 +831,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh kc/tests/run.sh` | 35 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 35 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 3 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 
@@ -844,7 +844,7 @@ possible scenario, not implemented.
   - every library;
   - agent, system and model blocks;
   - Miller & Nadathur ch. 11;
-  - the `kc/examples` programs.
+  - the `doxac/examples` programs.
 - 10 negative tests check the diagnostics:
   - bad kind, type error, undeclared name, undeclared function, undefined
     predicate;

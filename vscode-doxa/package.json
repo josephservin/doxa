@@ -46,7 +46,7 @@
         "doxa.compilerPath": {
           "type": "string",
           "default": "",
-          "description": "Path to doxac. Empty: kc/build/doxac in a workspace folder (or its parent folders), then doxac (or the older kc) on the PATH."
+          "description": "Path to doxac. Empty: doxac/build/doxac in a workspace folder (or its parent folders), then doxac (or the older doxac) on the PATH."
         },
         "doxa.checkOnSave": {
           "type": "boolean",

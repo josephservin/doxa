@@ -6,7 +6,7 @@
     {
       "label": "Doxa: check file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/doxac",
+      "command": "${workspaceFolder}/doxac/build/doxac",
       "args": ["${file}", "--check"],
       "options": { "cwd": "${fileDirname}" },
       "presentation": { "reveal": "silent", "clear": true },
@@ -19,7 +19,7 @@
     {
       "label": "Doxa: build file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/doxac",
+      "command": "${workspaceFolder}/doxac/build/doxac",
       "args": ["${file}"],
       "options": { "cwd": "${fileDirname}" },
       "group": { "kind": "build", "isDefault": true },
@@ -33,7 +33,7 @@
     {
       "label": "Doxa: run file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/doxac",
+      "command": "${workspaceFolder}/doxac/build/doxac",
       "args": ["${file}", "--run"],
       "options": { "cwd": "${fileDirname}" },
       "group": "test",
@@ -48,14 +48,14 @@
       "label": "Doxa: build the compiler",
       "type": "shell",
       "command": "make",
-      "options": { "cwd": "${workspaceFolder}/kc" },
+      "options": { "cwd": "${workspaceFolder}/doxac" },
       "problemMatcher": "$gcc"
     },
     {
       "label": "Doxa: run the test suites",
       "type": "shell",
       "command": "make test && make -C ../atkinson test",
-      "options": { "cwd": "${workspaceFolder}/kc" },
+      "options": { "cwd": "${workspaceFolder}/doxac" },
       "group": "test",
       "problemMatcher": []
     }

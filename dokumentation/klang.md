@@ -181,7 +181,7 @@ The sender passes `v` over the channel `x`; the receiver gets it as `y`;
 both continue.
 
 In Doxa, `P | Q` is a goal: it starts `P` and `Q` as two processes, and the goal
-succeeds once both have finished. From `kc/tests/procs.doxa`:
+succeeds once both have finished. From `doxac/tests/procs.doxa`:
 
 ```prolog
 producer(C, 0) :- C ! 0.
@@ -246,7 +246,7 @@ recursive loop, and each request yields a new state.
 - **`atkinson/trains.doxa`**: each train is a process that receives the current
   state, reasons about it (AS2 arguments) and sends back its action. The
   environment process combines the two actions into the next state.
-- **`kc/examples/bdi.doxa`** and **`kc/tests/court.doxa`**: the agent runs as a
+- **`doxac/examples/bdi.doxa`** and **`doxac/tests/court.doxa`**: the agent runs as a
   process. Messages ask it to take a step of its intentions, change its
   beliefs (someone closes a door) or report its status. In `bdi.doxa`, a message
   that changes the robot's beliefs in the middle of a plan makes it replan.
@@ -272,7 +272,7 @@ agents; with it, Doxa *runs* them as a system of communicating agents.
 with Higher-Order Logic*, Miller and Nadathur *encode* the π-calculus in
 λProlog: processes are data (terms of a type `proc`) and their behaviour is
 a relation defined by clauses, so λProlog reasons *about* processes without
-running them (`kc/examples/miller.doxa` reproduces this). In Doxa the process
+running them (`doxac/examples/miller.doxa` reproduces this). In Doxa the process
 constructs are part of the language and *execute*.
 
 Two names differ from their use elsewhere: `pi` is λProlog's universal
@@ -382,7 +382,7 @@ module bdi.
 accumulate lists.
 ```
 
-`accumulate lists.` makes the module `lists` (the file `kc/lib/lists.doxa`) part
+`accumulate lists.` makes the module `lists` (the file `doxac/lib/lists.doxa`) part
 of the program: its predicates (`member`, `append`, `length`, `map`,
 `filter`, `foldl`, `all`, `sum`, `phrase`, ...) can be used as if they were
 defined in the current file. Without the line, a call such as
@@ -395,7 +395,7 @@ How it works:
   `import` as a synonym.
 - **Where the file is found:** `lists.doxa` is searched for, in order, in the
   directory of the current file, in the directories given with `-I`, and in
-  the standard library `kc/lib/`. The file must start with `module lists.`
+  the standard library `doxac/lib/`. The file must start with `module lists.`
 - **What becomes visible:** all the module's kinds, constants, predicates
   and functions.
 - **It is transitive:** accumulating a module also gives what *it*
@@ -427,7 +427,7 @@ The same mechanism works for one's own modules: if `family.doxa` starts with
 
 A **kind** is a type of data; its **constructors** are the ways to build a
 value of it. A kind and its constructors are declared together in BNF
-style, with `|` separating the alternatives. In `kc/examples/bdi.doxa`:
+style, with `|` separating the alternatives. In `doxac/examples/bdi.doxa`:
 
 ```prolog
 kind room ::= office | kitchen.
@@ -482,7 +482,7 @@ The context always decides which one is meant, so they never clash.
 
 ## 6. BDI logic: the module `karo`
 
-The module `karo` ([kc/lib/karo.doxa](../kc/lib/karo.doxa)) implements the KARO
+The module `karo` ([doxac/lib/karo.doxa](../doxac/lib/karo.doxa)) implements the KARO
 logic of rational agents, as presented by Meyer, Broersen & Herzig, "BDI
 Logics" (2012), section 3. KARO is a dynamic logic: besides belief, desire
 and the effects of actions, it has operators for what an agent is **able**
@@ -546,7 +546,7 @@ makes commitments persist without referring to an infinite future.
 
 ### An example
 
-[kc/tests/karo_test.doxa](../kc/tests/karo_test.doxa) checks a coffee robot:
+[doxac/tests/karo_test.doxa](../doxac/tests/karo_test.doxa) checks a coffee robot:
 
 ```prolog
 module karo_test.
@@ -600,7 +600,7 @@ I(α, φ) → K⟨α⟩φ (3.7.9), I(α, φ) → ⟨commit α⟩Com(α) (3.7.10)
 I(α, φ) → ¬A uncommit α (3.7.11), Com(α) → ⟨uncommit α⟩¬Com(α) (3.7.12),
 Com(α) ∧ ¬Can(α, ⊤) → Can(uncommit α, ¬Com(α)) (3.7.13) and
 Com($\alpha_1$;$\alpha_2$) → Com($\alpha_1$) ∧ K[$\alpha_1$]Com($\alpha_2$) (3.7.15). It runs with the other tests:
-`make test` in `kc/`.
+`make test` in `doxac/`.
 
 ### KARO and the module `agents`
 
@@ -647,7 +647,7 @@ goal). Only the action `commit` checks the intention.
 
 ## 7. Intentions as plans: the module `bratman`
 
-The module `bratman` ([kc/lib/bratman.doxa](../kc/lib/bratman.doxa)) implements
+The module `bratman` ([doxac/lib/bratman.doxa](../doxac/lib/bratman.doxa)) implements
 Bratman's theory of intention (*Intention, Plans, and Practical Reason*,
 1987), following the summary in Meyer, Broersen & Herzig, "BDI Logics"
 (2012), section 2. Bratman's theory is semi-formal: it names the properties
@@ -689,7 +689,7 @@ method rail early pre train_running steps metro_to_station, train_7am.
 abstract task `Task` can be done by the steps, when the conditions are known.
 An agent with methods also gets `name_methods(Ms)` and `name_mind(M)`, where
 `M = mind(K, Ms, [])` is its mind with no intention yet
-([kc/tests/methods_test.doxa](../kc/tests/methods_test.doxa)). A list of
+([doxac/tests/methods_test.doxa](../doxac/tests/methods_test.doxa)). A list of
 `method(...)` values can still be passed directly, as `bratman_test.doxa` does.
 
 A tree holds what is left to do:
@@ -739,7 +739,7 @@ Other relations:
 
 ### An example: going to Paris
 
-[kc/tests/bratman_test.doxa](../kc/tests/bratman_test.doxa) is the example of the
+[doxac/tests/bratman_test.doxa](../doxac/tests/bratman_test.doxa) is the example of the
 paper: "in autumn I desire to go to Paris next spring ... during the next
 months I am going to refine my high-level plan". The traveller has the
 actions `book_hotel`, `buy_train_ticket`, `metro_to_station`,
@@ -818,7 +818,7 @@ cancelled as well, no reconsideration helps, and the intention is abandoned:
 abandon paris: believed impossible             -
 ```
 
-The test runs with the other tests: `make test` in `kc/`.
+The test runs with the other tests: `make test` in `doxac/`.
 
 ### `bratman`, `agents` and `karo`
 
@@ -852,7 +852,7 @@ what the agent does next. Both can be accumulated in the same program.
 
 ## 8. Norms: the module `kelsen`
 
-The module `kelsen` ([kc/lib/kelsen.doxa](../kc/lib/kelsen.doxa)) implements the
+The module `kelsen` ([doxac/lib/kelsen.doxa](../doxac/lib/kelsen.doxa)) implements the
 Kelsenian normative systems and the deontic operators of *Towards a Formal
 Language in Law* (Vidal-López et al. 2023, pp. 80–84). The chapter takes
 three principles from Braga, Haeusler & Santos (2017):
@@ -913,7 +913,7 @@ The chapter's relations $R^n_{a,g}$, the transitions a norm allows the agents
 ### Writing norms: system blocks
 
 A normative system is written as a block of its own. The norms of
-*Pierson v. Post*, from [kc/tests/norms_test.doxa](../kc/tests/norms_test.doxa):
+*Pierson v. Post*, from [doxac/tests/norms_test.doxa](../doxac/tests/norms_test.doxa):
 
 ```prolog
 system new_york : fact {
@@ -1024,7 +1024,7 @@ applies to it: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
   holds at a lower one. For example, ◊φ is persistent: what a lower norm
   permits, a higher one permits too.
 
-From [kc/tests/kmodel_test.doxa](../kc/tests/kmodel_test.doxa):
+From [doxac/tests/kmodel_test.doxa](../doxac/tests/kmodel_test.doxa):
 
 ```
 court_model(cumulative, M1)
@@ -1068,7 +1068,7 @@ simply not allowed at `village_custom`, and the model has no problems.
 
 ### An example: *Pierson v. Post*
 
-[kc/tests/kelsen_test.doxa](../kc/tests/kelsen_test.doxa) sets two norms against
+[doxac/tests/kelsen_test.doxa](../doxac/tests/kelsen_test.doxa) sets two norms against
 each other:
 
 ```prolog
@@ -1126,7 +1126,7 @@ The test also shows:
 
 ## 9. Nominals and time: the module `hybrid`
 
-The module `hybrid` ([kc/lib/hybrid.doxa](../kc/lib/hybrid.doxa)) adds the
+The module `hybrid` ([doxac/lib/hybrid.doxa](../doxac/lib/hybrid.doxa)) adds the
 nominals and the satisfaction operator @ of hybrid logic, and time, to the
 mental states of an agent (*Towards a Formal Language in Law*, pp. 80–81 and
 84). A **nominal** is a proposition true at exactly one world, and **@a φ**
@@ -1160,7 +1160,7 @@ ones. `run_timeline(K, Names, Acts, H)` builds one by doing KARO actions
 | `bel_at(Hs, G, T, F)` | Bel_G^T F: in the timeline of agent `G` (`history(G, H)` in `Hs`), at moment `T`, `G` believes `F` |
 | `well_named(H)` | every moment has its own name, so nominals name one moment only |
 
-[kc/tests/hybrid_test.doxa](../kc/tests/hybrid_test.doxa) is the chapter's
+[doxac/tests/hybrid_test.doxa](../doxac/tests/hybrid_test.doxa) is the chapter's
 example. A robot picks up the cup at four and puts it down at five; a
 watcher looks away and keeps its first beliefs:
 
@@ -1180,7 +1180,7 @@ put_down` is no, because the robot has the cup only at five.
 ### Moments in agent blocks
 
 A timeline can also be declared in the agent block, with a `moment` item
-for each nominal ([kc/tests/moments_test.doxa](../kc/tests/moments_test.doxa)):
+for each nominal ([doxac/tests/moments_test.doxa](../doxac/tests/moments_test.doxa)):
 
 ```prolog
 agent robot : fact {
@@ -1201,7 +1201,7 @@ error, because a nominal names one moment only.
 ### The symbol @
 
 Nominals can be written with `@`, as in hybrid logic
-([kc/tests/nominals_test.doxa](../kc/tests/nominals_test.doxa)):
+([doxac/tests/nominals_test.doxa](../doxac/tests/nominals_test.doxa)):
 
 | Written | Stands for | Meaning |
 |---|---|---|
@@ -1234,7 +1234,7 @@ a timeline.
 
 ## 10. Intention as persistent goal: the module `cl`
 
-The module `cl` ([kc/lib/cl.doxa](../kc/lib/cl.doxa)) implements Cohen and
+The module `cl` ([doxac/lib/cl.doxa](../doxac/lib/cl.doxa)) implements Cohen and
 Levesque's logic of intention, which the chapter adopts (pp. 82–83) and
 Meyer, Broersen & Herzig (2012, §2.1) present. Cohen and Levesque reduce
 intention to belief, realistic preference, time and action:
@@ -1268,7 +1268,7 @@ steps. A run with outside changes is put together with `append`.
 
 ### An example: three runs to Paris
 
-[kc/tests/cl_test.doxa](../kc/tests/cl_test.doxa) records three runs of the Paris
+[doxac/tests/cl_test.doxa](../doxac/tests/cl_test.doxa) records three runs of the Paris
 traveller of chapter 7:
 
 | Run | At the start | Why |
@@ -1311,7 +1311,7 @@ it as intended.
 
 ## 11. Intuitionistic hybrid logic: the module `ihl`
 
-The module `ihl` ([kc/lib/ihl.doxa](../kc/lib/ihl.doxa)) is a model checker for
+The module `ihl` ([doxac/lib/ihl.doxa](../doxac/lib/ihl.doxa)) is a model checker for
 intuitionistic hybrid logic (IHL) on finite models. These are the models the
 chapter uses for normative systems (p. 82), from Braüner & de Paiva (2006):
 
@@ -1362,7 +1362,7 @@ state s and a world d:
 
 ### An example: what the court knows
 
-In [kc/tests/ihl_test.doxa](../kc/tests/ihl_test.doxa):
+In [doxac/tests/ihl_test.doxa](../doxac/tests/ihl_test.doxa):
 - the states of knowledge are the stages of a trial, `s0` before the
   evidence and `s1` after it;
 - the worlds are accounts of what happened;
@@ -1398,7 +1398,7 @@ the access a -> b at s0 is lost at s1
 A model can be written as a block. The model grows monotonically **by
 construction**: a state that `extends` another has its worlds, and
 everything declared at it. The trial above, as a block
-([kc/tests/model_test.doxa](../kc/tests/model_test.doxa)):
+([doxac/tests/model_test.doxa](../doxac/tests/model_test.doxa)):
 
 ```prolog
 model trial {
@@ -1840,7 +1840,7 @@ The program prints:
 3. `1.0` — the agent's certainty that `defendant` holds after the action.
 4. `succeeded "settled"` — the agent's committed intention `settled` (plaintiff *or* defendant) has been achieved; `execute` returns `succeeded`.
 
-The full version of this example is `kc/tests/court.doxa`.
+The full version of this example is `doxac/tests/court.doxa`.
 
 ---
 

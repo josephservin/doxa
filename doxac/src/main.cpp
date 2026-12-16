@@ -31,17 +31,17 @@
 #include <sys/stat.h>
 #include <vector>
 
-#ifndef KC_RUNTIME_LIB
-#define KC_RUNTIME_LIB "build/libkrt.a"
+#ifndef DOXAC_RUNTIME_LIB
+#define DOXAC_RUNTIME_LIB "build/libdoxart.a"
 #endif
-#ifndef KC_LIB_DIR
-#define KC_LIB_DIR "lib"
+#ifndef DOXAC_LIB_DIR
+#define DOXAC_LIB_DIR "lib"
 #endif
-#ifndef KC_CXX
-#define KC_CXX "clang++"
+#ifndef DOXAC_CXX
+#define DOXAC_CXX "clang++"
 #endif
-#ifndef KC_MACOS_MIN
-#define KC_MACOS_MIN ""
+#ifndef DOXAC_MACOS_MIN
+#define DOXAC_MACOS_MIN ""
 #endif
 
 using namespace llvm;
@@ -127,7 +127,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
   }
   std::vector<std::string> Dirs{dirOf(O.Input)};
   Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
-  Dirs.push_back(KC_LIB_DIR);
+  Dirs.push_back(DOXAC_LIB_DIR);
 
   std::deque<std::pair<std::string, ::Module *>> Queue;
   Prog.Main = Main.get();
@@ -149,7 +149,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
         std::string P = Dirs[I] + "/" + Name + Ext;
         if (exists(P)) {
           Found = P;
-          IsLib = Dirs[I] == KC_LIB_DIR;
+          IsLib = Dirs[I] == DOXAC_LIB_DIR;
           break;
         }
       }
@@ -235,9 +235,9 @@ int main(int argc, char **argv) {
   InitializeNativeTargetAsmPrinter();
   InitializeNativeTargetAsmParser();
   Triple TT(sys::getDefaultTargetTriple());
-  if (TT.isOSDarwin() && *KC_MACOS_MIN) {
+  if (TT.isOSDarwin() && *DOXAC_MACOS_MIN) {
     // Target the SDK's macOS version, which is what the system linker uses
-    TT = Triple(TT.getArchName().str() + "-apple-macosx" + KC_MACOS_MIN);
+    TT = Triple(TT.getArchName().str() + "-apple-macosx" + DOXAC_MACOS_MIN);
   }
   std::string Err;
   const Target *T = TargetRegistry::lookupTarget(TT, Err);
@@ -298,8 +298,8 @@ int main(int argc, char **argv) {
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = std::string(KC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
-                     quote(KC_RUNTIME_LIB) + " -o " + quote(O.Output);
+  std::string Link = std::string(DOXAC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
+                     quote(DOXAC_RUNTIME_LIB) + " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
     return 1;

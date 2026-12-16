@@ -11,7 +11,7 @@ let output;
 // for each checked file, the files its last check reported errors in
 const reported = new Map();
 
-// doxac: the setting, else kc/build/doxac in a workspace folder or one of the
+// doxac: the setting, else doxac/build/doxac in a workspace folder or one of the
 // parent folders of the file, else doxac on the PATH
 function compilerPath(file) {
   const configured = vscode.workspace.getConfiguration('doxa').get('compilerPath');
@@ -24,7 +24,7 @@ function compilerPath(file) {
   }
   for (const start of starts) {
     for (let dir = start; ; dir = path.dirname(dir)) {
-      for (const candidate of [path.join(dir, 'kc', 'build', 'doxac'), path.join(dir, 'build', 'doxac')]) {
+      for (const candidate of [path.join(dir, 'doxac', 'build', 'doxac'), path.join(dir, 'build', 'doxac')]) {
         if (fs.existsSync(candidate)) {
           return candidate;
         }
@@ -80,7 +80,7 @@ function doxac(args, file, done) {
   cp.execFile(exe, args, { cwd: path.dirname(file), timeout: 120000 }, (err, stdout, stderr) => {
     if (err && err.code === 'ENOENT') {
       vscode.window.showErrorMessage(
-        `doxac not found (${exe}). Build it with "make" in kc/, or set "doxa.compilerPath".`);
+        `doxac not found (${exe}). Build it with "make" in doxac/, or set "doxa.compilerPath".`);
       return;
     }
     done(err, (stdout || '') + (stderr || ''));

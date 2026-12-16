@@ -16,19 +16,19 @@ The grammar is in [kgrammar.md](kgrammar.md).
 |---|---|
 | Analysis of *LanguageInLaw.pdf* | done: [ANALYSIS.md](ANALYSIS.md) |
 | Grammar (λProlog + π-calculus + agents) | done: [kgrammar.md](kgrammar.md) |
-| Lexer and term reader for the grammar | done (`kc/src/lexer`, `kc/src/reader`) |
-| Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`kc/src/front`) |
-| Name resolution and type checking for kinds and types | done (`kc/src/check`) |
-| Mode and determinism inference (replacing declarations) | done (`kc/src/check/infer.cpp`) |
-| LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`kc/src/codegen`, `kc/runtime`) |
-| Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`kc/lib`) |
+| Lexer and term reader for the grammar | done (`doxac/src/lexer`, `doxac/src/reader`) |
+| Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`doxac/src/front`) |
+| Name resolution and type checking for kinds and types | done (`doxac/src/check`) |
+| Mode and determinism inference (replacing declarations) | done (`doxac/src/check/infer.cpp`) |
+| LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`doxac/src/codegen`, `doxac/runtime`) |
+| Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
-| Miller & Nadathur ch. 11 in Doxa | done (`kc/examples/miller.doxa`); same output as before |
-| Tests | done: `kc/tests/run.sh` (35), `make -C atkinson test` (3), `case_study/run.sh` (3) |
+| Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
+| Tests | done: `doxac/tests/run.sh` (35), `make -C atkinson test` (3), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
-| Language reference and technical report | done: [kc/docs/reference.md](kc/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
-| System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`kc/src/front`; modules `kelsen`, `ihl`) |
-| Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`kc/lib/ihl.doxa`, `kc/lib/kelsen.doxa`; `kc/tests/multiagent_ihl_test.doxa`) |
+| Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
+| System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
+| Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [kgrammar.md](kgrammar.md) §7.3, [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) §7, reference §14.1, report §3.5/§8.3 |

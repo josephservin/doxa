@@ -1,8 +1,8 @@
 // Internal definitions of the K runtime.
-#ifndef KRT_RT_H
-#define KRT_RT_H
+#ifndef DOXART_RT_H
+#define DOXART_RT_H
 
-#include "krt.h"
+#include "doxart.h"
 
 #include <string>
 #include <vector>

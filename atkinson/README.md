@@ -19,7 +19,7 @@ Trevor Bench-Capon:
 | File | Contents |
 |---|---|
 | `atkinson.doxa` | the theory: AS1, objections, frameworks, evaluation, choice, explanation, AATS, AS2, CQs |
-| `../kc/lib/agents.doxa` | the agent model that agent blocks build, Definition 6, and the agent process |
+| `../doxac/lib/agents.doxa` | the agent model that agent blocks build, Definition 6, and the agent process |
 | `diet.doxa` | tutorial: two agents argue about dieting |
 | `pierson.doxa` | *Pierson v. Post* in three levels; the four judges are agent processes |
 | `trains.doxa` | the two trains and the social law SL1 (AATS) |
@@ -29,7 +29,7 @@ Trevor Bench-Capon:
 ## Build and run
 
 ```sh
-cd ../kc && make && cd ../atkinson
+cd ../doxac && make && cd ../atkinson
 make            # compiles build/diet, build/pierson, build/trains
 make test       # runs them and compares with expected/
 ./build/pierson

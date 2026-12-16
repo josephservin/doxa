@@ -1,7 +1,7 @@
 #!/bin/sh
 # update_all.sh — bring every generated file of TheLang up to date at once.
 #
-#   ./update_all.sh            build kc, run every test suite, and rebuild the
+#   ./update_all.sh            build doxac, run every test suite, and rebuild the
 #                              PDFs whose Markdown source is newer than the PDF
 #   ./update_all.sh --force    the same, but rebuild every PDF
 #   ./update_all.sh --docs     only the PDFs (stale ones; add --force for all)
@@ -9,8 +9,8 @@
 #   ./update_all.sh --help     this text
 #
 # What it updates:
-#   1. the compiler          make -C kc all
-#   2. the tests             kc/tests/run.sh, make -C atkinson test,
+#   1. the compiler          make -C doxac all
+#   2. the tests             doxac/tests/run.sh, make -C atkinson test,
 #                            case_study/run.sh, case_study/conference.doxa
 #   3. the PDFs              pandoc + xelatex, one command per document (below)
 #
@@ -48,8 +48,8 @@ run() {
 # ---------------------------------------------------------------------------
 if [ $do_tests = 1 ]; then
   echo "== 1. Compiler"
-  run "kc (make -C kc all)" kc_build make -C kc all
-  if [ ! -x kc/build/doxac ]; then echo "kc/build/doxac is missing; stopping."; exit 1; fi
+  run "doxac (make -C doxac all)" kc_build make -C doxac all
+  if [ ! -x doxac/build/doxac ]; then echo "doxac/build/doxac is missing; stopping."; exit 1; fi
 
   echo "== 2. Tests"
   # each suite prints "N passed, M failed"; a suite passes only with 0 failed
@@ -60,7 +60,7 @@ if [ $do_tests = 1 ]; then
     if echo "$summary" | grep -q ' 0 failed'; then pass "$name: $summary"
     else fail "$name: ${summary:-no summary}" "$LOG/$logf.log"; fi
   }
-  suite "compiler and library" kc_tests  sh kc/tests/run.sh
+  suite "compiler and library" kc_tests  sh doxac/tests/run.sh
   suite "atkinson"             atkinson  make -C atkinson test
   suite "pierson v. post"      case_study sh case_study/run.sh
 
@@ -68,7 +68,7 @@ if [ $do_tests = 1 ]; then
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
   mkdir -p case_study/build
-  if kc/build/doxac case_study/conference.doxa -o case_study/build/conference > "$logf" 2>&1 \
+  if doxac/build/doxac case_study/conference.doxa -o case_study/build/conference > "$logf" 2>&1 \
      && case_study/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
      && grep -q "at conference: K_livingston malice = yes" "$logf"; then
@@ -108,7 +108,7 @@ if [ $do_docs = 1 ]; then
 
     pdf docs          Doxa-Technical-Report.md
     pdf case_study    __pierson_post_case.md
-    pdf kc/docs       reference.md          $GFM
+    pdf doxac/docs       reference.md          $GFM
     pdf dokumentation klang.md              $GFM
     pdf .             kgrammar.md           $GFM
     pdf .             KLANGUAGEGRAMMAR.md   $GFM

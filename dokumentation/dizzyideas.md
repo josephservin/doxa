@@ -279,7 +279,7 @@ extending B to graded modalities B^{≥r}: how can we implement that?"*
 Doxa's agents already use graded *known*. What is missing is a graded
 *assumable*, a semantics that justifies both, and possibly inference over
 graded beliefs. The recommendation is **possibilistic semantics**,
-implemented in about a dozen lines of [agents.doxa](../kc/lib/agents.doxa), with no
+implemented in about a dozen lines of [agents.doxa](../doxac/lib/agents.doxa), with no
 compiler change at first.
 
 #### What Doxa already has
@@ -378,7 +378,7 @@ This touches about 17 call sites in [atkinson.doxa](../atkinson/atkinson.doxa).
 There are two ways to store θ:
 
 - **An 8th field** in `agent(…)`. Clean, but 13 clauses take the 7-tuple
-  apart (11 in `agents.doxa`, 2 in [bdi.doxa](../kc/examples/bdi.doxa)); they would
+  apart (11 in `agents.doxa`, 2 in [bdi.doxa](../doxac/examples/bdi.doxa)); they would
   need accessors first.
 - **A generated fact** `caution(Name, θ)`. No change to the tuple, but θ
   becomes a global property rather than part of the agent's state, so a

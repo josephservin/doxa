@@ -10,7 +10,7 @@
 #   ./run.sh --update   rewrite expected/pierson_post.out
 set -u
 cd "$(dirname "$0")" || exit 2
-KC=../kc/build/doxac
+KC=../doxac/build/doxac
 OUT=build
 mkdir -p "$OUT"
 pass=0; fail=0
@@ -22,7 +22,7 @@ check() { # name expected actual
   fi
 }
 
-if [ ! -x "$KC" ]; then echo "building the compiler..."; make -C ../kc || exit 2; fi
+if [ ! -x "$KC" ]; then echo "building the compiler..."; make -C ../doxac || exit 2; fi
 
 "$KC" pierson_post.doxa -o "$OUT/pierson_post" || exit 1
 "$OUT/pierson_post" > "$OUT/pierson_post.out" 2>&1

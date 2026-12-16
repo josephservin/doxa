@@ -31,13 +31,13 @@ the π-calculus (see `../kgrammar.md` and `../dokumentation/`).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `doxa.compilerPath` | empty | the path to `doxac`. Empty means: `kc/build/doxac` in the workspace folder or one of the file's parent folders, then `doxac` on the `PATH`. |
+| `doxa.compilerPath` | empty | the path to `doxac`. Empty means: `doxac/build/doxac` in the workspace folder or one of the file's parent folders, then `doxac` on the `PATH`. |
 | `doxa.checkOnSave` | `true` | check Doxa files when they are opened and saved |
 | `doxa.includeDirs` | `[]` | extra directories for accumulated modules (`doxac -I`) |
 
 ## Installing
 
-The compiler must be built first: `cd ../kc && make`.
+The compiler must be built first: `cd ../doxac && make`.
 
 1. **From a VSIX file.** Run `npx @vscode/vsce package` in this folder, which makes `doxa-language-0.2.0.vsix`. In VS Code, open the Extensions view, then use `...` > *Install from VSIX...* and choose that file.
 2. **For development.** Open this folder in VS Code and press `F5`. A new VS Code window starts with the extension loaded.

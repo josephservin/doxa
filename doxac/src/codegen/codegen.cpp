@@ -1,6 +1,6 @@
 // Code generation: from mode-checked clauses to LLVM IR.
 //
-// Calling convention (see runtime/krt.h)
+// Calling convention (see runtime/doxart.h)
 //   CPS entry     i64 @proc(ptr args, ptr cont)  calls cont once per solution
 //   direct entry  i32 @proc$d(ptr args)          for procedures with at most
 //                                                one solution: 1 = success

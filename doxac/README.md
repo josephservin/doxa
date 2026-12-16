@@ -45,7 +45,7 @@ Requirements:
 - a C++17 compiler.
 
 ```sh
-make            # builds build/doxac and build/libkrt.a
+make            # builds build/doxac and build/libdoxart.a
 make test       # runs tests/run.sh
 ```
 
@@ -60,6 +60,6 @@ make test       # runs tests/run.sh
 | `src/check/` | name resolution, type checking, flattening, inference of modes and determinism | — |
 | `src/codegen/` | LLVM IR generation (continuation-passing procedures) | `ast/*::codegen()` |
 | `src/main.cpp` | driver: pipeline, optimization, object emission, linking | `main.cpp` |
-| `runtime/` | `libkrt.a`: terms, unification, trail, process scheduler, channels, primitives | — |
+| `runtime/` | `libdoxart.a`: terms, unification, trail, process scheduler, channels, primitives | — |
 | `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
 | `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.doxa`); tests with their expected output | — |

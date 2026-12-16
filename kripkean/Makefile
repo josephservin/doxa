@@ -2,8 +2,8 @@
 #
 # Static-first linking strategy on macOS (Darwin):
 #   1. All C++ FFI objects are archived into build/libkripkean_ffi.a (ar rcs).
-#   2. K modules compile to native .o object files via ../kc/build/kc -c.
-#   3. The K runtime (../kc/build/libkrt.a) is linked statically.
+#   2. K modules compile to native .o object files via ../doxac/build/doxac -c.
+#   3. The K runtime (../doxac/build/libdoxart.a) is linked statically.
 #   4. LLVM's C++ runtime (libc++.a, libc++abi.a, libunwind.a) is linked
 #      statically via -nostdlib++ when available, avoiding any dynamic
 #      libc++.dylib / Homebrew .dylib dependency. Only macOS kernel/dyld-cache
@@ -11,20 +11,20 @@
 #      by macOS, which does not ship static libSystem.a).
 
 # Toolchain resolution:
-#   - Default (decoupled): uses installed kc toolchain in K_PREFIX (~/.local)
-#   - Live override:       pass K_HOME=../TheLang/kc to test against an uninstalled kc build
+#   - Default (decoupled): uses installed doxac toolchain in K_PREFIX (~/.local)
+#   - Live override:       pass K_HOME=../TheLang/doxac to test against an uninstalled doxac build
 K_PREFIX ?= $(HOME)/.local
 
 ifdef K_HOME
-  KC      ?= $(K_HOME)/build/kc
-  KC_LIB  ?= $(K_HOME)/lib
-  KRT_LIB ?= $(K_HOME)/build/libkrt.a
-  KRT_INC ?= $(K_HOME)/runtime
+  KC      ?= $(K_HOME)/build/doxac
+  DOXAC_LIB  ?= $(K_HOME)/lib
+  DOXART_LIB ?= $(K_HOME)/build/libdoxart.a
+  DOXART_INC ?= $(K_HOME)/runtime
 else
-  KC      ?= $(K_PREFIX)/bin/kc
-  KC_LIB  ?= $(K_PREFIX)/share/kc/lib
-  KRT_LIB ?= $(K_PREFIX)/lib/libkrt.a
-  KRT_INC ?= $(K_PREFIX)/include/kc
+  KC      ?= $(K_PREFIX)/bin/doxac
+  DOXAC_LIB  ?= $(K_PREFIX)/share/doxa/lib
+  DOXART_LIB ?= $(K_PREFIX)/lib/libdoxart.a
+  DOXART_INC ?= $(K_PREFIX)/include/doxa
 endif
 
 LLVM_CONFIG ?= $(shell command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config)
@@ -43,7 +43,7 @@ endif
 TARGET_FLAGS := $(if $(MACOS_MIN),-target $(ARCH)-apple-macosx$(MACOS_MIN)) \
                 $(if $(SDK_PATH),-isysroot $(SDK_PATH))
 
-CXXFLAGS := -std=c++17 -O3 -Wall -Wno-unused-parameter $(TARGET_FLAGS) -I$(KRT_INC) -Iffi
+CXXFLAGS := -std=c++17 -O3 -Wall -Wno-unused-parameter $(TARGET_FLAGS) -I$(DOXART_INC) -Iffi
 
 # Static C++ standard library archives if present in LLVM_PREFIX
 STATIC_CXX_LIBS := $(wildcard $(LLVM_PREFIX)/lib/c++/libc++.a) \
@@ -77,16 +77,16 @@ $(BUILD)/ffi/%.o: ffi/%.cpp ffi/*.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(BUILD)/test_%: tests/test_%.k $(wildcard src/*.k) $(FFI_LIB) $(KC) $(KRT_LIB)
+$(BUILD)/test_%: tests/test_%.k $(wildcard src/*.k) $(FFI_LIB) $(KC) $(DOXART_LIB)
 	@mkdir -p $(BUILD)
-	$(KC) -c -I src -I $(KC_LIB) -o $@ $<
-	$(CXX) $@.o $(FFI_LIB) $(KRT_LIB) $(LDFLAGS) -o $@
+	$(KC) -c -I src -I $(DOXAC_LIB) -o $@ $<
+	$(CXX) $@.o $(FFI_LIB) $(DOXART_LIB) $(LDFLAGS) -o $@
 	@rm -f $@.o
 
-$(BUILD)/%: src/%.k $(wildcard src/*.k) $(FFI_LIB) $(KC) $(KRT_LIB)
+$(BUILD)/%: src/%.k $(wildcard src/*.k) $(FFI_LIB) $(KC) $(DOXART_LIB)
 	@mkdir -p $(BUILD)
-	$(KC) -c -I src -I $(KC_LIB) -o $@ $<
-	$(CXX) $@.o $(FFI_LIB) $(KRT_LIB) $(LDFLAGS) -o $@
+	$(KC) -c -I src -I $(DOXAC_LIB) -o $@ $<
+	$(CXX) $@.o $(FFI_LIB) $(DOXART_LIB) $(LDFLAGS) -o $@
 	@rm -f $@.o
 
 test: $(TESTS:%=$(BUILD)/%)

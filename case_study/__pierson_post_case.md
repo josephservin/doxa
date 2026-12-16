@@ -345,7 +345,7 @@ The output contains 69 comparisons, and all of them are `ok`:
 - 3 checks against the court record: Tompkins's ruling, Livingston's
   ruling and the judgment.
 
-The compiler suite (`kc/tests/run.sh`, 35 passed) and the Atkinson programs
+The compiler suite (`doxac/tests/run.sh`, 35 passed) and the Atkinson programs
 (`make -C atkinson test`, 3 passed) are unchanged.
 
 ## 6. Modelling choices to note
@@ -943,7 +943,7 @@ Yes. The language and its libraries already have every part needed:
 - The same exchange is then built as an IHL model with `comm_ihl_model` and
   one `comm_step` from Trollope to Livingston.
 
-Its output (`../kc/build/doxac conference.doxa --run`):
+Its output (`../doxac/build/doxac conference.doxa --run`):
 
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
@@ -983,7 +983,7 @@ indistinguishability $\approx$, carries communication.
 
 **The ways a formula moves between worlds.**
 
-| Mechanism | In Doxa (`../kc/lib/ihl.doxa`) | What it means | In `pierson_post.doxa` |
+| Mechanism | In Doxa (`../doxac/lib/ihl.doxa`) | What it means | In `pierson_post.doxa` |
 |---|---|---|---|
 | Action access $\prec$ (`[Ag:Act]`, `<Ag:Act>`) | `iedge(D, Ag, Act, E)`; followed by `acc_act` (line 109) and `ibox_act` (line 162) | Agent Ag, by doing Act, goes from world D to world E. Each edge carries its agent, so a judge follows only its own edges. | Each judge has only its own path, `tompkins@facts`, `tompkins@level1`, ... (`judge_path`, line 747). No edge joins one judge's worlds to another's. |
 | Epistemic indistinguishability $\approx_{s,\mathit{Ag}}$ ($K_{\mathit{Ag}}$) | `ieq(Ag, D, E)`; used by `ep_links` and `ep_same` (lines 114--124) and `iknow` (line 168) | Ag cannot tell world D from world E. $K_{\mathit{Ag}}\,\varphi$ holds when $\varphi$ holds in every world Ag cannot tell from this one, in this state and every later state. | Empty. Every state is `mkstate N Worlds nil Edges nil Val` (line 792). Each judge tells every world apart, so its knowledge is what holds in its own world. |

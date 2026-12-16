@@ -63,7 +63,7 @@ main :- print "Hello, world!\n".
 ```
 
 ```sh
-kc/build/doxac hello.doxa --run
+doxac/build/doxac hello.doxa --run
 ```
 
 ```
@@ -82,7 +82,7 @@ doxac [options] main.doxa [-- program arguments]
 
 1. the directory of the main file;
 2. the directories given with `-I`;
-3. the standard library, `kc/lib`.
+3. the standard library, `doxac/lib`.
 
 The executable exits with status 0 if `main` succeeds. It exits with
 status 1 on these errors: `main` fails, a runtime error, or a deadlock.
@@ -647,7 +647,7 @@ pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
 
 ## 14. Standard library
 
-The modules are in `kc/lib`, written in Doxa.
+The modules are in `doxac/lib`, written in Doxa.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
@@ -769,4 +769,4 @@ At run time:
 - **failure of `main`**;
 - **deadlock**.
 
-The negative tests in `kc/tests/errors/` show one example of each.
+The negative tests in `doxac/tests/errors/` show one example of each.

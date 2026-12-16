@@ -9,7 +9,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-if [ ! -x build/doxac ] || [ ! -f build/libkrt.a ]; then
+if [ ! -x build/doxac ] || [ ! -f build/libdoxart.a ]; then
   echo "building the compiler (make)..."
   make
 fi

@@ -479,7 +479,7 @@ the literals (`not p >= t` is `p =< -t`; De Morgan for `,` and `;`).
 | `intend(D, Plan, K, K1)`, `drop(D, K, K1)`, `achieved(K, D)`, `intentions(K, Is)` | manage commitments |
 
 The commitment is single-minded: an intention is kept until its goal is
-achieved or no plan reaches it. Example: `kc/examples/bdi.doxa`.
+achieved or no plan reaches it. Example: `doxac/examples/bdi.doxa`.
 
 A template (`template t : T { ... }`) is a block that defines nothing by
 itself; agents that use it inherit its items (including intentions), its
@@ -561,7 +561,7 @@ after `comm_step "conference" "trollope" "livingston" "malice"`,
 
 ## 8. Example
 
-This program is `kc/tests/court.doxa`:
+This program is `doxac/tests/court.doxa`:
 
 ```prolog
 module court.
@@ -607,8 +607,8 @@ It prints the agent's knowledge base, then `find_for_defendant`, then `1.0`
 `succeeded "settled"`: the agent's intention `settled` (plaintiff *or*
 defendant) has been achieved. Larger programs: `atkinson/diet.doxa`,
 `atkinson/pierson.doxa` (four judges as agent processes), `atkinson/trains.doxa`,
-`kc/examples/bdi.doxa` (desires, intentions, planning and replanning),
-`kc/examples/clauses.doxa` and `kc/examples/fibonacci.doxa`.
+`doxac/examples/bdi.doxa` (desires, intentions, planning and replanning),
+`doxac/examples/clauses.doxa` and `doxac/examples/fibonacci.doxa`.
 
 ---
 

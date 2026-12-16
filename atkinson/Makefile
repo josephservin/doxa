@@ -1,12 +1,12 @@
 # Atkinson's theory of practical reasoning in K.
-# Requires the K compiler (../kc): cd ../kc && make
-KC ?= ../kc/build/doxac
+# Requires the K compiler (../doxac): cd ../doxac && make
+KC ?= ../doxac/build/doxac
 PROGRAMS = diet pierson trains objections
 
 .PHONY: all test clean
 all: $(PROGRAMS:%=build/%)
 
-build/%: %.doxa atkinson.doxa ../kc/lib/agents.doxa ../kc/lib/lists.doxa $(KC)
+build/%: %.doxa atkinson.doxa ../doxac/lib/agents.doxa ../doxac/lib/lists.doxa $(KC)
 	@mkdir -p build
 	$(KC) $< -o $@
 

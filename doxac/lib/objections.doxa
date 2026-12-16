@@ -11,7 +11,7 @@
 --   carol believes that act brings about q, and she has a goal "third" that
 --         needs q.  The result of act does not realise "goal", but it realises
 --         another goal: 3b.
--- As a library (kc/lib): accumulate objections. and call objections_report.
+-- As a library (doxac/lib): accumulate objections. and call objections_report.
 -- The program atkinson/objections.doxa is the same example with its own main.
 module objections.
 accumulate atkinson.

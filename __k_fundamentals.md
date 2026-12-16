@@ -129,17 +129,17 @@ header-includes:
 \setcounter{secnumdepth}{1}\renewcommand{\thesection}{F\arabic{section}}
 ```
 
-This notebook documents the formal architecture and semantic foundations of the **Doxa language** (`doxac`, `kc/lib/*.doxa`), focusing on how Doxa implements the theoretical programme of *Towards a Formal Language in Law* [@VidalLopez2023] (`TFLL`, chapter 4, pp. 77--92). Specifically, it records the exact realization of the Kelsenian normative system as a birelational Intuitionistic Hybrid Logic (IHL) model $\mathcal{K} = \langle (N,<), \{D,\varnothing, R_n^{\mathfrak{a},\mathfrak{g}},\nu\}_{n\in N}\rangle$, the compiler lowering from `system`, `agent`, and `model` blocks, and the companion BDI/temporal modal libraries (`agents.doxa`, `karo.doxa`, `bratman.doxa`, `cl.doxa`, `hybrid.doxa`).
+This notebook documents the formal architecture and semantic foundations of the **Doxa language** (`doxac`, `doxac/lib/*.doxa`), focusing on how Doxa implements the theoretical programme of *Towards a Formal Language in Law* [@VidalLopez2023] (`TFLL`, chapter 4, pp. 77--92). Specifically, it records the exact realization of the Kelsenian normative system as a birelational Intuitionistic Hybrid Logic (IHL) model $\mathcal{K} = \langle (N,<), \{D,\varnothing, R_n^{\mathfrak{a},\mathfrak{g}},\nu\}_{n\in N}\rangle$, the compiler lowering from `system`, `agent`, and `model` blocks, and the companion BDI/temporal modal libraries (`agents.doxa`, `karo.doxa`, `bratman.doxa`, `cl.doxa`, `hybrid.doxa`).
 
-Every `[checked]` claim below records what was compiled with `kc/build/doxac`, linked against `kc/build/libkrt.a`, and verified against `kc/tests/expected/*.out` (`kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, `multiagent_ihl_test.doxa`).
+Every `[checked]` claim below records what was compiled with `doxac/build/doxac`, linked against `doxac/build/libdoxart.a`, and verified against `doxac/tests/expected/*.out` (`kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, `multiagent_ihl_test.doxa`).
 
 
 ## Full component-by-component realization of TFLL in Doxa — 2026-12-13 {serves="L K I B T C" short="TFLL Realization in Doxa"}
 
-`\begin{claim}[checked]`{=latex} The Doxa compiler (`kc/src/`) and standard library (`kc/lib/*.doxa`) implement the complete semantic and operational stack proposed in *Towards a Formal Language in Law* [@VidalLopez2023], filling all eight engineering gaps identified in `ANALYSIS.md` (concrete syntax, BDI reasoning cycle, Goal/Intention operators, action preconditions/effects, norm conflict resolution, $\pi$-calculus communication, decidable hereditary Harrop execution, and finite IHL/Heyting model checking).
+`\begin{claim}[checked]`{=latex} The Doxa compiler (`doxac/src/`) and standard library (`doxac/lib/*.doxa`) implement the complete semantic and operational stack proposed in *Towards a Formal Language in Law* [@VidalLopez2023], filling all eight engineering gaps identified in `ANALYSIS.md` (concrete syntax, BDI reasoning cycle, Goal/Intention operators, action preconditions/effects, norm conflict resolution, $\pi$-calculus communication, decidable hereditary Harrop execution, and finite IHL/Heyting model checking).
 `\end{claim}`{=latex}
 
-**Method** (`ANALYSIS.md`, `kgrammar.md`, `kc/lib/*.doxa`, `kc/tests/*.doxa`). Audited all 15 formal elements of @VidalLopez2023 against `kc/lib/` modules and verified live compilation and execution of `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, and `model_test.doxa`.
+**Method** (`ANALYSIS.md`, `kgrammar.md`, `doxac/lib/*.doxa`, `doxac/tests/*.doxa`). Audited all 15 formal elements of @VidalLopez2023 against `doxac/lib/` modules and verified live compilation and execution of `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, and `model_test.doxa`.
 
 ```{=latex}
 {\small
@@ -150,16 +150,16 @@ Every `[checked]` claim below records what was compiled with `kc/build/doxac`, l
 \midrule
 \endhead
 Many-sorted FO language; geometric axioms $\forall(\phi\to\psi)$ & \texttt{kind}, \texttt{type}, hereditary Harrop clauses (\texttt{doxac}) & \textbf{Realized.} Higher-order $\lambda$Prolog (Miller \& Nadathur 2012) compiled via LLVM; geometric Horn fragment executable by resolution. \\
-Kelsen Principles (I)--(III) & \texttt{kc/lib/kelsen.doxa}; \texttt{system}/\texttt{agent} blocks & \textbf{Realized.} Norms as individuals (\texttt{norm}), reflexive-transitive \texttt{precedes}, cross-system \texttt{connections}, Grundnorm \texttt{validity\_chain}. \\
+Kelsen Principles (I)--(III) & \texttt{doxac/lib/kelsen.doxa}; \texttt{system}/\texttt{agent} blocks & \textbf{Realized.} Norms as individuals (\texttt{norm}), reflexive-transitive \texttt{precedes}, cross-system \texttt{connections}, Grundnorm \texttt{validity\_chain}. \\
 Kelsenian model $\mathcal{K} = \langle (N,<), \{D,\varnothing, R_n^{\mathfrak{a},\mathfrak{g}},\nu\}\rangle$ & \texttt{kelsen\_model}, \texttt{norm\_relation}, \texttt{s\_model}, \texttt{a\_model} & \textbf{Realized.} Position-by-position embedding into birelational IHL (see F3); \texttt{cumulative} vs.\ \texttt{separate} frames (F4). \\
 OS1 Deontic logic ($O, P, F$) & \texttt{normal}, \texttt{is\_obliged}, \texttt{is\_permitted}, \texttt{is\_forbidden} & \textbf{Realized.} $O\varphi \equiv F\neg\varphi$ and $Op \equiv \neg P\neg p$ (OS1); \texttt{complies}, \texttt{fulfils}, \texttt{violations}. \\
-Birelational IHL models & \texttt{kc/lib/ihl.doxa}; \texttt{model} blocks & \textbf{Realized.} \texttt{isat}, \texttt{forces}, \texttt{ihl\_valid}, \texttt{persistent}, and 7-condition structural checker \texttt{ihl\_problems}. \\
+Birelational IHL models & \texttt{doxac/lib/ihl.doxa}; \texttt{model} blocks & \textbf{Realized.} \texttt{isat}, \texttt{forces}, \texttt{ihl\_valid}, \texttt{persistent}, and 7-condition structural checker \texttt{ihl\_problems}. \\
 Hybrid operators ($\Box,\Diamond,@_a,Q$) & \texttt{ihf} (\texttt{ibox}, \texttt{idia}, \texttt{iat}, \texttt{isingle}) & \textbf{Realized.} \texttt{isingle(P)} evaluates $Qp$ semantically as a single $\sim_t$-equivalence class across all $t \ge s$. \\
-BDI / Atkinson practical reason & \texttt{kc/lib/agents.doxa}; \texttt{agent} blocks & \textbf{Realized.} $\langle W, A, D, V, \text{Prefs}, I\rangle$ with \texttt{deliberate}, \texttt{execute}, \texttt{pursue}, and $\pi$-calculus channels (Atkinson \& Bench-Capon 2005; Milner 1999). \\
-Cohen--Levesque $\mathrm{Poss}_a, \mathrm{After}_a, \mathrm{Bel}$ & \texttt{kc/lib/karo.doxa} & \textbf{Realized.} Dynamic mental-state logic ($\langle\alpha\rangle, [\alpha], B, K, D, \mathrm{Can}, \mathrm{Com}$). \\
-Cohen--Levesque $\mathrm{Happ}$, $\mathrm{AGoal}$, $\mathrm{PGoal}$, $\mathrm{Intend}$ & \texttt{kc/lib/cl.doxa} & \textbf{Realized.} Linear-time evaluation \texttt{clsat} over finite agent runs with weak until $U$. \\
-Bratman intention theory & \texttt{kc/lib/bratman.doxa} & \textbf{Realized.} Partial-plan trees, admissibility filter, inertia, and 3 reconsideration/abandonment rules. \\
-Time ($\mathrm{Bel}_g^t\phi$, moments) & \texttt{kc/lib/hybrid.doxa}; \texttt{moment}/\texttt{@} items & \textbf{Realized.} \texttt{hsat}, \texttt{at\_moment}, \texttt{bel\_at}, \texttt{well\_named} over discrete named timelines. \\
+BDI / Atkinson practical reason & \texttt{doxac/lib/agents.doxa}; \texttt{agent} blocks & \textbf{Realized.} $\langle W, A, D, V, \text{Prefs}, I\rangle$ with \texttt{deliberate}, \texttt{execute}, \texttt{pursue}, and $\pi$-calculus channels (Atkinson \& Bench-Capon 2005; Milner 1999). \\
+Cohen--Levesque $\mathrm{Poss}_a, \mathrm{After}_a, \mathrm{Bel}$ & \texttt{doxac/lib/karo.doxa} & \textbf{Realized.} Dynamic mental-state logic ($\langle\alpha\rangle, [\alpha], B, K, D, \mathrm{Can}, \mathrm{Com}$). \\
+Cohen--Levesque $\mathrm{Happ}$, $\mathrm{AGoal}$, $\mathrm{PGoal}$, $\mathrm{Intend}$ & \texttt{doxac/lib/cl.doxa} & \textbf{Realized.} Linear-time evaluation \texttt{clsat} over finite agent runs with weak until $U$. \\
+Bratman intention theory & \texttt{doxac/lib/bratman.doxa} & \textbf{Realized.} Partial-plan trees, admissibility filter, inertia, and 3 reconsideration/abandonment rules. \\
+Time ($\mathrm{Bel}_g^t\phi$, moments) & \texttt{doxac/lib/hybrid.doxa}; \texttt{moment}/\texttt{@} items & \textbf{Realized.} \texttt{hsat}, \texttt{at\_moment}, \texttt{bel\_at}, \texttt{well\_named} over discrete named timelines. \\
 Ontology as rigid kinds & Static \texttt{kind} declarations, \texttt{o}, \texttt{pair} & \textbf{Realized.} Modally constant sorts $\Delta S$ with world-varying predicates (Reyes 1991). \\
 Topos / sheaf / Kripke--Joyal & --- & \textbf{Not realized (research question).} Rigid sorts $\Delta S$ are captured via static \texttt{kind} declarations (\texttt{ANALYSIS.md}, pp.~86--88). \\
 Case study: *Pierson v.\ Post* & \texttt{atkinson/pierson.doxa}, \texttt{kelsen\_test.doxa}, \texttt{kmodel\_test.doxa} & \textbf{Realized.} Full encoding of Tompkins majority vs.\ Livingston dissent and village custom antinomy. \\
@@ -180,7 +180,7 @@ In *Towards a Formal Language in Law* [@VidalLopez2023, pp. 80--81, 84], followi
 3. **Principle (III) — Inter-systemic connections:** Normative connections link individual norms across distinct normative systems (or distinct agent organizations within one system).
 4. **Deontic Reduction (OS1):** Obligation and permission satisfy $Op \equiv \neg P\neg p$, with prohibition $Fp \equiv O\neg p$.
 
-`\begin{definition}[Legal Order Representation in \texttt{kc/lib/kelsen.doxa}]`{=latex} A Kelsenian legal order over proposition sort $P$ is a 4-tuple term of kind `lorder P`:
+`\begin{definition}[Legal Order Representation in \texttt{doxac/lib/kelsen.doxa}]`{=latex} A Kelsenian legal order over proposition sort $P$ is a 4-tuple term of kind `lorder P`:
 \[
   \mathtt{lorder}(\mathrm{Norms},\; \mathrm{Precedence},\; \mathrm{Links},\; \mathrm{BasicNorms})
 \]
@@ -193,7 +193,7 @@ where:
 
 `\end{definition}`{=latex}
 
-`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `kc/lib/kelsen.doxa` (lines 54--175), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
+`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `doxac/lib/kelsen.doxa` (lines 54--175), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
 
 1. **Grundnorm validity (`valid` / `validity_chain`):** $N$ is valid iff there exists an acyclic path $[B, \dots, N]$ in $\mathrm{Links}$ rooted at some $B \in \mathrm{BasicNorms}$.
 2. **Applicability (`applicable`):** $X = \mathtt{norm}(\mathrm{Id}, \_, \mathrm{Addr}, \_, \_, C)$ applies to $\mathrm{Ag}$ at $W$ iff `valid(O, Id)`, ($\mathrm{Addr} = [] \lor \mathrm{Ag} \in \mathrm{Addr}$), and `true_in(W, C)`.
@@ -202,7 +202,7 @@ where:
 
 `\end{proposition}`{=latex}
 
-**Method & Result** (`kc/tests/kelsen_test.doxa`). Compiled and ran `kelsen_test.doxa` across all four jurisprudential regimes of *Pierson v.\ Post*:
+**Method & Result** (`doxac/tests/kelsen_test.doxa`). Compiled and ran `kelsen_test.doxa` across all four jurisprudential regimes of *Pierson v.\ Post*:
 
 - **Order A (decided case; custom excluded from `Links`):** `validity_chain(A, "occupancy", [constitution, reception, occupancy])`; `valid(A, "hunters_custom")` = `no`; `connections` = `[reception -> occupancy, reception -> no_interference, reception -> free_hunting]`; `os1(A, W)` = `yes`; `lawful_actions` = `[find_for_defendant]` (fulfilling `occupancy`).
 - **Order B (custom recognized without precedence):** `antinomy(B, "court", W)` detects `[hunters_custom / occupancy]`; `O ownership -> P ownership` (axiom D) fails (`no`), leaving `lawful_actions` = `[]`.
@@ -221,7 +221,7 @@ In @VidalLopez2023 (p. 82), a Kelsenian normative system is defined as a birelat
   \end{aligned}
 \]
 
-`\begin{theorem}[checked — Exact Realization of $\mathcal{K}_{\mathrm{TFLL}}$ in \texttt{kelsen\_model} and \texttt{ihl.doxa}]`{=latex} For any legal order `O`, agent list `Ks`, and frame mode $F \in \{\mathtt{cumulative}, \mathtt{separate}\}$, the predicate `kelsen_model(O, Ks, F, ihl(Order, States, Noms))` (`kc/lib/kelsen.doxa`, lines 257--278) constructs a finite birelational IHL model matching $\mathcal{K}_{\mathrm{TFLL}}$ and $\mathcal{K}_{\mathrm{IHL}}$ position by position:
+`\begin{theorem}[checked — Exact Realization of $\mathcal{K}_{\mathrm{TFLL}}$ in \texttt{kelsen\_model} and \texttt{ihl.doxa}]`{=latex} For any legal order `O`, agent list `Ks`, and frame mode $F \in \{\mathtt{cumulative}, \mathtt{separate}\}$, the predicate `kelsen_model(O, Ks, F, ihl(Order, States, Noms))` (`doxac/lib/kelsen.doxa`, lines 257--278) constructs a finite birelational IHL model matching $\mathcal{K}_{\mathrm{TFLL}}$ and $\mathcal{K}_{\mathrm{IHL}}$ position by position:
 
 1. **States of knowledge $(S, \le)$:** $S = \mathrm{BasicNormIds} \mathbin{+\!+} \mathrm{NormIds}$. Each validity link $\mathtt{pr}(M, N) \in \mathrm{Links}$ ($M$ authorizes $N$) maps to $\mathtt{pr}(N, M) \in \mathrm{Order}$, so $N \le M$ places the subordinate norm below its authorizing norm.
 2. **World domain $W_s = D$:** Constant across all $s \in S$, containing `"ag:now"` and `"ag:act"` for every $K \in \mathrm{Ks}$ and every opportunity `kstep(K, Act, W1)` (where `sat_s(W, Pre)` holds and `after(W, Act, W1)` computes post-action beliefs).
@@ -236,10 +236,10 @@ In @VidalLopez2023 (p. 82), a Kelsenian normative system is defined as a birelat
 
 **Compiler lowering (`system` and `agent` blocks).** As specified in `kgrammar.md` (§§7--7.2), `doxac` compiles `system s : T { ... }` into `s(O)` and `s_model(Ks, F, M)` (`kelsen_model(O, Ks, F, M)`), and compiles `agent a : T { ... }` into `a(K)`, `a_order(O)` (merging own norms and `obeys` systems via `merge_orders`), and `a_model(F, M)`. Furthermore, `ihl_problems(M, Ps)` (`ihl.doxa`, lines 135--168) exhaustively checks all seven @BraunerDePaiva2006 model conditions: monotonicity of $W_s$, $\prec_s$, $\nu_s$, and $\sim_s$ along $\le$, $\sim_s$-congruence on $\prec_s$ and $\nu_s$, and nominal membership in every $W_s$.
 
-**Method & Result** (`kc/tests/ihl_test.doxa`, `kc/tests/model_test.doxa`, `kc/tests/norms_test.doxa`). All three suites pass with 0 unexpected failures: `trial` reports `0` problems, `lem` fails at $s_0$ and holds at $s_1$, `dne` fails at $s_0$ while `dni` is `ihl_valid`, `q_possession` holds at $s_1$ (`q_pursuit` fails because `pursuit` holds on two non-equivalent worlds), `q_actual` (`single possession implies @actual(possession)`) is `ihl_valid`, and `bad` reports the exact 3 monotonicity violations.
+**Method & Result** (`doxac/tests/ihl_test.doxa`, `doxac/tests/model_test.doxa`, `doxac/tests/norms_test.doxa`). All three suites pass with 0 unexpected failures: `trial` reports `0` problems, `lem` fails at $s_0$ and holds at $s_1$, `dne` fails at $s_0$ while `dni` is `ihl_valid`, `q_possession` holds at $s_1$ (`q_pursuit` fails because `pursuit` holds on two non-equivalent worlds), `q_actual` (`single possession implies @actual(possession)`) is `ihl_valid`, and `bad` reports the exact 3 monotonicity violations.
 
 
-## Three structural refinements over TFLL in `kc/lib/kelsen.doxa` — 2026-12-13 {serves="K I C" short="Refinements Over TFLL"}
+## Three structural refinements over TFLL in `doxac/lib/kelsen.doxa` — 2026-12-13 {serves="K I C" short="Refinements Over TFLL"}
 
 Implementing @VidalLopez2023 revealed three structural subtleties where the chapter's prose left design tensions unresolved; Doxa resolves all three explicitly.
 
@@ -254,30 +254,30 @@ In IHL, accessibility must grow monotonically along the state preorder: $s \le t
 
 `\end{proposition}`{=latex}
 
-**Method & Result** (`kc/tests/kmodel_test.doxa`). Verified on *Pierson v.\ Post*: `court_model(cumulative, M1)` has `0` problems (`occupancy: dia ownership` = `no`, `reception: dia ownership` = `yes`, `occupancy: box not_ownership` = `no` because higher norms leave `ownership` open, `persistent(M1, idia(own))` = `yes`). On `village_custom` (`permits pierson does interfere under no_interference`), `separate` mode (`M4`) reports `the access pierson:now -> pierson:interfere at village_custom is lost at no_interference`, whereas `cumulative` mode (`M5`) reports `0` problems and blocks `interfere` (`dia not_possession` = `no`, `dia pursuit` = `yes`).
+**Method & Result** (`doxac/tests/kmodel_test.doxa`). Verified on *Pierson v.\ Post*: `court_model(cumulative, M1)` has `0` problems (`occupancy: dia ownership` = `no`, `reception: dia ownership` = `yes`, `occupancy: box not_ownership` = `no` because higher norms leave `ownership` open, `persistent(M1, idia(own))` = `yes`). On `village_custom` (`permits pierson does interfere under no_interference`), `separate` mode (`M4`) reports `the access pierson:now -> pierson:interfere at village_custom is lost at no_interference`, whereas `cumulative` mode (`M5`) reports `0` problems and blocks `interfere` (`dia not_possession` = `no`, `dia pursuit` = `yes`).
 
 ### 2. Per-norm `allows` vs.\ order-wide `complies`
 
-In `kc/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 195) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 159) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`).
+In `doxac/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 195) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 159) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`).
 
 ### 3. Finite one-step horizon $D$ coupled to multi-step BDI execution
 
-In `kelsen_model`, $D$ is populated via `kstep` over *one-step* enabled actions (`"ag:now"` and `"ag:act"`), ensuring finite decidable model checking via `ihl.doxa`. Multi-step practical reasoning, value-based audience ranking, and goal pursuit run in `kc/lib/agents.doxa` (`deliberate`, `execute`, `pursue`) and `kc/lib/bratman.doxa` / `kc/lib/cl.doxa`, while `kc/lib/karo.doxa` and `kc/lib/hybrid.doxa` provide dynamic action-algebra and named-timeline reasoning. *(Amended 2026-12-13: `joint_kelsen_model` and `mkstate` in F5 below lift this one-step isolated-agent restriction directly inside IHL.)*
+In `kelsen_model`, $D$ is populated via `kstep` over *one-step* enabled actions (`"ag:now"` and `"ag:act"`), ensuring finite decidable model checking via `ihl.doxa`. Multi-step practical reasoning, value-based audience ranking, and goal pursuit run in `doxac/lib/agents.doxa` (`deliberate`, `execute`, `pursue`) and `doxac/lib/bratman.doxa` / `doxac/lib/cl.doxa`, while `doxac/lib/karo.doxa` and `doxac/lib/hybrid.doxa` provide dynamic action-algebra and named-timeline reasoning. *(Amended 2026-12-13: `joint_kelsen_model` and `mkstate` in F5 below lift this one-step isolated-agent restriction directly inside IHL.)*
 
 
 ## Internal multi-agent semantic coupling and communicative refinement in IHL (`ihl.doxa` and `kelsen.doxa`) — 2026-12-13 {serves="I K B C" short="Multi-Agent Coupling in IHL"}
 
-In Doxa, multi-agent interaction spans two distinct layers: **operational communication** in the $\pi$-calculus runtime and **semantic coupling** inside the Intuitionistic Hybrid Logic (IHL) model. Understanding both how the baseline `kelsen_model` separated them and why genuine multi-agent reasoning requires coupling *inside* the IHL model motivates the `mkstate`, `joint_kelsen_model`, and `comm_ihl_model` extensions in `kc/lib/ihl.doxa` and `kc/lib/kelsen.doxa`.
+In Doxa, multi-agent interaction spans two distinct layers: **operational communication** in the $\pi$-calculus runtime and **semantic coupling** inside the Intuitionistic Hybrid Logic (IHL) model. Understanding both how the baseline `kelsen_model` separated them and why genuine multi-agent reasoning requires coupling *inside* the IHL model motivates the `mkstate`, `joint_kelsen_model`, and `comm_ihl_model` extensions in `doxac/lib/ihl.doxa` and `doxac/lib/kelsen.doxa`.
 
 ### 1. Operational $\pi$-calculus interaction vs.\ baseline IHL snapshots
 
-At the operational level (`kc/lib/agents.doxa`, lines 268--277; `kc/lib/builtin.doxa`, lines 103--118), an agent block declared with `agent name : FactType receives MsgType { ... }` compiles a concurrent inbox server `serve_agent` / `agent_loop`:
+At the operational level (`doxac/lib/agents.doxa`, lines 268--277; `doxac/lib/builtin.doxa`, lines 103--118), an agent block declared with `agent name : FactType receives MsgType { ... }` compiles a concurrent inbox server `serve_agent` / `agent_loop`:
 \[
   \mathtt{agent\_loop}(H, K, \mathrm{Inbox}) \;:-\; \mathrm{Inbox} \mathbin{?} \mathrm{Msg},\; (\text{if } H(\mathrm{Msg}, K, K_1) \text{ then } \mathtt{agent\_loop}(H, K_1, \mathrm{Inbox}) \text{ else } \mathtt{agent\_loop}(H, K, \mathrm{Inbox})).
 \]
 Processes interact via synchronous $\pi$-calculus rendezvous (`Inbox ! Msg`), passing fresh mobile reply channels (`nu r\ (Inbox ! step(r), r ? Reply)`) [@Milner1999] whose `on(Msg, K, K1)` handlers update each agent's beliefs and intentions (`set_belief`, `deliberate`, `execute`).
 
-By contrast, an `ihl_model` $\mathcal{K} = \langle (S, \le), \{W_s, {\sim_s}, {\prec_s}, \nu_s\}_{s \in S}, g\rangle$ is a purely relational snapshot with no channels inside it. In the baseline `kelsen_model(O, Ks, F, M)` (`kc/lib/kelsen.doxa`, lines 257--278), multiple agents `Ks` placed into one model related only indirectly through: (a) **hybrid nominal jumps** `@ag(F)` (`iat("pierson", idia(...))`, jumping from `"court:now"` to `"pierson:now"` via $g(\mathtt{Nm}) = \mathtt{"Nm:now"}$); (b) **shared normative hierarchies** (`merge_orders`, cross-system `connections`, and `precedence` along $(S, \le)$); and (c) **world identification** ${\sim_s}$ (`same`) in epistemic `model` blocks.
+By contrast, an `ihl_model` $\mathcal{K} = \langle (S, \le), \{W_s, {\sim_s}, {\prec_s}, \nu_s\}_{s \in S}, g\rangle$ is a purely relational snapshot with no channels inside it. In the baseline `kelsen_model(O, Ks, F, M)` (`doxac/lib/kelsen.doxa`, lines 257--278), multiple agents `Ks` placed into one model related only indirectly through: (a) **hybrid nominal jumps** `@ag(F)` (`iat("pierson", idia(...))`, jumping from `"court:now"` to `"pierson:now"` via $g(\mathtt{Nm}) = \mathtt{"Nm:now"}$); (b) **shared normative hierarchies** (`merge_orders`, cross-system `connections`, and `precedence` along $(S, \le)$); and (c) **world identification** ${\sim_s}$ (`same`) in epistemic `model` blocks.
 
 ### 2. Why baseline `kelsen_model` broke internal multi-agent coupling
 
@@ -293,7 +293,7 @@ Because every agent's $\prec_i$ acts on the *same* situation domain $D$, taking 
 
 ### 3. Realizing all three internal multi-agent couplings in `ihl.doxa` and `kelsen.doxa`
 
-To make the IHL model genuinely multi-agent while preserving backward compatibility with `kstate` and `kelsen_model`, `kc/lib/ihl.doxa` introduces the coupled state constructor `mkstate(S, Worlds, Same, Edges, EpEqs, Val)` over labeled transitions `iedge(D, Ag, Act, E)` and agent-indexed epistemic equivalences `ieq(Ag, D, E)`, paired with `joint_kelsen_model` in `kc/lib/kelsen.doxa` and `comm_ihl_model` in `kc/lib/ihl.doxa`.
+To make the IHL model genuinely multi-agent while preserving backward compatibility with `kstate` and `kelsen_model`, `doxac/lib/ihl.doxa` introduces the coupled state constructor `mkstate(S, Worlds, Same, Edges, EpEqs, Val)` over labeled transitions `iedge(D, Ag, Act, E)` and agent-indexed epistemic equivalences `ieq(Ag, D, E)`, paired with `joint_kelsen_model` in `doxac/lib/kelsen.doxa` and `comm_ihl_model` in `doxac/lib/ihl.doxa`.
 
 `\begin{definition}[Coupled Multi-Agent IHL Semantics in \texttt{ihl.doxa} and \texttt{kelsen.doxa}]`{=latex} A coupled multi-agent IHL model over state preorder $(S, \le)$ assigns to each $s \in S$ a domain $W_s$, ontic identification ${\sim_s}$, labeled transition relation ${\prec_s} \subseteq W_s \times \mathfrak{g} \times \mathfrak{a} \times W_s$, agent-indexed epistemic equivalence ${\approx_{s, g}} \subseteq W_s \times W_s$ (closed with ${\sim_s}$), and valuation $\nu_s$, interpreting six multi-agent modalities alongside standard IHL:
 \[
@@ -322,7 +322,7 @@ This equips Doxa's IHL layer with three internal semantic couplings:
 
 `\end{theorem}`{=latex}
 
-**Method & Result** (`kc/tests/multiagent_ihl_test.doxa`). Compiled and verified across all 35 `doxac` test suites (`35 passed, 0 failed`):
+**Method & Result** (`doxac/tests/multiagent_ihl_test.doxa`). Compiled and verified across all 35 `doxac` test suites (`35 passed, 0 failed`):
 
 - **Joint *Pierson v.\ Post* model (`Horizon = 2`, `{post, pierson, court}`):** Generates 5 reachable joint worlds (`now`, `post:capture`, `pierson:interfere`, `post:capture>court:find_for_plaintiff`, `pierson:interfere>court:find_for_defendant`) with `0` `ihl_problems`. At `"reception"`, `<pierson:interfere> [post] not possession` = `yes` (strategic interference). At `"occupancy"`, `<pierson:interfere> <court:find_for_defendant> not_ownership` = `yes` while `<pierson:interfere> <court:find_for_plaintiff> ownership` = `no` (Pierson's step-1 interference establishes `not possession`, triggering Roman `occupancy` on the Court at step 2); conversely `<post:capture> <court:find_for_plaintiff> ownership` = `yes`, and two-step `dia (dia decided)` = `yes`. At `"no_interference"`, `<pierson> not_possession` flips to `no` while `<post:capture> possession` remains `yes`.
 - **Communicative refinement (`pre_trial <= testimony`):** `0` `ihl_problems`. Before communication (`pre_trial`, `w_malice`), `K_post malice` = `yes`, `K_court malice` = `no`, and `E_court not_malice` = `yes`. After `comm_step("testimony", "post", "court", "malice")`, `K_court malice` = `yes`, `E_court not_malice` = `no`, and `persistent(MC, iknow("court", iprop("malice")))` = `yes`. On the non-refining control `bad_epistemic`, `ihl_problems` detects `court confuses w1 and w2 at later state s1 after distinguishing them at s0`.
@@ -332,18 +332,18 @@ This equips Doxa's IHL layer with three internal semantic couplings:
 
 @VidalLopez2023 (pp. 85--88) proposes solving FIPA's ontology problem [@FIPA2001] via @Reyes1991: count nouns (*person*, *fact*) are **modally constant kinds** $\Delta S$ in a topos $\mathcal{E}$ ($\mathbb{S} \underset{\Gamma}{\overset{\Delta}{\leftrightarrows}} \mathcal{E}$, $\Delta \dashv \Gamma$), while properties on kind $S$ are morphisms $\Delta S \to \Omega_{\mathcal{E}}$ that vary across stages/worlds, with $\Box := \delta \circ \gamma$ and quantifiers $\exists \dashv (\Delta f)^{-1} \dashv \forall$.
 
-As documented in `ANALYSIS.md` (lines 97--99), Doxa realizes the rigid-sort layer directly through static `kind` declarations (`o`, `pair`, algebraic sorts, and agents parameterized by their ontology `agent P`), while full internal topos/sheaf/Kripke--Joyal semantics and FIPA "strongly translatable" ontology morphisms remain open theoretical extensions outside `kc/lib/`.
+As documented in `ANALYSIS.md` (lines 97--99), Doxa realizes the rigid-sort layer directly through static `kind` declarations (`o`, `pair`, algebraic sorts, and agents parameterized by their ontology `agent P`), while full internal topos/sheaf/Kripke--Joyal semantics and FIPA "strongly translatable" ontology morphisms remain open theoretical extensions outside `doxac/lib/`.
 
 
 # Architecture of the Doxa Language Stack {short="Doxa Stack Architecture"}
 
-This chapter summarizes the full Doxa compiler, runtime, and standard-library stack in `../TheLang/kc/` that operationalizes the findings above and underpins downstream applications such as the `doxa/` neuro-symbolic constitutional agent.
+This chapter summarizes the full Doxa compiler, runtime, and standard-library stack in `../TheLang/doxac/` that operationalizes the findings above and underpins downstream applications such as the `doxa/` neuro-symbolic constitutional agent.
 
 ## Compiler, Concurrency, and Standard Library Layers {serves="B K I T C" short="Compiler and Stdlib Stack"}
 
-1. **Higher-Order Logic Core & LLVM Backend (`kc/src/`):** Compiles $\lambda$Prolog-style hereditary Harrop clauses [@MillerNadathur2012], higher-order $\lambda$-abstractions (`X\ ...`), and static Hindley--Milner `kind`/`type`/`func` declarations to native object files linked against the C++ runtime `libkrt.a`.
-2. **$\pi$-Calculus Concurrency (`builtin.doxa`, `libkrt.a`):** Typed synchronous channels (`channel A`, `!`, `?`), restriction (`new_channel`), `spawn`, and guarded choice (`+`) [@Milner1999] provide the process calculus for multi-agent interaction and `serve_agent` inbox loops.
-3. **Normative & Modal Agent Libraries (`kc/lib/`):**
+1. **Higher-Order Logic Core & LLVM Backend (`doxac/src/`):** Compiles $\lambda$Prolog-style hereditary Harrop clauses [@MillerNadathur2012], higher-order $\lambda$-abstractions (`X\ ...`), and static Hindley--Milner `kind`/`type`/`func` declarations to native object files linked against the C++ runtime `libdoxart.a`.
+2. **$\pi$-Calculus Concurrency (`builtin.doxa`, `libdoxart.a`):** Typed synchronous channels (`channel A`, `!`, `?`), restriction (`new_channel`), `spawn`, and guarded choice (`+`) [@Milner1999] provide the process calculus for multi-agent interaction and `serve_agent` inbox loops.
+3. **Normative & Modal Agent Libraries (`doxac/lib/`):**
    - `agents.doxa`: Atkinson value-based BDI state (`agent P`), certainty intervals $[-1.0, 1.0]$, `plan`, `options`, `deliberate`, `execute`, `pursue`.
    - `karo.doxa` & `bratman.doxa`: Dynamic mental-state actions (`karo_step`) and partial-plan refinement trees (`mind P`, `consistent`, `admissible`).
    - `cl.doxa` & `hybrid.doxa`: Linear-time `AGoal`/`PGoal`/`Intend` over finite runs (`clsat`) and named-moment timelines (`hsat`, `bel_at`).
@@ -352,7 +352,7 @@ This chapter summarizes the full Doxa compiler, runtime, and standard-library st
 
 # Open items {.unnumbered .unlisted}
 
-1. **Fix macOS SDK version flag in `kc/Makefile` / `tests/run.sh`.** *(Amended 2026-12-13: Resolved by relinking `doxac` with the active workspace `KC_LIB_DIR`/`KC_RUNTIME_LIB` and `MacOSX.sdk`; `sh kc/tests/run.sh` passes `35 passed, 0 failed`.)*
+1. **Fix macOS SDK version flag in `doxac/Makefile` / `tests/run.sh`.** *(Amended 2026-12-13: Resolved by relinking `doxac` with the active workspace `DOXAC_LIB_DIR`/`DOXAC_RUNTIME_LIB` and `MacOSX.sdk`; `sh doxac/tests/run.sh` passes `35 passed, 0 failed`.)*
 2. **FIPA "strongly translatable" ontology morphisms.** Formalize explicit translation functors between distinct `kind` signatures (e.g., French/English `Fruit` in @VidalLopez2023, p. 85, and Spanish/English constitutional sorts in `doxa/src/lexicon.doxa`).
 3. **Full OS deontic axiom suite beyond OS1.** Extend `kelsen.doxa` from OS1 ($Op \equiv \neg P\neg p$) to the remaining OS axioms for multi-agent normative delegation and sanction triggering.
 
@@ -374,7 +374,7 @@ This chapter summarizes the full Doxa compiler, runtime, and standard-library st
 
 ## Notational errata in TFLL resolved in Doxa — 2026-12-13 {serves="L I K" short="TFLL Notational Errata"}
 
-Eight notational slips in the published text of @VidalLopez2023 (`ANALYSIS.md`, lines 52--64) were resolved prior to formalization in `kc/lib/kelsen.doxa` and `kc/lib/ihl.doxa`:
+Eight notational slips in the published text of @VidalLopez2023 (`ANALYSIS.md`, lines 52--64) were resolved prior to formalization in `doxac/lib/kelsen.doxa` and `doxac/lib/ihl.doxa`:
 
 1. **Swapped $\top/\bot$ (p. 81):** Corrected to $\top$ = true, $\bot$ = false (`itop`, `ibot`).
 2. **Accessibility vs.\ equivalence in $\Box/\Diamond$ (p. 81):** Modal clauses quantify over accessibility $\prec_t$ (`acc`), not world equivalence $\sim$ (`same`).
@@ -388,7 +388,7 @@ Eight notational slips in the published text of @VidalLopez2023 (`ANALYSIS.md`, 
 
 ## Verified Doxa library and test inventory — 2026-12-13 {serves="C" short="Doxa Library and Test Inventory"}
 
-All paths are relative to `../TheLang/kc/`:
+All paths are relative to `../TheLang/doxac/`:
 
 - **Standard Library (`lib/`):** `builtin.doxa`, `lists.doxa`, `agents.doxa`, `karo.doxa`, `bratman.doxa`, `kelsen.doxa`, `hybrid.doxa`, `cl.doxa`, `ihl.doxa`.
-- **Verified Test Suites (`tests/`):** `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, and `multiagent_ihl_test.doxa` (all 35 `doxac` test suites pass via `sh kc/tests/run.sh` against `tests/expected/*.out` and `tests/expected/*.err`).
+- **Verified Test Suites (`tests/`):** `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, and `multiagent_ihl_test.doxa` (all 35 `doxac` test suites pass via `sh doxac/tests/run.sh` against `tests/expected/*.out` and `tests/expected/*.err`).
