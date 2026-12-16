@@ -49,7 +49,7 @@ run() {
 if [ $do_tests = 1 ]; then
   echo "== 1. Compiler"
   run "kc (make -C kc all)" kc_build make -C kc all
-  if [ ! -x kc/build/kc ]; then echo "kc/build/kc is missing; stopping."; exit 1; fi
+  if [ ! -x kc/build/doxac ]; then echo "kc/build/doxac is missing; stopping."; exit 1; fi
 
   echo "== 2. Tests"
   # each suite prints "N passed, M failed"; a suite passes only with 0 failed
@@ -68,7 +68,7 @@ if [ $do_tests = 1 ]; then
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
   mkdir -p case_study/build
-  if kc/build/kc case_study/conference.k -o case_study/build/conference > "$logf" 2>&1 \
+  if kc/build/doxac case_study/conference.k -o case_study/build/conference > "$logf" 2>&1 \
      && case_study/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
      && grep -q "at conference: K_livingston malice = yes" "$logf"; then

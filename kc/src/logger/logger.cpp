@@ -13,4 +13,4 @@ void LogWarningAt(const std::string &File, int Line, const std::string &Msg) {
   fprintf(stderr, "%s:%d: warning: %s\n", File.c_str(), Line, Msg.c_str());
 }
 
-void LogNote(const std::string &Msg) { fprintf(stderr, "kc: %s\n", Msg.c_str()); }
+void LogNote(const std::string &Msg) { fprintf(stderr, "doxac: %s\n", Msg.c_str()); }

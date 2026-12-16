@@ -6,7 +6,7 @@
     {
       "label": "K: check file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/kc",
+      "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}", "--check"],
       "options": { "cwd": "${fileDirname}" },
       "presentation": { "reveal": "silent", "clear": true },
@@ -19,7 +19,7 @@
     {
       "label": "K: build file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/kc",
+      "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}"],
       "options": { "cwd": "${fileDirname}" },
       "group": { "kind": "build", "isDefault": true },
@@ -33,7 +33,7 @@
     {
       "label": "K: run file",
       "type": "shell",
-      "command": "${workspaceFolder}/kc/build/kc",
+      "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}", "--run"],
       "options": { "cwd": "${fileDirname}" },
       "group": "test",

@@ -1,6 +1,6 @@
 # Atkinson's theory of practical reasoning in K.
 # Requires the K compiler (../kc): cd ../kc && make
-KC ?= ../kc/build/kc
+KC ?= ../kc/build/doxac
 PROGRAMS = diet pierson trains objections
 
 .PHONY: all test clean

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compile the Fibonacci example (examples/fibonacci.k) with kc.
+# Compile the Fibonacci example (examples/fibonacci.k) with doxac.
 #
 #   examples/fibonacci.sh          build build/fibonacci
 #   examples/fibonacci.sh --run    build it and run it
@@ -9,18 +9,18 @@
 set -e
 cd "$(dirname "$0")/.."
 
-if [ ! -x build/kc ] || [ ! -f build/libkrt.a ]; then
+if [ ! -x build/doxac ] || [ ! -f build/libkrt.a ]; then
   echo "building the compiler (make)..."
   make
 fi
 
-echo "kc examples/fibonacci.k -o build/fibonacci"
-build/kc examples/fibonacci.k -o build/fibonacci
+echo "doxac examples/fibonacci.k -o build/fibonacci"
+build/doxac examples/fibonacci.k -o build/fibonacci
 
 for arg in "$@"; do
   case "$arg" in
     --ir)
-      build/kc examples/fibonacci.k --emit-llvm -o build/fibonacci
+      build/doxac examples/fibonacci.k --emit-llvm -o build/fibonacci
       echo "LLVM IR written to build/fibonacci.ll"
       ;;
     --run)

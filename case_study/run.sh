@@ -2,7 +2,7 @@
 # Pierson v. Post as posed by Atkinson & Bench-Capon (2005), solved in K with
 # the multi-agent model of "Towards a Formal Language in Law".
 #
-#   ./run.sh            build pierson_post.k with kc, run it, and check
+#   ./run.sh            build pierson_post.k with doxac, run it, and check
 #                       1. its output against expected/pierson_post.out;
 #                       2. that every comparison with the paper is "ok";
 #                       3. the agents' final decisions against the
@@ -10,7 +10,7 @@
 #   ./run.sh --update   rewrite expected/pierson_post.out
 set -u
 cd "$(dirname "$0")" || exit 2
-KC=../kc/build/kc
+KC=../kc/build/doxac
 OUT=build
 mkdir -p "$OUT"
 pass=0; fail=0

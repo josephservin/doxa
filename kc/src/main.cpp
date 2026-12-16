@@ -1,4 +1,4 @@
-// kc -- the K compiler.
+// doxac -- the Doxa compiler (formerly kc, the K compiler).
 //
 //   source --lexer--> tokens --reader--> terms --front end--> declarations,
 //   clauses, goals --resolve/typecheck/flatten/infer--> HLDS
@@ -56,7 +56,8 @@ struct Options {
 
 static void usage() {
   fprintf(stderr,
-          "usage: kc [options] main.k [-- program arguments]\n"
+          "usage: doxac [options] main.doxa [-- program arguments]\n"
+          "  (source files end in .doxa; the former extension .k is still accepted)\n"
           "  -o <file>      name of the executable (default: main module name)\n"
           "  -I <dir>       search <dir> for imported modules\n"
           "  --check        stop after semantic analysis\n"
@@ -93,12 +94,12 @@ static bool parseArgs(int argc, char **argv, Options &O) {
         O.ProgramArgs.push_back(argv[I]);
       }
     } else if (!A.empty() && A[0] == '-') {
-      fprintf(stderr, "kc: unknown option %s\n", A.c_str());
+      fprintf(stderr, "doxac: unknown option %s\n", A.c_str());
       return false;
     } else if (O.Input.empty()) {
       O.Input = A;
     } else {
-      fprintf(stderr, "kc: more than one input file\n");
+      fprintf(stderr, "doxac: more than one input file\n");
       return false;
     }
   }
@@ -120,7 +121,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
   std::unique_ptr<::Module> Main = readModule(O.Input, false);
   if (!Main) {
     if (!ErrorCount) {
-      fprintf(stderr, "kc: cannot read %s\n", O.Input.c_str());
+      fprintf(stderr, "doxac: cannot read %s\n", O.Input.c_str());
     }
     return false;
   }
@@ -142,16 +143,19 @@ static bool loadProgram(const Options &O, Program &Prog) {
     }
     std::string Found;
     bool IsLib = false;
-    for (size_t I = 0; I < Dirs.size(); ++I) {
-      std::string P = Dirs[I] + "/" + Name + ".k";
-      if (exists(P)) {
-        Found = P;
-        IsLib = Dirs[I] == KC_LIB_DIR;
-        break;
+    // .doxa is the extension; .k is the former one and is still accepted
+    for (size_t I = 0; I < Dirs.size() && Found.empty(); ++I) {
+      for (const char *Ext : {".doxa", ".k"}) {
+        std::string P = Dirs[I] + "/" + Name + Ext;
+        if (exists(P)) {
+          Found = P;
+          IsLib = Dirs[I] == KC_LIB_DIR;
+          break;
+        }
       }
     }
     if (Found.empty()) {
-      LogErrorAt(From->File, 1, "cannot find module " + Name + " (looked for " + Name + ".k)");
+      LogErrorAt(From->File, 1, "cannot find module " + Name + " (looked for " + Name + ".doxa or " + Name + ".k)");
       continue;
     }
     std::unique_ptr<::Module> M = readModule(Found, IsLib);
@@ -238,7 +242,7 @@ int main(int argc, char **argv) {
   std::string Err;
   const Target *T = TargetRegistry::lookupTarget(TT, Err);
   if (!T) {
-    fprintf(stderr, "kc: %s\n", Err.c_str());
+    fprintf(stderr, "doxac: %s\n", Err.c_str());
     return 1;
   }
   TargetOptions TOpts;
@@ -251,7 +255,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   if (verifyModule(*TheModule, &errs())) {
-    fprintf(stderr, "kc: internal error: the generated LLVM module is invalid\n");
+    fprintf(stderr, "doxac: internal error: the generated LLVM module is invalid\n");
     return 1;
   }
 
@@ -281,12 +285,12 @@ int main(int argc, char **argv) {
     std::error_code EC;
     raw_fd_ostream Dest(Obj, EC, sys::fs::OF_None);
     if (EC) {
-      fprintf(stderr, "kc: cannot write %s: %s\n", Obj.c_str(), EC.message().c_str());
+      fprintf(stderr, "doxac: cannot write %s: %s\n", Obj.c_str(), EC.message().c_str());
       return 1;
     }
     legacy::PassManager PM;
     if (TM->addPassesToEmitFile(PM, Dest, nullptr, CodeGenFileType::ObjectFile)) {
-      fprintf(stderr, "kc: cannot emit object files for this target\n");
+      fprintf(stderr, "doxac: cannot emit object files for this target\n");
       return 1;
     }
     PM.run(*TheModule);
@@ -297,7 +301,7 @@ int main(int argc, char **argv) {
   std::string Link = std::string(KC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
                      quote(KC_RUNTIME_LIB) + " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
-    fprintf(stderr, "kc: link failed: %s\n", Link.c_str());
+    fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
     return 1;
   }
   std::remove(Obj.c_str());

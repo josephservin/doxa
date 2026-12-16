@@ -1,4 +1,4 @@
-# kc -- the K compiler (a lambdaProlog-style logic language with pi-calculus
+# doxac -- the Doxa compiler, formerly kc (a lambdaProlog-style logic language with pi-calculus
 # processes, compiled with LLVM). Requires LLVM >= 21 (tested with 23.1).
 
 LLVM_CONFIG ?= $(shell command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config)
@@ -28,10 +28,14 @@ RT_CXXFLAGS = -std=c++17 -O2 -g -Wall
 
 .PHONY: all clean test install
 
-all: $(BUILD)/kc $(BUILD)/libkrt.a
+all: $(BUILD)/doxac $(BUILD)/kc $(BUILD)/libkrt.a
 
-$(BUILD)/kc: $(KC_OBJ)
+$(BUILD)/doxac: $(KC_OBJ)
 	$(CXX) $^ $(KC_LDFLAGS) -o $@
+
+# kc is kept as an alias of doxac so that existing scripts keep working
+$(BUILD)/kc: $(BUILD)/doxac
+	ln -sf doxac $@
 
 $(BUILD)/libkrt.a: $(RT_OBJ)
 	ar rcs $@ $^
@@ -49,11 +53,13 @@ test: all
 
 install: all
 	@mkdir -p "$(PREFIX)/bin" "$(PREFIX)/lib" "$(PREFIX)/include/kc" "$(PREFIX)/share/kc/lib"
-	install -m 755 "$(BUILD)/kc" "$(PREFIX)/bin/kc"
+	install -m 755 "$(BUILD)/doxac" "$(PREFIX)/bin/doxac"
+	ln -sf doxac "$(PREFIX)/bin/kc"
 	install -m 644 "$(BUILD)/libkrt.a" "$(PREFIX)/lib/libkrt.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/kc/"
 	install -m 644 lib/*.k "$(PREFIX)/share/kc/lib/"
-	@echo "Installed kc toolchain to $(PREFIX)"
+	@for f in lib/*.doxa; do [ -e "$$f" ] && install -m 644 "$$f" "$(PREFIX)/share/kc/lib/"; done; true
+	@echo "Installed doxac toolchain to $(PREFIX)"
 
 clean:
 	rm -rf $(BUILD)
