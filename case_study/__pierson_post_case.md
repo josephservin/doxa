@@ -1,5 +1,5 @@
 ---
-title: "*Pierson v. Post* in K"
+title: "*Pierson v. Post* in Doxa"
 subtitle: "Atkinson & Bench-Capon (2005) in the multi-agent model of *Towards a Formal Language in Law*"
 date: "2026-12-13"
 mainfont: STIXGeneral
@@ -15,7 +15,7 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 ---
 
-*Test case of the K language (PLAN.md, "Testing"). Sources: this folder, [case_study/](./).*
+*Test case of the Doxa language (PLAN.md, "Testing"). Sources: this folder, [case_study/](./).*
 
 The problem is the one posed by K. Atkinson and T. Bench-Capon, *Legal
 case-based reasoning as practical reasoning* (Artificial Intelligence and
@@ -86,7 +86,7 @@ The chapter defines a multi-agent system from a Kelsenian point of view:
 
 The solution has the four parts the chapter calls for.
 
-| Part | Chapter | In [pierson_post.k](pierson_post.k) |
+| Part | Chapter | In [pierson_post.doxa](pierson_post.doxa) |
 |---|---|---|
 | 1. Agents | BDI agents | Four `agent` blocks, built from three `template`s: `judge` (desires 1–3, the decisions, the hearing protocol), `public_minded` (desires 4–7 and 10) and `humane` (desires 8, 9 and 11). Beliefs exactly as in Table III; values and orderings as in §4. Each agent runs as a π-calculus process serving its inbox. |
 | 2. Hearing | agents that communicate | At each level the court process sends each agent `propose L r` over its inbox; the reply, the arguments the agent puts forward, comes on a fresh channel `r` (`nu r\ …`). The court then sends every agent `decide L Heard r`, where `Heard` is everything put forward at that level, so each judge hears the others' arguments before it decides. Beliefs are not shared: each judge weighs what it hears against its own knowledge, desires and values. |
@@ -318,10 +318,10 @@ model checker computes it faithfully.
 | Paper | Comparison | Result |
 |---|---|---|
 | Atkinson & Bench-Capon 2005 (the problem) | the decision of each agent at each level, the argument each relies on, who puts forward each argument of Figures 1–3 | all agree (§3.1) |
-| Atkinson, Bench-Capon & McBurney, *Attacks on a presumptive argument scheme* (the 17 objections and their pre-conditions) | [atkinson/pierson.k](../atkinson/pierson.k) generates the frameworks from the same agents with that paper's objections (21 arguments at Level 1 instead of the figure's 8). `run.sh` compares the final decisions | same four decisions |
+| Atkinson, Bench-Capon & McBurney, *Attacks on a presumptive argument scheme* (the 17 objections and their pre-conditions) | [atkinson/pierson.doxa](../atkinson/pierson.doxa) generates the frameworks from the same agents with that paper's objections (21 arguments at Level 1 instead of the figure's 8). `run.sh` compares the final decisions | same four decisions |
 | Atkinson & Bench-Capon 2007 (AATS, scheme AS2) | does not treat *Pierson v. Post*; implemented in `atkinson/` (trains example) | – |
 
-The two K programs build the frameworks differently: one from the paper's
+The two Doxa programs build the frameworks differently: one from the paper's
 figures, the other generated from the objection pre-conditions. They reach the
 same verdicts.
 
@@ -331,7 +331,7 @@ same verdicts.
 $ case_study/run.sh
 ok    pierson_post     output identical to expected/pierson_post.out
 ok    paper            no comparison with the paper or expected answer reports DIFFERS
-ok    atkinson         the four Level 3 decisions equal those of atkinson/pierson.k
+ok    atkinson         the four Level 3 decisions equal those of atkinson/pierson.doxa
 3 passed, 0 failed
 ```
 
@@ -370,10 +370,10 @@ The compiler suite (`kc/tests/run.sh`, 35 passed) and the Atkinson programs
 
 | Path | Contents |
 |---|---|
-| [pierson_post.k](pierson_post.k) | the K program: agents, hearing, legal order, model $\mathcal{K}$ |
+| [pierson_post.doxa](pierson_post.doxa) | the Doxa program: agents, hearing, legal order, model $\mathcal{K}$ |
 | [run.sh](run.sh) | build, run and the three checks (`--update` rewrites the expected output) |
 | [expected/pierson_post.out](expected/pierson_post.out) | the expected output |
-| [conference.k](conference.k) | a separate sketch: two judges confer directly and one changes its belief and intention (§9.3) |
+| [conference.doxa](conference.doxa) | a separate sketch: two judges confer directly and one changes its belief and intention (§9.3) |
 
 The PDF is built from this file alone. Its YAML header holds the title, the
 fonts and the line wrapping of the code blocks:
@@ -384,11 +384,11 @@ pandoc __pierson_post_case.md --pdf-engine=xelatex -o __pierson_post_case.pdf
 
 ## 8. The program step by step, with its actual output
 
-This section describes only what [pierson_post.k](pierson_post.k) does
+This section describes only what [pierson_post.doxa](pierson_post.doxa) does
 and what it prints. Every output excerpt below is copied verbatim from
 `build/pierson_post.out`. It was produced by `sh run.sh` and is identical to
 [expected/pierson_post.out](expected/pierson_post.out), 258 lines. The
-numbers in parentheses are line numbers in `pierson_post.k`.
+numbers in parentheses are line numbers in `pierson_post.doxa`.
 
 ### 8.1 What is typed into the program and what it computes
 
@@ -760,7 +760,7 @@ arguments questions a reason, not the decision.
         defeated by "where there is malicious interference by the defendant: find for plaintiff, condemning immoral behaviour" (Arg8; value: public benefit)
         defeated by "where there is malicious interference by the defendant: do not find for defendant, which would condone it" (Arg9; value: public benefit)
 
-  Note: every word of this section is a string written in pierson_post.k: the texts of the
+  Note: every word of this section is a string written in pierson_post.doxa: the texts of the
   arguments, the phrase tables decision_words, value_words, level_question and role_words,
   the names of the agents, arguments and values, and the sentence templates. The program
   chooses and combines them from the rulings it computed; it adds no other words.
@@ -842,7 +842,7 @@ answers, and therefore the `ok`s, are typed in (846–879).
   judges' decisions in Parts 1–2. They are computed afterwards from the
   rulings.
 
-## 9. Communication between judges: real courts, the model, and what K can do
+## 9. Communication between judges: real courts, the model, and what Doxa can do
 
 ### 9.1 How judges on a court communicate
 
@@ -891,7 +891,7 @@ in private in 1805 is not known from the report.
 
 ### 9.2 How the case study compares
 
-| Real practice | In [pierson_post.k](pierson_post.k) |
+| Real practice | In [pierson_post.doxa](pierson_post.doxa) |
 |---|---|
 | Shared hearing of counsel's arguments | Partly. The court process collects what every judge puts forward and hands the whole list (`Heard`) to every judge before it decides. |
 | Private conference among judges | Not modelled. The judges talk only to the court process, never to each other. |
@@ -915,11 +915,11 @@ The model can therefore express a judge's own possible decisions (Poss,
 After) and its beliefs at a moment. It cannot express what one judge
 learned from another.
 
-### 9.3 Can the current K model all of this?
+### 9.3 Can the current Doxa model all of this?
 
 Yes. The language and its libraries already have every part needed:
 
-| Need | In K |
+| Need | In Doxa |
 |---|---|
 | Judges talk to each other directly | π-calculus channels. A channel is a value, so the court can send one judge another judge's inbox (name passing). |
 | A private conference | `nu c\ …` creates a channel known only to the processes it is given to. Scope is confidentiality: the parties never receive the name. |
@@ -929,8 +929,8 @@ Yes. The language and its libraries already have every part needed:
 | Communication inside the IHL model | per-agent epistemic relations `ieq`; knowledge `iknow(agent, F)`; `comm_step(state, sender, receiver, p)` and `comm_ihl_model`, where a message moves to a higher state in which the receiver knows more. `ihl_problems` checks that knowledge only grows along ≤. |
 | A shared world in which one agent's act affects the others | `joint_kelsen_model` (library `kelsen`) |
 
-**A test.** [conference.k](conference.k) is a separate sketch, not part of
-`pierson_post.k`. It checks these features together:
+**A test.** [conference.doxa](conference.doxa) is a separate sketch, not part of
+`pierson_post.doxa`. It checks these features together:
 
 - Two judges built from one template: Trollope believes there was malice;
   Livingston has no view (certainty 0) and intends to find for the
@@ -943,7 +943,7 @@ Yes. The language and its libraries already have every part needed:
 - The same exchange is then built as an IHL model with `comm_ihl_model` and
   one `comm_step` from Trollope to Livingston.
 
-Its output (`../kc/build/kc conference.k --run`):
+Its output (`../kc/build/doxac conference.doxa --run`):
 
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
@@ -953,15 +953,15 @@ Its output (`../kc/build/kc conference.k --run`):
   at conference: K_livingston malice = yes
 ```
 
-**What the modeller must still write.** K provides the means, not the
+**What the modeller must still write.** Doxa provides the means, not the
 rules:
 
 - **The persuasion rule.** When a judge should change its view, and by how
-  much, must be written for the case. `conference.k` uses the simplest one.
+  much, must be written for the case. `conference.doxa` uses the simplest one.
 - **The protocol order.** Communication is synchronous. Two judges that send
   to each other at the same moment both wait, and the runtime stops with a
   deadlock error. The protocol has to fix who speaks when, as the court
-  process does in `pierson_post.k`.
+  process does in `pierson_post.doxa`.
 - **Linking the two layers.** The IHL model is built from data. Nothing
   turns the π-calculus messages into `comm_step`s automatically: the program
   has to record each message and build the steps from the record.
@@ -971,19 +971,19 @@ rules:
 
 ### 9.4 How a judge reaches other worlds in the IHL model
 
-This subsection explores the capabilities of the IHL model and of K. It
-changes nothing in `pierson_post.k`: the program, its output and its checks
+This subsection explores the capabilities of the IHL model and of Doxa. It
+changes nothing in `pierson_post.doxa`: the program, its output and its checks
 stay as described in sections 3 and 8.
 
 **In short: no judge ever enters another judge's world.** All judges share
 one set of worlds at each state. What differs from judge to judge is which
-relations it may follow between those worlds. The library `ihl.k` has three
+relations it may follow between those worlds. The library `ihl.doxa` has three
 such relations and one global operator. Only one of them,
 indistinguishability $\approx$, carries communication.
 
 **The ways a formula moves between worlds.**
 
-| Mechanism | In K (`../kc/lib/ihl.k`) | What it means | In `pierson_post.k` |
+| Mechanism | In Doxa (`../kc/lib/ihl.doxa`) | What it means | In `pierson_post.doxa` |
 |---|---|---|---|
 | Action access $\prec$ (`[Ag:Act]`, `<Ag:Act>`) | `iedge(D, Ag, Act, E)`; followed by `acc_act` (line 109) and `ibox_act` (line 162) | Agent Ag, by doing Act, goes from world D to world E. Each edge carries its agent, so a judge follows only its own edges. | Each judge has only its own path, `tompkins@facts`, `tompkins@level1`, ... (`judge_path`, line 747). No edge joins one judge's worlds to another's. |
 | Epistemic indistinguishability $\approx_{s,\mathit{Ag}}$ ($K_{\mathit{Ag}}$) | `ieq(Ag, D, E)`; used by `ep_links` and `ep_same` (lines 114--124) and `iknow` (line 168) | Ag cannot tell world D from world E. $K_{\mathit{Ag}}\,\varphi$ holds when $\varphi$ holds in every world Ag cannot tell from this one, in this state and every later state. | Empty. Every state is `mkstate N Worlds nil Edges nil Val` (line 792). Each judge tells every world apart, so its knowledge is what holds in its own world. |
@@ -996,7 +996,7 @@ agent label, so it is no judge's access to anything. The order $\le$ between
 states is also shared by all judges. In this case study it is the order of
 the norms, not a sequence of communication steps.
 
-**How communication works: `comm_ihl_model`** (`ihl.k`, lines 196--257). It
+**How communication works: `comm_ihl_model`** (`ihl.doxa`, lines 196--257). It
 works on $\approx$, not on $\prec$:
 
 1. Each agent has a set of observed propositions (`Obs`), for example
@@ -1010,7 +1010,7 @@ works on $\approx$, not on $\prec$:
    its knowledge can only grow. `ihl_problems` checks that the model still
    satisfies the conditions of an IHL model.
 
-In `conference.k`:
+In `conference.doxa`:
 
 | State | Livingston observes | Can Livingston tell `w_malice` from `w_innocent`? | $K_{\mathit{livingston}}$ malice |
 |---|---|---|---|
@@ -1030,15 +1030,15 @@ them.
 - **Only a proposition passes.** The Receiver learns to tell worlds apart by
   Prop. Its action edges $\prec$, decisions and values do not change. Those
   changes belong to the agent layer (`set_belief`, `drop`, `intend`), which
-  `conference.k` runs separately.
+  `conference.doxa` runs separately.
 - **The two layers are not linked.** The π-calculus message `il ! confer ...`
-  and the `comm_step` in `conference.k` describe the same event, but each is
+  and the `comm_step` in `conference.doxa` describe the same event, but each is
   written by hand. Nothing derives one from the other.
 
-**What a communicating hearing would need.** The judges of `pierson_post.k`
+**What a communicating hearing would need.** The judges of `pierson_post.doxa`
 could communicate inside its model by filling the empty `ieq` field (now
 `nil`), for instance by building the states with `comm_ihl_model` from what
 each judge observes after the hearing. Leaving the edges $\prec$ as they are
-would keep the paper's decisions unchanged. The current K and its libraries
+would keep the paper's decisions unchanged. The current Doxa and its libraries
 already provide every piece this needs. It is a possible scenario, not
 implemented in the program.

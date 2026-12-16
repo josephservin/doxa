@@ -23,7 +23,7 @@ This document has two parts:
   paper's times $t$.
 
 **Part III** compares both with the implementation in
-[atkinson/atkinson.k](../atkinson/atkinson.k).
+[atkinson/atkinson.doxa](../atkinson/atkinson.doxa).
 
 ---
 
@@ -40,7 +40,7 @@ This document has two parts:
   - [7. The objections in modal logic](#7-the-objections-in-modal-logic)
   - [8. The objections as Bratman's constraints on intention](#8-the-objections-as-bratmans-constraints-on-intention)
   - [9. Semantics](#9-semantics)
-- [Part III. Comparison with K](#part-iii-comparison-with-k)
+- [Part III. Comparison with Doxa](#part-iii-comparison-with-doxa)
 
 ---
 
@@ -340,7 +340,7 @@ $\{p \mid @_t\,\mathbf{Aw}_J\,p \text{ for some } J \in M,\ t \in T\}$.
 **Completion.** $W_J$ lists every proposition $J$ is aware of. What it does
 not list is excluded explicitly:
 $$@_t\,\neg\mathbf{Aw}_J\,p \quad \text{for every } p \text{ with no triple } \langle p, \cdot, t\rangle \in W_J .$$
-In K this is negation as failure. Modal logic is monotonic, so it must be
+In Doxa this is negation as failure. Modal logic is monotonic, so it must be
 an axiom ([dizzyideas.md](dizzyideas.md), §1, P5).
 
 ### Definition 3 (Beliefs about actions)
@@ -499,7 +499,7 @@ no plan of at most $n$ of $J$'s actions reaches it:
 $$\mathrm{Imp}_J(\delta) \;:=\; \neg\mathrm{sat}^S_J(\mathit{Cond}^J_\delta) \;\wedge \bigwedge_{\sigma \in \Sigma^n_J} [\sigma]_J\,\neg\mathrm{sat}^S_J(\mathit{Cond}^J_\delta)$$
 where $\Sigma^n_J$ is the set of programs
 $\mathrm{sat}^S_J(\mathit{Pre}^J_{c_1})?\,;\, c_1\,;\, \ldots\,;\, \mathrm{sat}^S_J(\mathit{Pre}^J_{c_k})?\,;\, c_k$
-with $k \leq n$ and $\mathrm{Able}_J(c_i)$. In K, $n = 6$, the bound of
+with $k \leq n$ and $\mathrm{Able}_J(c_i)$. In Doxa, $n = 6$, the bound of
 `plan`.
 
 **(BI7) Intentions are high-level and refined.** $\mathbf{I}_J(a \mid \delta)$
@@ -531,7 +531,7 @@ $\mathrm{cond}(\mathit{Post}^J_a)$, hold in $K$'s view of the outcome:
 $$\mathrm{Post}^A_K := [a]_K\,\mathrm{sat}^A_K\big(\mathrm{cond}(\mathit{Post}^J_a)\big)
 \qquad
 \mathrm{Post}^S_K := [a]_K\,\mathrm{sat}^S_K\big(\mathrm{cond}(\mathit{Post}^J_a)\big)$$
-This is also how [atkinson/atkinson.k](../atkinson/atkinson.k) implements
+This is also how [atkinson/atkinson.doxa](../atkinson/atkinson.doxa) implements
 them. The literal reading is obtained by replacing
 $\mathrm{cond}(\mathit{Post}^J_a)$ with $\mathrm{cond}(\mathit{Post}^K_a)$
 and dropping $[a]_K$.
@@ -564,7 +564,7 @@ $\langle d, \mathit{Cond}^K_d \rangle$": after $a$, none of $K$'s goals can be
 assumed. In 2d to 2g, $d$ is the desire of $J$'s position. Because $[a]_K$ is
 deterministic, 2c is equivalent to
 $\neg\mathrm{Post}^A_K \wedge \bigwedge_{e}\,[a]_K\,\neg\mathrm{sat}^A_K(\mathit{Cond}^K_e)$.
-`atkinson.k` computes it with `goal_possible`.
+`atkinson.doxa` computes it with `goal_possible`.
 
 ### 7.4 CQ3: Will the action bring about the desired goal?
 
@@ -736,18 +736,18 @@ The grades come from the finite set $G$, and actions are deterministic. So
 every pre-condition is a finite formula, which is evaluated on one finite
 model per agent. This is model checking, which always terminates. It is the
 check suggested in [dizzyideas.md](dizzyideas.md) ("Checking the
-translation", option a). A proof that this translation agrees with the K
+translation", option a). A proof that this translation agrees with the Doxa
 implementation for every agent (option b) would need a proof assistant such
 as Abella or Lean.
 
 ---
 
-# Part III. Comparison with K
+# Part III. Comparison with Doxa
 
-[atkinson/atkinson.k](../atkinson/atkinson.k) implements the paper in K.
+[atkinson/atkinson.doxa](../atkinson/atkinson.doxa) implements the paper in Doxa.
 Its `holds/6` gives the pre-condition of each objection. The differences:
 
-| Point | Paper | `atkinson.k` |
+| Point | Paper | `atkinson.doxa` |
 |---|---|---|
 | Objections implemented | 30 | 30: 2c, 3b, 11b and 11c follow the table of Section 3 (11c: see below) |
 | 2d, 4a | $\mathit{prom} \leq 0$, which overlaps with 2e, 4b ($< 0$) | $\mathit{prom} = 0$, so that 2d and 2e (and 4a and 4b) are disjoint |
@@ -760,7 +760,7 @@ Its `holds/6` gives the pre-condition of each objection. The differences:
 | Intention | not in the paper | `agents` (`intend`, `execute`), `bratman` (BI1 to BI7), and the AS1 argument as a proposal for an intention in Section 6.1 |
 
 2c, 3b, 11b and 11c are clauses of `holds/6` that follow the table of Section 3.
-They are tested on a small example, [atkinson/objections.k](../atkinson/objections.k).
+They are tested on a small example, [atkinson/objections.doxa](../atkinson/objections.doxa).
 In *Pierson v. Post* and the diet example, 3b and 11b add objections but change no
 ruling; 11c fires only in the diet example, and 2c in neither.
 
@@ -769,6 +769,6 @@ $\mathit{prom}^K_w > 0$ and $\mathrm{sat}_A(\mathit{Cond}^K_e, W^a_K)$", is true
 when $K$ has no goal that promotes another value at all. Then 11c would be an
 objection to every position, which is not what its argument says: "*if* there is
 some other goal, which promotes some other value, then this goal is not
-derivable". `atkinson.k` therefore reads the conditional with its antecedent true:
+derivable". `atkinson.doxa` therefore reads the conditional with its antecedent true:
 $K$ has some goal that promotes a value other than $v$, and none of them can be
 assumed after $a$. 11c then implies 11b.

@@ -1,6 +1,6 @@
-# Atkinson's practical reasoning in K
+# Atkinson's practical reasoning in Doxa
 
-This project implements, as a K library and three K programs, the theory of
+This project implements, as a Doxa library and three Doxa programs, the theory of
 practical reasoning as presumptive argumentation of Katie Atkinson and
 Trevor Bench-Capon:
 
@@ -18,12 +18,12 @@ Trevor Bench-Capon:
 
 | File | Contents |
 |---|---|
-| `atkinson.k` | the theory: AS1, objections, frameworks, evaluation, choice, explanation, AATS, AS2, CQs |
-| `../kc/lib/agents.k` | the agent model that agent blocks build, Definition 6, and the agent process |
-| `diet.k` | tutorial: two agents argue about dieting |
-| `pierson.k` | *Pierson v. Post* in three levels; the four judges are agent processes |
-| `trains.k` | the two trains and the social law SL1 (AATS) |
-| `objections.k` | a small test of the objections 2c, 3b, 11b and 11c |
+| `atkinson.doxa` | the theory: AS1, objections, frameworks, evaluation, choice, explanation, AATS, AS2, CQs |
+| `../kc/lib/agents.doxa` | the agent model that agent blocks build, Definition 6, and the agent process |
+| `diet.doxa` | tutorial: two agents argue about dieting |
+| `pierson.doxa` | *Pierson v. Post* in three levels; the four judges are agent processes |
+| `trains.doxa` | the two trains and the social law SL1 (AATS) |
+| `objections.doxa` | a small test of the objections 2c, 3b, 11b and 11c |
 | `expected/` | the expected output of each program |
 
 ## Build and run
@@ -70,7 +70,7 @@ The items:
 
 Shared knowledge is written once as a `template` and inherited with `uses`;
 an agent's own items replace inherited items with the same name. In
-`pierson.k` the template `case` holds the facts of the case, the actions,
+`pierson.doxa` the template `case` holds the facts of the case, the actions,
 the desires of Tables I and II and the judges' message handlers; each judge
 adds its own beliefs, action models and preferences:
 
@@ -124,7 +124,7 @@ M1 = with_law([forbid("E", "moveE", ["q5", "q6"])], M)   -- a social law
 | `trains` | Without a social law, both trains wait in q5 forever. Under SL1 they share the tunnel and never collide. | Atkinson & Bench-Capon 2007, section 7 |
 | `diet` | Ann (health > pleasure) diets; Bob (pleasure > health) prefers exercise. | — |
 
-The three programs give the same results as the previous version of K: the
+The three programs give the same results as the previous version of Doxa: the
 outputs agree line by line once the names are mapped (the judges L, T, B, A
 are now named livingston, tompkins, banks, trollope, and names start with a
 lower-case letter).

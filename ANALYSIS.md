@@ -15,8 +15,8 @@ colorlinks: true
 > language. The language was then built from the sources named in the
 > revised brief: λProlog (Miller & Nadathur) for the logic, the π-calculus
 > for concurrency, Atkinson & Bench-Capon for the agent theory, and
-> LLVM/Kaleidoscope for compilation. Which elements of the chapter K now
-> realises is listed in [What K realises](#what-k-realises-of-the-chapter)
+> LLVM/Kaleidoscope for compilation. Which elements of the chapter Doxa now
+> realises is listed in [What Doxa realises](#what-doxa-realises-of-the-chapter)
 > at the end of this file. (The technical report that used to hold this, in
 > its §2.4, is being rewritten.)
 
@@ -85,13 +85,13 @@ Some of these may be artefacts of PDF text extraction, so each should be checked
 | Messaging | FIPA-ACL Communicative Act Library, SC00037 (not cited) |
 | Legal case encoding | Atkinson & Bench-Capon 2005 (cited) |
 
-## What K realises of the chapter
+## What Doxa realises of the chapter
 
 The chapter's formalism for defining agents, element by element. The
-libraries are pure K modules in `kc/lib/`, used with `accumulate`, and are
+libraries are pure Doxa modules in `kc/lib/`, used with `accumulate`, and are
 described in [dokumentation/klang.md](dokumentation/klang.md).
 
-| Element of the chapter | Page | In K | Status |
+| Element of the chapter | Page | In Doxa | Status |
 |---|---|---|---|
 | Many-sorted first-order language: types, relation and function symbols, constants | 80 | `kind`, `type`, predicates and functions (λProlog, higher-order) | realised |
 | Geometric formulas / axioms ∀(φ → ψ) as the executable fragment | 80 | clauses (hereditary Harrop formulas) | realised (another fragment) |
@@ -107,4 +107,4 @@ described in [dokumentation/klang.md](dokumentation/klang.md).
 | Ontology as kinds; sorts 1, PROP, X × Y | 85, 88 | `kind` declarations, `o`, `pair`; agents typed by their ontology | realised (□φ is not a term of type o) |
 | FIPA ontologies, "strongly translatable" | 85 | — (see Appendix B of the manual) | not realised: waits for the knowledge-graph analysis |
 | Topos / sheaf / Kripke-Joyal semantics | 86–88 | — | not realised: a research question |
-| *Pierson v. Post* | 83 | `atkinson/pierson.k`; `kelsen_test.k` | realised |
+| *Pierson v. Post* | 83 | `atkinson/pierson.doxa`; `kelsen_test.doxa` | realised |

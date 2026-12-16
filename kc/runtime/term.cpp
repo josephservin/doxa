@@ -30,7 +30,7 @@ void *k_alloc(size_t n) {
 
 [[noreturn]] void k_fatal(const std::string &msg) {
   fflush(stdout);
-  fprintf(stderr, "K runtime error: %s\n", msg.c_str());
+  fprintf(stderr, "Doxa runtime error: %s\n", msg.c_str());
   exit(1);
 }
 

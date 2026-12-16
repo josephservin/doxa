@@ -1,5 +1,5 @@
 ---
-title: "The K language grammar"
+title: "The Doxa language grammar"
 date: "2026-12-13"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
@@ -17,7 +17,7 @@ header-includes:
   - \makeatother
 ---
 
-K is a logic programming language for agents, based on the π-calculus. Its
+Doxa is a logic programming language for agents, based on the π-calculus. Its
 grammar unites two traditions:
 
 - **λProlog** (Miller & Nadathur, *Programming with Higher-Order Logic*,
@@ -40,7 +40,7 @@ logic goal belong to the same syntactic category, so they combine freely:
 Agents (§7) package a knowledge base (beliefs, actions, desires, values,
 preferences, intentions) together with a process that serves messages.
 
-Besides λProlog's notation (application by juxtaposition, `f a b`), K
+Besides λProlog's notation (application by juxtaposition, `f a b`), Doxa
 accepts the standard notation of Prolog and Mercury (`f(a, b)`), function
 definitions by equations (`func`), DCG rules (`-->`) and kinds declared with
 their constructors in BNF style (`kind t ::= c1 | c2`).
@@ -315,7 +315,7 @@ branches with more than one goal in parentheses.
 
 ### Correspondence with the π-calculus
 
-| π-calculus | K |
+| π-calculus | Doxa |
 |---|---|
 | `0` | `true` |
 | `x̄⟨y⟩.P` | `X ! Y, P` |
@@ -479,7 +479,7 @@ the literals (`not p >= t` is `p =< -t`; De Morgan for `,` and `;`).
 | `intend(D, Plan, K, K1)`, `drop(D, K, K1)`, `achieved(K, D)`, `intentions(K, Is)` | manage commitments |
 
 The commitment is single-minded: an intention is kept until its goal is
-achieved or no plan reaches it. Example: `kc/examples/bdi.k`.
+achieved or no plan reaches it. Example: `kc/examples/bdi.doxa`.
 
 A template (`template t : T { ... }`) is a block that defines nothing by
 itself; agents that use it inherit its items (including intentions), its
@@ -551,7 +551,7 @@ belief and intention belong to the agent (`set_belief`, `drop`, `intend`;
 inside an agent block `intend` is a keyword, so call the library predicate
 through a wrapper defined outside the block).
 
-Example: `case_study/conference.k`. Trollope, who believes malice, is given
+Example: `case_study/conference.doxa`. Trollope, who believes malice, is given
 Livingston's inbox (name passing) and argues with Livingston directly;
 Livingston, with no view, adopts it and changes its intention. In the model,
 after `comm_step "conference" "trollope" "livingston" "malice"`,
@@ -561,7 +561,7 @@ after `comm_step "conference" "trollope" "livingston" "malice"`,
 
 ## 8. Example
 
-This program is `kc/tests/court.k`:
+This program is `kc/tests/court.doxa`:
 
 ```prolog
 module court.
@@ -605,16 +605,16 @@ main :-
 It prints the agent's knowledge base, then `find_for_defendant`, then `1.0`
 (after the decision the agent believes `defendant`), then
 `succeeded "settled"`: the agent's intention `settled` (plaintiff *or*
-defendant) has been achieved. Larger programs: `atkinson/diet.k`,
-`atkinson/pierson.k` (four judges as agent processes), `atkinson/trains.k`,
-`kc/examples/bdi.k` (desires, intentions, planning and replanning),
-`kc/examples/clauses.k` and `kc/examples/fibonacci.k`.
+defendant) has been achieved. Larger programs: `atkinson/diet.doxa`,
+`atkinson/pierson.doxa` (four judges as agent processes), `atkinson/trains.doxa`,
+`kc/examples/bdi.doxa` (desires, intentions, planning and replanning),
+`kc/examples/clauses.doxa` and `kc/examples/fibonacci.doxa`.
 
 ---
 
-## 9. What K adds to λProlog and to the π-calculus
+## 9. What Doxa adds to λProlog and to the π-calculus
 
-| | Added by K |
+| | Added by Doxa |
 |---|---|
 | To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
 | To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; agents |

@@ -152,7 +152,7 @@ static void dispatchNext(std::unique_lock<std::mutex> &L) {
     finish(0);
   } else {
     fflush(stdout);
-    fprintf(stderr, "K runtime error: deadlock: every process is blocked\n");
+    fprintf(stderr, "Doxa runtime error: deadlock: every process is blocked\n");
     finish(1);
   }
 }

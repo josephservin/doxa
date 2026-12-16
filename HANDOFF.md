@@ -15,36 +15,36 @@ header-includes:
   - \makeatother
 ---
 
-# TheLang (K Language) — Project Handoff
+# TheLang (Doxa Language) — Project Handoff
 
-*Last updated: 2026-12-13*
+*Last updated: 2026-12-15*
 
 ---
 
 ## 1. Project Overview & Verified Build Status
 
-**K** (`kc`) is a statically typed higher-order logic and multi-agent programming language compiled to native ARM64 machine code via LLVM ($\ge 21$, currently linked with LLVM 23.1.5), unifying three formal traditions:
+**Doxa** (`doxac`) is a statically typed higher-order logic and multi-agent programming language compiled to native ARM64 machine code via LLVM ($\ge 21$, currently linked with LLVM 23.1.5), unifying three formal traditions:
 
 1. **$\lambda$Prolog** (Miller & Nadathur, *Programming with Higher-Order Logic*): kinds, types, functions (`func`), hereditary Harrop clauses (`:-`), higher-order $\lambda$-abstractions (`X\ ...`), generic universal quantification (`pi`), existential quantification (`sigma`), and hypothetical assumptions (`=>`).
 2. **The $\pi$-calculus** (Milner; Miller & Nadathur ch. 11): processes as goals (`o`), typed mobile channels (`channel A`), restriction (`nu`), synchronous rendezvous (`!`, `?`), parallel composition (`|`), guarded choice (`+`), `spawn`, and `bang` / `replicate`.
-3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `kc` and backed by pure-K libraries in `kc/lib/`.
+3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `kc/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`kc/`)**: `sh kc/tests/run.sh` $\to$ **`35 passed, 0 failed`** (25 positive `.k` suites + 10 negative diagnostic `.err` suites).
-- **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`3 passed, 0 failed`** (`diet`, `pierson`, `trains`).
-- ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.k`).
+- **Compiler & Standard Library (`kc/`)**: `sh kc/tests/run.sh` $\to$ **`36 passed, 0 failed`** (26 positive `.doxa` suites + 10 negative diagnostic `.err` suites).
+- **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
+- ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__k_fundamentals.md` $\to$ `__k_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
-- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the kc build, the 3 suites, `conference.k`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `kgrammar` 18, `KLANGUAGEGRAMMAR` 12, `ANALYSIS` 5, `HANDOFF` 7, `__k_fundamentals` 19).
+- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `kgrammar` 18, `KLANGUAGEGRAMMAR` 12, `ANALYSIS` 5, `HANDOFF` 7, `__k_fundamentals` 19).
 
 ---
 
-## 2. What Was Completed in This Session (2026-12-13)
+## 2. What Was Completed in Recent Sessions (2026-12-13, 2026-12-15)
 
 ### A. Internal Multi-Agent Semantic Coupling & Communicative Refinement in IHL
-Resolved the architectural gap where operational multi-agent communication existed in K's $\pi$-calculus layer (`serve_agent` / `agent_loop` in [kc/lib/agents.k](kc/lib/agents.k)), while baseline `kelsen_model` in [kc/lib/kelsen.k](kc/lib/kelsen.k) isolated each agent in disjoint 1-step islands (`"ag:now" -> "ag:act"`), dropping `(Agent, Action)` labels and leaving epistemic structure empty.
+Resolved the architectural gap where operational multi-agent communication existed in Doxa's $\pi$-calculus layer (`serve_agent` / `agent_loop` in [kc/lib/agents.doxa](kc/lib/agents.doxa)), while baseline `kelsen_model` in [kc/lib/kelsen.doxa](kc/lib/kelsen.doxa) isolated each agent in disjoint 1-step islands (`"ag:now" -> "ag:act"`), dropping `(Agent, Action)` labels and leaving epistemic structure empty.
 
-1. **Extended [kc/lib/ihl.k](kc/lib/ihl.k) (100% backward-compatible with `kstate` and `model` blocks)**:
+1. **Extended [kc/lib/ihl.doxa](kc/lib/ihl.doxa) (100% backward-compatible with `kstate` and `model` blocks)**:
    - Added labeled transitions `kind iedge ::= iedge string string string string` (`iedge(FromWorld, Agent, Action, ToWorld)`).
    - Added agent-indexed epistemic equivalences `kind ieq ::= ieq string string string` (`ieq(Agent, World1, World2)`).
    - Added coupled state constructor `mkstate(S, Worlds, Same, Edges, EpEqs, Val)` to `kind kstate`.
@@ -56,11 +56,11 @@ Resolved the architectural gap where operational multi-agent communication exist
    - Added `comm_step(NextState, Sender, Receiver, Prop)` and `comm_ihl_model(InitS, Worlds, Edges, Val, InitObs, Steps, Noms, M)` modeling inter-agent communication as contravariant epistemic refinement along $(S, \le)$.
    - Extended `ihl_problems` to mechanically verify both **covariant labeled-transition monotonicity** ($s \le t \implies {\xrightarrow{g:a}_s} \subseteq {\xrightarrow{g:a}_t}$) and **contravariant epistemic refinement** ($s \le t \land d, e \in W_s \land d \not\sim_t e \implies (d \approx_{t, g} e \implies d \approx_{s, g} e)$).
 
-2. **Extended [kc/lib/kelsen.k](kc/lib/kelsen.k) (100% backward-compatible with `kelsen_model`)**:
+2. **Extended [kc/lib/kelsen.doxa](kc/lib/kelsen.doxa) (100% backward-compatible with `kelsen_model`)**:
    - Added `allows_in` and `allowed_in` (evaluating norm applicability and prohibitions against the **current joint world's belief state `W`** rather than an agent's frozen initial beliefs).
    - Added `joint_kelsen_model(O, Ks, SharedW0, F, Horizon, M)` unrolling multi-agent actions up to depth `Horizon` over a **single shared world domain $D$** starting from `"now"` (`SharedW0`), so one agent's action causally updates the shared beliefs seen by all other agents and dynamically activates or defeats Kelsenian norms at subsequent steps.
 
-3. **Added Verification Suite [kc/tests/multiagent_ihl_test.k](kc/tests/multiagent_ihl_test.k)** (expected output in [kc/tests/expected/multiagent_ihl_test.out](kc/tests/expected/multiagent_ihl_test.out)):
+3. **Added Verification Suite [kc/tests/multiagent_ihl_test.doxa](kc/tests/multiagent_ihl_test.doxa)** (expected output in [kc/tests/expected/multiagent_ihl_test.out](kc/tests/expected/multiagent_ihl_test.out)):
    - Joint 2-step *Pierson v. Post* model (`{post, pierson, court}`): `0` `ihl_problems`, strategic interference (`<pierson:interfere> [post] not possession` = `yes`), two-agent causal-deontic composition (`<pierson:interfere> <court:find_for_defendant> not_ownership` = `yes`, `<pierson:interfere> <court:find_for_plaintiff> ownership` = `no`, `<post:capture> <court:find_for_plaintiff> ownership` = `yes`), normative protection at `no_interference`, and two-step `dia (dia decided)` = `yes`.
    - Communicative refinement (`pre_trial <= testimony`): `0` `ihl_problems`, `K_court malice` transitions from `no` to `yes` after `comm_step("testimony", "post", "court", "malice")`, `E_court not_malice` drops from `yes` to `no`, `persistent(MC, iknow("court", iprop("malice")))` = `yes`, and `bad_epistemic` catches forgotten distinctions.
 
@@ -68,11 +68,11 @@ Resolved the architectural gap where operational multi-agent communication exist
    - Recorded the full two-layer ($\pi$-calculus vs. IHL) analysis, critique of baseline 1-agent islands, formal Definition, checked Covariant–Contravariant Duality Theorem, and *Pierson v. Post* verification results, and rebuilt [__k_fundamentals.pdf](__k_fundamentals.pdf).
 
 ### B. Compiler Path Refresh & Scope Cleanup
-- Relinked `kc/build/kc` so `KC_LIB_DIR` and `KC_RUNTIME_LIB` point to the active workspace path (`/Users/schneider/nahmaschine/οντολογια/TheLang/kc/...`).
+- Relinked `kc/build/doxac` so `KC_LIB_DIR` and `KC_RUNTIME_LIB` point to the active workspace path (`/Users/schneider/nahmaschine/οντολογια/TheLang/kc/...`).
 - Removed out-of-scope presheaf-automata library/test files and bibliography entries, keeping `kc/lib/`, [refs.bib](refs.bib), and [__k_fundamentals.md](__k_fundamentals.md) aligned with [ANALYSIS.md](ANALYSIS.md).
 
 ### C. *Pierson v. Post* Case Study (`examples/` renamed to `case_study/`)
-[case_study/pierson_post.k](case_study/pierson_post.k) follows Atkinson & Bench-Capon 2005 and the multi-agent model of `LanguageInLaw.pdf` (the Vidal 2024/Mercury paper is deliberately not used). Four agents (L, T, B, A) argue at three levels; the program reproduces all 12 decisions of the paper.
+[case_study/pierson_post.doxa](case_study/pierson_post.doxa) follows Atkinson & Bench-Capon 2005 and the multi-agent model of `LanguageInLaw.pdf` (the Vidal 2024/Mercury paper is deliberately not used). Four agents (L, T, B, A) argue at three levels; the program reproduces all 12 decisions of the paper.
 - **Judges hear each other's arguments**: `decide L Heard Reply`; the rules `entertains`, `rejects` and `dismissed` decide what a judge does with an argument it heard, and a decision may rest only on a value in the judge's own ordering (`R < 99`). Hearing shares *arguments*, never beliefs.
 - **Resolution after deliberation**: `show_final` / `resolution` print each judge's knowledge and the 2–2 tally.
 - **Court record** (`court_record`): the historical judgment (3 Cai. R. 175, 1805; Tompkins for the court, Livingston dissenting) is hard-coded and compared against the computed rulings (`ok` / `DIFFERS`).
@@ -82,24 +82,24 @@ Resolved the architectural gap where operational multi-agent communication exist
 ### D. Communication Between Judges — Exploratory (program unchanged)
 - In the IHL model of the hearing (`hearing_model`) every state is `mkstate N Worlds nil Edges nil Val`: `ieq` is empty and each judge has only its own `iedge` path (`N@facts` $\to$ `N@levelL`), so **judges do not communicate inside the model**; no judge ever enters another's world. `@` (`iat`) is the observer's operator, not an agent's access.
 - Communication in `comm_ihl_model` works on $\approx$: each agent observes some propositions; $d \approx_g e$ iff $d, e$ agree on them; `comm_step` adds a proposition to the receiver, refining $\approx$, so knowledge only grows. The sender is not checked; only a proposition passes.
-- [case_study/conference.k](case_study/conference.k) is a proof of concept: name passing of Livingston's inbox to Trollope, a persuasion rule (`set_belief`, `drop`, `commit_to` — a wrapper because `intend` is a keyword inside agent blocks), and the same exchange as an IHL model (`K_livingston malice`: no $\to$ yes, 0 problems). Conclusion: current K can model communication between judges and changes of beliefs/intentions; it is **not** implemented in `pierson_post.k` by the user's decision.
+- [case_study/conference.doxa](case_study/conference.doxa) is a proof of concept: name passing of Livingston's inbox to Trollope, a persuasion rule (`set_belief`, `drop`, `commit_to` — a wrapper because `intend` is a keyword inside agent blocks), and the same exchange as an IHL model (`K_livingston malice`: no $\to$ yes, 0 problems). Conclusion: current Doxa can model communication between judges and changes of beliefs/intentions; it is **not** implemented in `pierson_post.doxa` by the user's decision.
 
 ### E. Documentation
-- Written in full: [kc/docs/reference.md](kc/docs/reference.md) (language reference) and [docs/K-Technical-Report.md](docs/K-Technical-Report.md) (technical report: formalism, compiler, runtime, libraries, case studies, verification, limitations). PLAN.md rows marked done.
-- [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what K can do, 9.4 how a judge reaches other worlds in the IHL model).
+- Written in full: [kc/docs/reference.md](kc/docs/reference.md) (language reference) and [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) (technical report: formalism, compiler, runtime, libraries, case studies, verification, limitations). PLAN.md rows marked done.
+- [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what Doxa can do, 9.4 how a judge reaches other worlds in the IHL model).
 - Technical report §3.5 / §8.2 / new §8.3 / §10 and manual [dokumentation/klang.md](dokumentation/klang.md) (§11 subsection "Agents and communication", Examples 4 and 5) updated with the court record, the resolution in words and the IHL communication explanation.
-- Language reference [kc/docs/reference.md](kc/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; notes (sender unchecked, propositions only, channels not turned into steps, `intend` keyword in agent blocks); the `conference.k` example.
-- Grammar [kgrammar.md](kgrammar.md): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.k` example. The `ihl` library entry in §9 points to it.
-- [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md): new subsection at the end of §7, "Agents in a model of intuitionistic hybrid logic: communication" — the multi-agent terms, the agent formulas, communication via `comm_ihl_model`, its limits, and the `conference.k` example.
+- Language reference [kc/docs/reference.md](kc/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; notes (sender unchecked, propositions only, channels not turned into steps, `intend` keyword in agent blocks); the `conference.doxa` example.
+- Grammar [kgrammar.md](kgrammar.md): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.doxa` example. The `ihl` library entry in §9 points to it.
+- [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md): new subsection at the end of §7, "Agents in a model of intuitionistic hybrid logic: communication" — the multi-agent terms, the agent formulas, communication via `comm_ihl_model`, its limits, and the `conference.doxa` example.
 - Made LaTeX-compatible (YAML header, STIX fonts, `fvextra` line breaking, math outside code, backslash-before-pipe fix) and built to PDF: the technical report, reference, manual, `kgrammar.md`, `KLANGUAGEGRAMMAR.md`, `ANALYSIS.md`, the case document, and later `HANDOFF.md` itself (`HANDOFF.pdf`; its title stays the first heading, not in the YAML header).
 - Fixed in `HANDOFF.md`: three lines where earlier edits had turned `$\to$` into a tab and `$\approx$` into a bell character (Python string escapes); the other edited documents were checked and are clean. When inserting LaTeX with Python, use raw strings (`r"""..."""`).
-- Constraint kept: the Mercury mentions in the language documents (`KLANGUAGEGRAMMAR.md`, `kgrammar.md`, `kc/tests/standard.k`, `klang.md`) stay.
+- Constraint kept: the Mercury mentions in the language documents (`KLANGUAGEGRAMMAR.md`, `kgrammar.md`, `kc/tests/standard.doxa`, `klang.md`) stay.
 
 ### F. One Script to Update Everything: [update_all.sh](update_all.sh)
-- Steps: (1) `make -C kc all`; (2) `kc/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.k` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `conference`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
+- Steps: (1) `make -C kc all`; (2) `kc/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `conference`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
 - A PDF is rebuilt only when its `.md` is newer, unless `--force`. Options: `--docs` (PDFs only), `--tests` (build and tests only), `--help`.
 - A summary line (ok / failed / already current); exit status 1 on any failure; one log per step in `build_logs/`.
-- Never touches expected outputs (accept a new Pierson output deliberately with `sh case_study/run.sh --update`), or any `.k`/`.md` source.
+- Never touches expected outputs (accept a new Pierson output deliberately with `sh case_study/run.sh --update`), or any `.doxa`/`.md` source.
 
 ### G. Reference Literature Conversion (`langsyntax/*.pdf` $\to$ `.md`)
 - Converted all **8 PDFs** (711 total pages) in `langsyntax/` to standalone Markdown with full LaTeX math compatibility (`$...$` inline and `$$...$$` display delimiters) using MinerU 4.4.0 (`mineru-kit parse -f markdown --tier standard`):
@@ -115,19 +115,29 @@ Resolved the architectural gap where operational multi-agent communication exist
 
 ---
 
+### H. Atkinson and Objections as Libraries (2026-12-15)
+- [kc/lib/atkinson.doxa](kc/lib/atkinson.doxa) is a copy of [atkinson/atkinson.doxa](atkinson/atkinson.doxa): any Doxa program can now write `accumulate atkinson.` without the file being in its own folder. [kc/lib/objections.doxa](kc/lib/objections.doxa) is a copy of [atkinson/objections.doxa](atkinson/objections.doxa) whose `main` is renamed `objections_report` (a library must not define `main`); it accumulates `atkinson` and brings the example agents `ann`, `bob`, `carol`.
+- The originals stay in `atkinson/` and still build there (`atkinson/Makefile` uses the local `atkinson.doxa`). **The two copies can drift apart**: after changing one, update the other (or make the `atkinson/` programs use the library copy).
+- New test [kc/tests/atkinson_test.doxa](kc/tests/atkinson_test.doxa) accumulates `objections` and calls `objections_report`; its output equals `atkinson/expected/objections.out`.
+- Tried and reverted at the user's request: moving `pierson.doxa`/`objections.doxa` into `kc/examples` and `kc/tests`, and moving `atkinson.doxa` into `kc/lib`.
+- Doxa's real-number type is called `real` (λProlog's name, an IEEE double); there is no `float` alias (the runtime primitives are named `k_float_*`).
+
+---
+
 ## 3. Standard Library Architecture (`kc/lib/`)
 
 | Module | Formal Role & Key Types / Predicates |
 |---|---|
-| [kc/lib/builtin.k](kc/lib/builtin.k) | Core sorts (`int`, `real`, `string`, `char`, `list`, `pair`, `channel`), arithmetic, string/printf I/O, `solutions`/`findall`/`sort`, and $\pi$-calculus primitives (`new_channel`, `spawn`, `stop`, `replicate`). |
-| [kc/lib/lists.k](kc/lib/lists.k) | Higher-order and relational list utilities (`member`, `memb`, `append`, `nth`, `map`, `filter`, `foldl`, `all`, `some`, `remove_dups`). |
-| [kc/lib/agents.k](kc/lib/agents.k) | Atkinson value-based BDI agents (`agent P`, `belief`, `action`, `desire`, `formula`, `vlink`, `intention`), graded satisfaction (`sat_s`, `sat_a`, `true_in`), planning & execution (`options`, `deliberate`, `execute`, `pursue`), and $\pi$-calculus inbox servers (`serve_agent`). |
-| [kc/lib/karo.k](kc/lib/karo.k) | Dynamic mental-state logic ($\langle\alpha\rangle, [\alpha], B, K, D, \mathrm{Can}, \mathrm{Com}$) and mental transitions `karo_step` (`do`, `revise`, `commit`, `uncommit`). |
-| [kc/lib/bratman.k](kc/lib/bratman.k) | Bratman's intention theory (`mind P`), partial-plan refinement trees, consistency, filter of admissibility, inertia, and 3 reconsideration/drop rules. |
-| [kc/lib/cl.k](kc/lib/cl.k) | Cohen–Levesque linear-time temporal/intentional evaluation (`clsat`) over finite runs (`Happ`, weak until `U`, `AGoal`, `PGoal`, `Intend`). |
-| [kc/lib/hybrid.k](kc/lib/hybrid.k) | Named temporal timelines of agent mental states (`moment P`, `history P`), hybrid temporal operators (`here`, `nom`, `sat` / `@t`, `future`, `past`, `henceforth`, `sofar`), `bel_at` ($\mathrm{Bel}_g^t\varphi$), and `run_timeline`. |
-| [kc/lib/ihl.k](kc/lib/ihl.k) | Finite birelational Intuitionistic Hybrid Logic model checker (`kstate` & coupled multi-agent `mkstate`, `isat`, `forces`, `ihl_valid`, `persistent`, `comm_ihl_model`, and 9-condition validator `ihl_problems`). |
-| [kc/lib/kelsen.k](kc/lib/kelsen.k) | Kelsenian legal orders (`lorder P`, `norm`, `basic`, `precedes`, `connections`, `validity_chain`), OS1 deontic operators (`is_obliged`, `is_permitted`, `is_forbidden`, `antinomy`, `lawful_actions`), single-agent-island `kelsen_model`, and coupled multi-agent `joint_kelsen_model`. |
+| [kc/lib/builtin.doxa](kc/lib/builtin.doxa) | Core sorts (`int`, `real`, `string`, `char`, `list`, `pair`, `channel`), arithmetic, string/printf I/O, `solutions`/`findall`/`sort`, and $\pi$-calculus primitives (`new_channel`, `spawn`, `stop`, `replicate`). |
+| [kc/lib/lists.doxa](kc/lib/lists.doxa) | Higher-order and relational list utilities (`member`, `memb`, `append`, `nth`, `map`, `filter`, `foldl`, `all`, `some`, `remove_dups`). |
+| [kc/lib/agents.doxa](kc/lib/agents.doxa) | Atkinson value-based BDI agents (`agent P`, `belief`, `action`, `desire`, `formula`, `vlink`, `intention`), graded satisfaction (`sat_s`, `sat_a`, `true_in`), planning & execution (`options`, `deliberate`, `execute`, `pursue`), and $\pi$-calculus inbox servers (`serve_agent`). |
+| [kc/lib/atkinson.doxa](kc/lib/atkinson.doxa), [kc/lib/objections.doxa](kc/lib/objections.doxa) | Practical reasoning as presumptive argumentation: AS1/AS2, the 30 objections, value-based frameworks, AATS, critical questions (`atkinson`); a worked example of four objections as a library (`objections`). Copies of the files in `atkinson/`. |
+| [kc/lib/karo.doxa](kc/lib/karo.doxa) | Dynamic mental-state logic ($\langle\alpha\rangle, [\alpha], B, K, D, \mathrm{Can}, \mathrm{Com}$) and mental transitions `karo_step` (`do`, `revise`, `commit`, `uncommit`). |
+| [kc/lib/bratman.doxa](kc/lib/bratman.doxa) | Bratman's intention theory (`mind P`), partial-plan refinement trees, consistency, filter of admissibility, inertia, and 3 reconsideration/drop rules. |
+| [kc/lib/cl.doxa](kc/lib/cl.doxa) | Cohen–Levesque linear-time temporal/intentional evaluation (`clsat`) over finite runs (`Happ`, weak until `U`, `AGoal`, `PGoal`, `Intend`). |
+| [kc/lib/hybrid.doxa](kc/lib/hybrid.doxa) | Named temporal timelines of agent mental states (`moment P`, `history P`), hybrid temporal operators (`here`, `nom`, `sat` / `@t`, `future`, `past`, `henceforth`, `sofar`), `bel_at` ($\mathrm{Bel}_g^t\varphi$), and `run_timeline`. |
+| [kc/lib/ihl.doxa](kc/lib/ihl.doxa) | Finite birelational Intuitionistic Hybrid Logic model checker (`kstate` & coupled multi-agent `mkstate`, `isat`, `forces`, `ihl_valid`, `persistent`, `comm_ihl_model`, and 9-condition validator `ihl_problems`). |
+| [kc/lib/kelsen.doxa](kc/lib/kelsen.doxa) | Kelsenian legal orders (`lorder P`, `norm`, `basic`, `precedes`, `connections`, `validity_chain`), OS1 deontic operators (`is_obliged`, `is_permitted`, `is_forbidden`, `antinomy`, `lawful_actions`), single-agent-island `kelsen_model`, and coupled multi-agent `joint_kelsen_model`. |
 
 ---
 
@@ -135,35 +145,35 @@ Resolved the architectural gap where operational multi-agent communication exist
 
 | Path | Contents |
 |---|---|
-| [PLAN.md](PLAN.md) | High-level K compiler status and roadmap |
+| [PLAN.md](PLAN.md) | High-level Doxa compiler status and roadmap |
 | [ANALYSIS.md](ANALYSIS.md) | Element-by-element audit of *Towards a Formal Language in Law* (`LanguageInLaw.pdf`) |
-| [kgrammar.md](kgrammar.md) | Formal EBNF grammar and specification of K (including `agent`, `system`, `model`, and `@a(F)`) |
+| [kgrammar.md](kgrammar.md) | Formal EBNF grammar and specification of Doxa (including `agent`, `system`, `model`, and `@a(F)`) |
 | [__k_fundamentals.md](__k_fundamentals.md) | Formal findings notebook $\to$ [__k_fundamentals.pdf](__k_fundamentals.pdf) ([refs.bib](refs.bib), [findings_links.lua](findings_links.lua)) |
-| [update_all.sh](update_all.sh) | Builds kc, runs every test suite, rebuilds stale PDFs (logs in `build_logs/`) |
-| [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) | Shorter grammar of K (λProlog + π-calculus + agents) $\to$ `.pdf` |
+| [update_all.sh](update_all.sh) | Builds doxac, runs every test suite, rebuilds stale PDFs (logs in `build_logs/`) |
+| [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) | Shorter grammar of Doxa (λProlog + π-calculus + agents) $\to$ `.pdf` |
 | [HANDOFF.md](HANDOFF.md) | This file $\to$ [HANDOFF.pdf](HANDOFF.pdf) |
-| `kc/src/` & `kc/runtime/` | C++17 + LLVM K compiler (`kc/build/kc`) and runtime archive (`kc/build/libkrt.a`) |
-| `kc/examples/` & `kc/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`) and 35 automated test suites |
-| `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.k`, `pierson.k`, `trains.k`, `diet.k`) |
-| `case_study/` | *Pierson v. Post* multi-agent case (`pierson_post.k`, `conference.k`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
-| `docs/` | Technical report (`K-Technical-Report.md` $\to$ `.pdf`) |
+| `kc/src/` & `kc/runtime/` | C++17 + LLVM Doxa compiler (`kc/build/doxac`) and runtime archive (`kc/build/libkrt.a`) |
+| `kc/examples/` & `kc/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`) and 36 automated test suites |
+| `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.doxa`, `pierson.doxa`, `trains.doxa`, `diet.doxa`) |
+| `case_study/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
+| `docs/` | Technical report (`Doxa-Technical-Report.md` $\to$ `.pdf`) |
 | `kc/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
 | `dokumentation/` | Language manual and modal/argumentation notes (`klang.md`, `objections-modal.md`, `dizzyideas.md`) |
 | `langsyntax/` | Reference literature PDFs & LaTeX-compatible `.md` conversions (`LanguageInLaw`, Miller & Nadathur, Braüner & de Paiva, Atkinson et al., Meyer et al.) |
-| `vscode-k/` | VS Code syntax highlighting extension for `.k` source files |
+| `vscode-k/` | VS Code syntax highlighting extension for `.doxa` source files |
 
 ---
 
 ## 5. Essential Commands
 
 ```bash
-# 1. Build kc (run `make clean && make` if the parent directory path ever moves)
+# 1. Build doxac (run `make clean && make` if the parent directory path ever moves)
 make -C kc all
 
-# 2. Run all 35 compiler + standard-library tests
+# 2. Run all 36 compiler + standard-library tests
 sh kc/tests/run.sh
 
-# 3. Run the 3 Atkinson practical-reasoning suites
+# 3. Run the 4 Atkinson practical-reasoning suites
 make -C atkinson test
 
 # 4. Rebuild the formal findings PDF
@@ -176,16 +186,16 @@ pandoc __k_fundamentals.md -f markdown+tex_math_single_backslash \
 sh case_study/run.sh
 
 # 6. Run the judges' conference proof of concept
-(cd case_study && ../kc/build/kc conference.k --run)
+(cd case_study && ../kc/build/doxac conference.doxa --run)
 
 # 7. Rebuild the other PDFs (xelatex)
-(cd docs && pandoc K-Technical-Report.md --pdf-engine=xelatex -o K-Technical-Report.pdf)
+(cd docs && pandoc Doxa-Technical-Report.md --pdf-engine=xelatex -o Doxa-Technical-Report.pdf)
 (cd case_study && pandoc __pierson_post_case.md --pdf-engine=xelatex -o __pierson_post_case.pdf)
 (cd kc/docs && pandoc -f markdown+gfm_auto_identifiers reference.md --pdf-engine=xelatex -o reference.pdf)
 (cd dokumentation && pandoc -f markdown+gfm_auto_identifiers klang.md --pdf-engine=xelatex -o klang.pdf)
 # likewise kgrammar.md, KLANGUAGEGRAMMAR.md, ANALYSIS.md at the top level
 
-# 8. All of the above at once: build kc, run every suite (incl. conference.k),
+# 8. All of the above at once: build doxac, run every suite (incl. conference.doxa),
 #    rebuild stale PDFs (--force: all PDFs; --docs / --tests: one part only)
 ./update_all.sh
 ```
@@ -195,13 +205,13 @@ sh case_study/run.sh
 ## 6. Natural Next Steps & Open Directions
 
 1. **Syntactic Sugar in `kc/src/front/front.cpp` for Coupled Multi-Agent Blocks**:
-   - Currently `mkstate`, `joint_kelsen_model`, `comm_ihl_model`, and the indexed formulas (`ibox_ag`, `idia_ag`, `ibox_act`, `idia_act`, `iknow`, `iep_dia`) are used directly as K library constructors/predicates.
+   - Currently `mkstate`, `joint_kelsen_model`, `comm_ihl_model`, and the indexed formulas (`ibox_ag`, `idia_ag`, `ibox_act`, `idia_act`, `iknow`, `iep_dia`) are used directly as Doxa library constructors/predicates.
    - Optionally extend `model` blocks (e.g., `a sees b by ag:act in s0`, `knows ag : F`) and `system` blocks (auto-generating `<sys>_joint_model(Ks, SharedW0, F, Horizon, M)`) in `front.cpp` and document them in [kgrammar.md](kgrammar.md) and [dokumentation/klang.md](dokumentation/klang.md).
-2. **Multi-Agent Coupling in Temporal Timelines ([kc/lib/hybrid.k](kc/lib/hybrid.k) & [kc/lib/cl.k](kc/lib/cl.k))**:
-   - Notice `hybrid.k` currently advances single-agent timelines (`run_timeline(K, Names, Acts, H)`) independently across `list (history P)`. Applying the same shared-world + communicative-step pattern would let multi-agent `history P` timelines synchronize shared environmental effects and inter-agent messages across named moments `@t`.
+2. **Multi-Agent Coupling in Temporal Timelines ([kc/lib/hybrid.doxa](kc/lib/hybrid.doxa) & [kc/lib/cl.doxa](kc/lib/cl.doxa))**:
+   - Notice `hybrid.doxa` currently advances single-agent timelines (`run_timeline(K, Names, Acts, H)`) independently across `list (history P)`. Applying the same shared-world + communicative-step pattern would let multi-agent `history P` timelines synchronize shared environmental effects and inter-agent messages across named moments `@t`.
 3. **Remaining Argumentation Objections & Deontic Extensions**:
-   - All 30 objections are now in [atkinson/atkinson.k](atkinson/atkinson.k); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.k](atkinson/objections.k). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
-   - Extend `kc/lib/kelsen.k` beyond OS1 ($Op \equiv \neg P\neg p$) to the full OS deontic axiom system and FIPA ontology translation morphisms ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
+   - All 30 objections are now in [atkinson/atkinson.doxa](atkinson/atkinson.doxa); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.doxa](atkinson/objections.doxa). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
+   - Extend `kc/lib/kelsen.doxa` beyond OS1 ($Op \equiv \neg P\neg p$) to the full OS deontic axiom system and FIPA ontology translation morphisms ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
 4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md) lines 40–44)**:
    - Higher-order pattern unification, garbage collection in `kc/runtime/term.cpp`, fair/parallel OS-thread scheduling in `kc/runtime/sched.cpp`, and formal proofs of CPS compilation and $\pi$-calculus scheduling.
 5. **Communicating Hearing in *Pierson v. Post* (only if the user asks)**:

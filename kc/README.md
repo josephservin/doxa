@@ -1,6 +1,6 @@
-# kc — the K compiler
+# doxac — the Doxa compiler
 
-K is a logic programming language for agents, based on the π-calculus:
+Doxa is a logic programming language for agents, based on the π-calculus:
 
 - λProlog-style logic (Miller & Nadathur, *Programming with Higher-Order
   Logic*): kinds, types, clauses, abstractions, `pi`, `sigma`, `=>`;
@@ -12,7 +12,7 @@ K is a logic programming language for agents, based on the π-calculus:
 
 The grammar is in [../kgrammar.md](../kgrammar.md).
 
-`kc` compiles K to native code with **LLVM**. Its structure follows the LLVM
+`doxac` compiles Doxa to native code with **LLVM**. Its structure follows the LLVM
 Kaleidoscope tutorial: a lexer, a parser that builds an AST, `codegen()`
 into LLVM IR, and a driver that optimizes and emits an object file.
 
@@ -30,10 +30,10 @@ main :- print "Hello, world!\n".
 ```
 
 ```sh
-build/kc tests/hello.k --run
+build/doxac tests/hello.doxa --run
 ```
 
-`kc [options] main.k`: `-o file`, `-I dir` (search for accumulated modules),
+`doxac [options] main.doxa`: `-o file`, `-I dir` (search for accumulated modules),
 `--run`, `--check` (stop after analysis), `--dump` (print the inferred
 procedures), `--emit-llvm`, `-c`, `-O0`/`-O2`.
 
@@ -45,7 +45,7 @@ Requirements:
 - a C++17 compiler.
 
 ```sh
-make            # builds build/kc and build/libkrt.a
+make            # builds build/doxac and build/libkrt.a
 make test       # runs tests/run.sh
 ```
 
@@ -61,5 +61,5 @@ make test       # runs tests/run.sh
 | `src/codegen/` | LLVM IR generation (continuation-passing procedures) | `ast/*::codegen()` |
 | `src/main.cpp` | driver: pipeline, optimization, object emission, linking | `main.cpp` |
 | `runtime/` | `libkrt.a`: terms, unification, trail, process scheduler, channels, primitives | — |
-| `lib/` | the standard library, in K: `builtin` (seen by every module), `lists`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
-| `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.k`); tests with their expected output | — |
+| `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
+| `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.doxa`); tests with their expected output | — |

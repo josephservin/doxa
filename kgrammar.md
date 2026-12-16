@@ -1,5 +1,5 @@
 ---
-title: "The K Language Grammar and Formal Specification"
+title: "The Doxa Language Grammar and Formal Specification"
 date: "2026-12-13"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
@@ -17,20 +17,20 @@ header-includes:
   - \makeatother
 ---
 
-K is a statically typed logic programming language for autonomous agents, combining higher-order logic programming with the π-calculus process algebra and practical reasoning (BDI) architecture.
+Doxa is a statically typed logic programming language for autonomous agents, combining higher-order logic programming with the π-calculus process algebra and practical reasoning (BDI) architecture.
 
 Its design unifies two foundational traditions:
 - **λProlog** (Miller & Nadathur, *Programming with Higher-Order Logic*): kinds, types, higher-order terms, lambda abstractions `x\ t`, generic universal quantification `pi`, existential quantification `sigma`, and hypothetical implication goals `=>`.
 - **The π-calculus** (Milner; Miller & Nadathur ch. 11): mobile communication names (channels), synchronous message sending `!` and receiving `?`, channel restriction `nu`, parallel composition `|`, guarded non-deterministic choice `+`, and replicated input `bang`.
 
-The foundational insight of K is: **a process is a goal**. A π-calculus process and a logic goal share the same syntactic category (`o`), allowing concurrent communication and logical proof search to compose seamlessly:
+The foundational insight of Doxa is: **a process is a goal**. A π-calculus process and a logic goal share the same syntactic category (`o`), allowing concurrent communication and logical proof search to compose seamlessly:
 - A process definition is a clause of a predicate.
 - Sequential process continuation `x(y).P` is logical conjunction `X ? Y, P`.
 - The inert process `0` is the trivially true goal `true`.
 - Agents package a structured knowledge base (beliefs, actions, desires, values, preferences, intentions) with an event-driven process that serves messages on an inbox channel.
 - Intentions are executed through the formal BDI execution step `execute(K, K1, E)`.
 
-K programs are compiled by `kc` into LLVM IR and then into native machine code.
+Doxa programs are compiled by `doxac` into LLVM IR and then into native machine code.
 
 ---
 
@@ -133,12 +133,12 @@ det         ::= 'det' | 'semidet' | 'multi' | 'nondet' | 'cc_multi' | 'cc_nondet
 ```
 
 **Modes and determinism occur only in `foreign` declarations.** For
-predicates written in K, the compiler infers the modes (which arguments are
+predicates written in Doxa, the compiler infers the modes (which arguments are
 inputs and which outputs) and the determinism (how many solutions a call
 can have) from the clauses. A foreign predicate is implemented in C, so the
 compiler cannot see its code, and the declaration has to state them. For
 example, `foreign "k_str_to_int" string_to_int (in, out) semidet : string ->
-int -> o.` (in `builtin.k`) says that the first argument is an input, the
+int -> o.` (in `builtin.doxa`) says that the first argument is an input, the
 second an output, and that a call has at most one solution.
 
 ### Declarations Explanation
@@ -331,7 +331,7 @@ dclause     ::= atom | atom ':-' goal | 'pi' bound_var '\' dclause
 
 ### Unification of π-Calculus and Logic Goals
 
-| π-calculus Construct | K Syntax | Semantics |
+| π-calculus Construct | Doxa Syntax | Semantics |
 |---|---|---|
 | Inactive process $0$ | `true` | Succeeds immediately; null concurrent process |
 | Failure / Deadlock | `fail` | Initiates logical backtracking; process deadlock |
@@ -593,7 +593,7 @@ Restrictions:
 - A step passes a proposition only. Beliefs and intentions of agents change in the module `agents` (`set_belief`, `drop`, `intend`; inside an agent block `intend` is a keyword, so call it through a wrapper defined outside the block).
 - Channel messages (`C ! V`) are not turned into `comm_step`s; a program that wants both layers builds the steps itself.
 
-Example (`case_study/conference.k`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "conference" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `conference`.
+Example (`case_study/conference.doxa`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "conference" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `conference`.
 
 ### Agent Block Desugaring and Internal Representation
 
@@ -637,7 +637,7 @@ loop K :- Inbox ? Msg, (if (a_handle Msg K K1) then loop K1 else loop K).
 
 ## 8. Operational Semantics and Execution Model
 
-K programs are executed either as compiled standalone executables or as interacting systems of concurrent processes.
+Doxa programs are executed either as compiled standalone executables or as interacting systems of concurrent processes.
 
 ### 8.1. Program Entrypoint (`main`)
 
@@ -646,11 +646,11 @@ Every standalone executable requires a top-level proposition `main`:
 type main o.
 main :- goal.
 ```
-The compiler `kc` automatically exports `main` as the runtime entry point. The runtime initializes the concurrent scheduler, trail, and channel managers, evaluates `main`, and drives all spawned threads to completion.
+The compiler `doxac` automatically exports `main` as the runtime entry point. The runtime initializes the concurrent scheduler, trail, and channel managers, evaluates `main`, and drives all spawned threads to completion.
 
 ### 8.2. Process Concurrency and Scheduling
 
-K implements synchronous, non-buffered channel communication based on π-calculus reduction:
+Doxa implements synchronous, non-buffered channel communication based on π-calculus reduction:
 $$\frac{}{(X \mathbin{!} V, P) \mid (X \mathbin{?} Y, Q) \longrightarrow P \mid Q\{V/Y\}}$$
 
 $$\frac{}{(\tau, P) + M \longrightarrow P}$$
@@ -658,7 +658,7 @@ $$\frac{}{(\tau, P) + M \longrightarrow P}$$
 $$\frac{}{\nu x.\,P \mid Q \equiv \nu x.\,(P \mid Q) \quad (x \notin \mathrm{fn}(Q))}$$
 
 - **Synchronous Rendezvous:** A sender `X ! V` suspends until a receiver `X ? Y` is ready on channel `X`, and vice-versa. When both rendezvous, the value `V` is unified with pattern `Y`, and both continuations resume concurrently.
-- **Asynchronous Spawn:** `spawn P` forks goal `P` into an independent green thread in the K runtime scheduler.
+- **Asynchronous Spawn:** `spawn P` forks goal `P` into an independent green thread in the Doxa runtime scheduler.
 - **Backtracking Boundaries:** Pure logic goals backtrack upon failure across choices `;`. Communication side-effects (`!`, `?`), channel restrictions `nu`, and process spawns `spawn` are committed and not undone on backtracking.
 
 ---

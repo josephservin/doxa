@@ -1,5 +1,5 @@
 ---
-title: "The K Language — Manual"
+title: "The Doxa Language — Manual"
 date: "2026-12-13"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
@@ -17,7 +17,7 @@ header-includes:
   - \makeatother
 ---
 
-K is a logic programming language for agents. It combines
+Doxa is a logic programming language for agents. It combines
 
 - the logic of λProlog (Miller & Nadathur, *Programming with Higher-Order
   Logic*): kinds and types, clauses, abstractions `x\ t`, `pi`, `sigma`, `=>`;
@@ -27,7 +27,7 @@ K is a logic programming language for agents. It combines
 - agent blocks, for agents in the style of Atkinson's theory of practical
   reasoning (beliefs, actions, desires, values, preferences).
 
-K programs are compiled to native code by `kc`, a compiler built with LLVM.
+Doxa programs are compiled to native code by `doxac`, a compiler built with LLVM.
 The complete grammar is in [kgrammar.md](../kgrammar.md).
 
 ## Contents
@@ -129,14 +129,14 @@ three arguments.
 
 ## 2. Processes and communication: the use of the π-calculus
 
-The π-calculus is how agents in K **act and interact**. The logic part of K
+The π-calculus is how agents in Doxa **act and interact**. The logic part of Doxa
 (λProlog) is how each agent *reasons*; the π-calculus part makes agents
 independent processes that communicate over channels: agents as concurrent
 processes interacting through dynamic, name-passing channels.
 
 ### What it provides
 
-| Need | π-calculus construct | In K |
+| Need | π-calculus construct | In Doxa |
 |---|---|---|
 | **Autonomy**: each agent has its own state and control | a process | An agent block generates `a_start(Inbox)`, which spawns the agent as a process holding its own knowledge `K`. |
 | **Interaction** | channels, `C ! V`, `C ? X` | Agents exchange messages synchronously over typed channels (`channel command`). A message of the wrong type is a compile-time error. |
@@ -148,7 +148,7 @@ processes interacting through dynamic, name-passing channels.
 
 ### The constructs
 
-| π-calculus | K | Meaning |
+| π-calculus | Doxa | Meaning |
 |---|---|---|
 | `x̄⟨v⟩.P` | `X ! V, P` | send `V` on `X`, then continue with `P` |
 | `x(y).P` | `X ? Y, P` | receive a value on `X` into `Y`, then continue |
@@ -180,8 +180,8 @@ x̄⟨v⟩.P  |  x(y).Q   →   P | Q{v/y}
 The sender passes `v` over the channel `x`; the receiver gets it as `y`;
 both continue.
 
-In K, `P | Q` is a goal: it starts `P` and `Q` as two processes, and the goal
-succeeds once both have finished. From `kc/tests/procs.k`:
+In Doxa, `P | Q` is a goal: it starts `P` and `Q` as two processes, and the goal
+succeeds once both have finished. From `kc/tests/procs.doxa`:
 
 ```prolog
 producer(C, 0) :- C ! 0.
@@ -198,10 +198,10 @@ them up. Each send waits for the matching receive, so the two take turns.
 **`|` cannot be replaced by "and".** With a comma,
 `producer(c, 5), consumer(c, 0)` runs the producer first. Its first send,
 `c ! 5`, waits for a receiver that can never start, because the consumer
-only begins once the producer has finished. K stops with:
+only begins once the producer has finished. Doxa stops with:
 
 ```
-K runtime error: deadlock: every process is blocked
+Doxa runtime error: deadlock: every process is blocked
 ```
 
 So `,` means "first this, then that", and `|` means "both at the same time".
@@ -220,7 +220,7 @@ cores. Runs are deterministic and repeatable.
 
 ### A shared state as a process
 
-In `atkinson/pierson.k`, a framework server holds the shared argumentation
+In `atkinson/pierson.doxa`, a framework server holds the shared argumentation
 framework. Judges post arguments to it and ask it for snapshots:
 
 ```prolog
@@ -238,17 +238,17 @@ recursive loop, and each request yields a new state.
 
 ### Where the examples use it
 
-- **`atkinson/pierson.k`**: each of the four judges is an agent process
+- **`atkinson/pierson.doxa`**: each of the four judges is an agent process
   serving its inbox. The court coordinates them by broadcasting `propose`,
   `challenge` and `decide` messages and collecting the replies. The framework
   server above holds the shared framework. [Example 3](#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1)
   follows one judge through a level, message by message.
-- **`atkinson/trains.k`**: each train is a process that receives the current
+- **`atkinson/trains.doxa`**: each train is a process that receives the current
   state, reasons about it (AS2 arguments) and sends back its action. The
   environment process combines the two actions into the next state.
-- **`kc/examples/bdi.k`** and **`kc/tests/court.k`**: the agent runs as a
+- **`kc/examples/bdi.doxa`** and **`kc/tests/court.doxa`**: the agent runs as a
   process. Messages ask it to take a step of its intentions, change its
-  beliefs (someone closes a door) or report its status. In `bdi.k`, a message
+  beliefs (someone closes a door) or report its status. In `bdi.doxa`, a message
   that changes the robot's beliefs in the middle of a plan makes it replan.
 
 ### How it behaves
@@ -263,8 +263,8 @@ recursive loop, and each request yields a new state.
 - **Messages are values.** A message must be a ground term, with no unbound
   variables.
 
-Without the π-calculus, K would be a logic language that can *describe*
-agents; with it, K *runs* them as a system of communicating agents.
+Without the π-calculus, Doxa would be a logic language that can *describe*
+agents; with it, Doxa *runs* them as a system of communicating agents.
 
 ### λProlog and the π-calculus
 
@@ -272,12 +272,12 @@ agents; with it, K *runs* them as a system of communicating agents.
 with Higher-Order Logic*, Miller and Nadathur *encode* the π-calculus in
 λProlog: processes are data (terms of a type `proc`) and their behaviour is
 a relation defined by clauses, so λProlog reasons *about* processes without
-running them (`kc/examples/miller.k` reproduces this). In K the process
+running them (`kc/examples/miller.doxa` reproduces this). In Doxa the process
 constructs are part of the language and *execute*.
 
 Two names differ from their use elsewhere: `pi` is λProlog's universal
-quantifier (`pi x\ G`), not the π-calculus (restriction in K is `nu`); and
-`!` is output, not Prolog's cut (K has no cut: use `once` or if-then-else).
+quantifier (`pi x\ G`), not the π-calculus (restriction in Doxa is `nu`); and
+`!` is output, not Prolog's cut (Doxa has no cut: use `once` or if-then-else).
 
 ---
 
@@ -349,7 +349,7 @@ of variables shared by the whole clause.
 
 ### The same `\` in other constructs
 
-The binders of K's quantifiers and of restriction are abstractions too:
+The binders of Doxa's quantifiers and of restriction are abstractions too:
 
 | Construct | Meaning |
 |---|---|
@@ -382,7 +382,7 @@ module bdi.
 accumulate lists.
 ```
 
-`accumulate lists.` makes the module `lists` (the file `kc/lib/lists.k`) part
+`accumulate lists.` makes the module `lists` (the file `kc/lib/lists.doxa`) part
 of the program: its predicates (`member`, `append`, `length`, `map`,
 `filter`, `foldl`, `all`, `sum`, `phrase`, ...) can be used as if they were
 defined in the current file. Without the line, a call such as
@@ -391,16 +391,16 @@ defined in the current file. Without the line, a call such as
 How it works:
 
 - **The name** comes from λProlog, where `accumulate m.` adds the
-  declarations and clauses of module `m` to the current one. K also accepts
+  declarations and clauses of module `m` to the current one. Doxa also accepts
   `import` as a synonym.
-- **Where the file is found:** `lists.k` is searched for, in order, in the
+- **Where the file is found:** `lists.doxa` is searched for, in order, in the
   directory of the current file, in the directories given with `-I`, and in
   the standard library `kc/lib/`. The file must start with `module lists.`
 - **What becomes visible:** all the module's kinds, constants, predicates
   and functions.
 - **It is transitive:** accumulating a module also gives what *it*
   accumulates. The Atkinson programs write only `accumulate atkinson.`, and
-  still see `lists` and `agents`, because `atkinson.k` accumulates both.
+  still see `lists` and `agents`, because `atkinson.doxa` accumulates both.
 - **Several at once:** `accumulate agents, lists.`
 
 Modules a program gets without writing `accumulate`:
@@ -417,7 +417,7 @@ Modules a program gets without writing `accumulate`:
 | `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
 
-The same mechanism works for one's own modules: if `family.k` starts with
+The same mechanism works for one's own modules: if `family.doxa` starts with
 `module family.`, another file in the same directory can write
 `accumulate family.` and use its predicates.
 
@@ -427,7 +427,7 @@ The same mechanism works for one's own modules: if `family.k` starts with
 
 A **kind** is a type of data; its **constructors** are the ways to build a
 value of it. A kind and its constructors are declared together in BNF
-style, with `|` separating the alternatives. In `kc/examples/bdi.k`:
+style, with `|` separating the alternatives. In `kc/examples/bdi.doxa`:
 
 ```prolog
 kind room ::= office | kitchen.
@@ -482,7 +482,7 @@ The context always decides which one is meant, so they never clash.
 
 ## 6. BDI logic: the module `karo`
 
-The module `karo` ([kc/lib/karo.k](../kc/lib/karo.k)) implements the KARO
+The module `karo` ([kc/lib/karo.doxa](../kc/lib/karo.doxa)) implements the KARO
 logic of rational agents, as presented by Meyer, Broersen & Herzig, "BDI
 Logics" (2012), section 3. KARO is a dynamic logic: besides belief, desire
 and the effects of actions, it has operators for what an agent is **able**
@@ -491,7 +491,7 @@ to do, what it has the **opportunity** to do, what it **can** achieve, its
 the mental actions *commit*, *uncommit* and *revise*, transform the agent's
 mental state.
 
-In K the mental state is the agent term that an agent block defines,
+In Doxa the mental state is the agent term that an agent block defines,
 `agent(Name, W, A, D, V, Prefs, I)` (module `agents`). `karo` adds two
 relations over it:
 
@@ -504,7 +504,7 @@ A program uses them with `accumulate karo.`
 
 ### Actions
 
-| KARO | In K | Meaning |
+| KARO | In Doxa | Meaning |
 |---|---|---|
 | a | `do("a")` | an atomic action of the agent; it can be done when its preconditions are known; the agent then believes its effects |
 | — | `skip` | do nothing |
@@ -521,7 +521,7 @@ A program uses them with `accumulate karo.`
 
 ### Formulas
 
-| KARO | In K | Holds when |
+| KARO | In Doxa | Holds when |
 |---|---|---|
 | φ (objective) | `obj(F)` | the goal formula `F` (kind `formula`, chapter 1) holds in the agent's beliefs |
 | ⊤, ¬, ∧, ∨, → | `ktrue`, `knot`, `kand`, `kor`, `kimp` | as usual; `knot` is negation as failure |
@@ -546,7 +546,7 @@ makes commitments persist without referring to an infinite future.
 
 ### An example
 
-[kc/tests/karo_test.k](../kc/tests/karo_test.k) checks a coffee robot:
+[kc/tests/karo_test.doxa](../kc/tests/karo_test.doxa) checks a coffee robot:
 
 ```prolog
 module karo_test.
@@ -621,7 +621,7 @@ uncommit. Doing the first action of a committed plan leaves the rest on the
 agenda, as Prop. 3.7.15 requires.
 
 The `intend` item of an agent block is not guarded: it declares the agent's
-initial agenda (in `bdi.k` the robot starts committed to an impossible
+initial agenda (in `bdi.doxa` the robot starts committed to an impossible
 goal). Only the action `commit` checks the intention.
 
 ### Departures from the paper
@@ -647,7 +647,7 @@ goal). Only the action `commit` checks the intention.
 
 ## 7. Intentions as plans: the module `bratman`
 
-The module `bratman` ([kc/lib/bratman.k](../kc/lib/bratman.k)) implements
+The module `bratman` ([kc/lib/bratman.doxa](../kc/lib/bratman.doxa)) implements
 Bratman's theory of intention (*Intention, Plans, and Practical Reason*,
 1987), following the summary in Meyer, Broersen & Herzig, "BDI Logics"
 (2012), section 2. Bratman's theory is semi-formal: it names the properties
@@ -689,8 +689,8 @@ method rail early pre train_running steps metro_to_station, train_7am.
 abstract task `Task` can be done by the steps, when the conditions are known.
 An agent with methods also gets `name_methods(Ms)` and `name_mind(M)`, where
 `M = mind(K, Ms, [])` is its mind with no intention yet
-([kc/tests/methods_test.k](../kc/tests/methods_test.k)). A list of
-`method(...)` values can still be passed directly, as `bratman_test.k` does.
+([kc/tests/methods_test.doxa](../kc/tests/methods_test.doxa)). A list of
+`method(...)` values can still be passed directly, as `bratman_test.doxa` does.
 
 A tree holds what is left to do:
 
@@ -739,7 +739,7 @@ Other relations:
 
 ### An example: going to Paris
 
-[kc/tests/bratman_test.k](../kc/tests/bratman_test.k) is the example of the
+[kc/tests/bratman_test.doxa](../kc/tests/bratman_test.doxa) is the example of the
 paper: "in autumn I desire to go to Paris next spring ... during the next
 months I am going to refine my high-level plan". The traveller has the
 actions `book_hotel`, `buy_train_ticket`, `metro_to_station`,
@@ -852,7 +852,7 @@ what the agent does next. Both can be accumulated in the same program.
 
 ## 8. Norms: the module `kelsen`
 
-The module `kelsen` ([kc/lib/kelsen.k](../kc/lib/kelsen.k)) implements the
+The module `kelsen` ([kc/lib/kelsen.doxa](../kc/lib/kelsen.doxa)) implements the
 Kelsenian normative systems and the deontic operators of *Towards a Formal
 Language in Law* (Vidal-López et al. 2023, pp. 80–84). The chapter takes
 three principles from Braga, Haeusler & Santos (2017):
@@ -913,7 +913,7 @@ The chapter's relations $R^n_{a,g}$, the transitions a norm allows the agents
 ### Writing norms: system blocks
 
 A normative system is written as a block of its own. The norms of
-*Pierson v. Post*, from [kc/tests/norms_test.k](../kc/tests/norms_test.k):
+*Pierson v. Post*, from [kc/tests/norms_test.doxa](../kc/tests/norms_test.doxa):
 
 ```prolog
 system new_york : fact {
@@ -987,7 +987,7 @@ The chapter defines a Kelsenian normative system *as an IHL model* (p. 82).
 Its tuple and the IHL model of chapter 11 have the same components, position
 by position:
 
-| IHL model ⟨(S, ≤), {$W_s$, $\sim_s$, $\prec_s$, $\nu_s$}⟩ | Kelsen's $\mathcal{K}$ = ⟨(N, <), {D, ∅, $R^n_{a,g}$, ν}⟩ | In K |
+| IHL model ⟨(S, ≤), {$W_s$, $\sim_s$, $\prec_s$, $\nu_s$}⟩ | Kelsen's $\mathcal{K}$ = ⟨(N, <), {D, ∅, $R^n_{a,g}$, ν}⟩ | In Doxa |
 |---|---|---|
 | the states of knowledge S, ordered by ≤ | the norms N, ordered by < | one state per norm and per basic norm; a norm is **below** the norm it derives its validity from |
 | the worlds $W_s$ | D, the same at every norm | the agents' belief states: now (`"court:now"`), and after each action they have the opportunity to do (`"court:find_for_defendant"`) |
@@ -1024,7 +1024,7 @@ applies to it: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
   holds at a lower one. For example, ◊φ is persistent: what a lower norm
   permits, a higher one permits too.
 
-From [kc/tests/kmodel_test.k](../kc/tests/kmodel_test.k):
+From [kc/tests/kmodel_test.doxa](../kc/tests/kmodel_test.doxa):
 
 ```
 court_model(cumulative, M1)
@@ -1068,7 +1068,7 @@ simply not allowed at `village_custom`, and the model has no problems.
 
 ### An example: *Pierson v. Post*
 
-[kc/tests/kelsen_test.k](../kc/tests/kelsen_test.k) sets two norms against
+[kc/tests/kelsen_test.doxa](../kc/tests/kelsen_test.doxa) sets two norms against
 each other:
 
 ```prolog
@@ -1126,7 +1126,7 @@ The test also shows:
 
 ## 9. Nominals and time: the module `hybrid`
 
-The module `hybrid` ([kc/lib/hybrid.k](../kc/lib/hybrid.k)) adds the
+The module `hybrid` ([kc/lib/hybrid.doxa](../kc/lib/hybrid.doxa)) adds the
 nominals and the satisfaction operator @ of hybrid logic, and time, to the
 mental states of an agent (*Towards a Formal Language in Law*, pp. 80–81 and
 84). A **nominal** is a proposition true at exactly one world, and **@a φ**
@@ -1160,7 +1160,7 @@ ones. `run_timeline(K, Names, Acts, H)` builds one by doing KARO actions
 | `bel_at(Hs, G, T, F)` | Bel_G^T F: in the timeline of agent `G` (`history(G, H)` in `Hs`), at moment `T`, `G` believes `F` |
 | `well_named(H)` | every moment has its own name, so nominals name one moment only |
 
-[kc/tests/hybrid_test.k](../kc/tests/hybrid_test.k) is the chapter's
+[kc/tests/hybrid_test.doxa](../kc/tests/hybrid_test.doxa) is the chapter's
 example. A robot picks up the cup at four and puts it down at five; a
 watcher looks away and keeps its first beliefs:
 
@@ -1180,7 +1180,7 @@ put_down` is no, because the robot has the cup only at five.
 ### Moments in agent blocks
 
 A timeline can also be declared in the agent block, with a `moment` item
-for each nominal ([kc/tests/moments_test.k](../kc/tests/moments_test.k)):
+for each nominal ([kc/tests/moments_test.doxa](../kc/tests/moments_test.doxa)):
 
 ```prolog
 agent robot : fact {
@@ -1201,7 +1201,7 @@ error, because a nominal names one moment only.
 ### The symbol @
 
 Nominals can be written with `@`, as in hybrid logic
-([kc/tests/nominals_test.k](../kc/tests/nominals_test.k)):
+([kc/tests/nominals_test.doxa](../kc/tests/nominals_test.doxa)):
 
 | Written | Stands for | Meaning |
 |---|---|---|
@@ -1234,7 +1234,7 @@ a timeline.
 
 ## 10. Intention as persistent goal: the module `cl`
 
-The module `cl` ([kc/lib/cl.k](../kc/lib/cl.k)) implements Cohen and
+The module `cl` ([kc/lib/cl.doxa](../kc/lib/cl.doxa)) implements Cohen and
 Levesque's logic of intention, which the chapter adopts (pp. 82–83) and
 Meyer, Broersen & Herzig (2012, §2.1) present. Cohen and Levesque reduce
 intention to belief, realistic preference, time and action:
@@ -1268,7 +1268,7 @@ steps. A run with outside changes is put together with `append`.
 
 ### An example: three runs to Paris
 
-[kc/tests/cl_test.k](../kc/tests/cl_test.k) records three runs of the Paris
+[kc/tests/cl_test.doxa](../kc/tests/cl_test.doxa) records three runs of the Paris
 traveller of chapter 7:
 
 | Run | At the start | Why |
@@ -1311,7 +1311,7 @@ it as intended.
 
 ## 11. Intuitionistic hybrid logic: the module `ihl`
 
-The module `ihl` ([kc/lib/ihl.k](../kc/lib/ihl.k)) is a model checker for
+The module `ihl` ([kc/lib/ihl.doxa](../kc/lib/ihl.doxa)) is a model checker for
 intuitionistic hybrid logic (IHL) on finite models. These are the models the
 chapter uses for normative systems (p. 82), from Braüner & de Paiva (2006):
 
@@ -1362,7 +1362,7 @@ state s and a world d:
 
 ### An example: what the court knows
 
-In [kc/tests/ihl_test.k](../kc/tests/ihl_test.k):
+In [kc/tests/ihl_test.doxa](../kc/tests/ihl_test.doxa):
 - the states of knowledge are the stages of a trial, `s0` before the
   evidence and `s1` after it;
 - the worlds are accounts of what happened;
@@ -1398,7 +1398,7 @@ the access a -> b at s0 is lost at s1
 A model can be written as a block. The model grows monotonically **by
 construction**: a state that `extends` another has its worlds, and
 everything declared at it. The trial above, as a block
-([kc/tests/model_test.k](../kc/tests/model_test.k)):
+([kc/tests/model_test.doxa](../kc/tests/model_test.doxa)):
 
 ```prolog
 model trial {
@@ -1532,16 +1532,16 @@ between two judges.
 
 ## Appendix A. A suggested alternative syntax
 
-> **Status:** a proposal for discussion. It is **not implemented**; K uses
+> **Status:** a proposal for discussion. It is **not implemented**; Doxa uses
 > the notation described in the chapters above.
 
-This appendix describes an alternative notation for K's connectives, in
+This appendix describes an alternative notation for Doxa's connectives, in
 which `.` means "and", `|` means "or" and `;` ends a clause, and compares its
 readability with the current notation.
 
 ### The symbols
 
-| Meaning | Current K | Alternative |
+| Meaning | Current Doxa | Alternative |
 |---|---|---|
 | and | `,` | `.` |
 | or | `;` | `\|` |
@@ -1572,12 +1572,12 @@ main :- nu c\ (producer(c, 5) || consumer(c));
 ### What would get better
 
 - **`|` for "or" is widely understood.** It means "or" in BNF, in regular
-  expressions and in C's `||`, and K already uses it for alternatives in
+  expressions and in C's `||`, and Doxa already uses it for alternatives in
   `kind t ::= a | b`. Kinds, DCG alternatives and disjunction would share one
   symbol for one idea.
 - **`.` for "and" reads like the π-calculus.** `C ? X . print(X) . consumer(C)`
   is almost literally the prefix notation `c(x).print(x).consumer(c)`. This
-  fits K's central idea that a process is a goal and that "and" is
+  fits Doxa's central idea that a process is a goal and that "and" is
   sequencing.
 - **`;` gives clause ends a distinct mark**, separate from punctuation inside
   clauses.
@@ -1587,7 +1587,7 @@ main :- nu c\ (producer(c, 5) || consumer(c));
 ### What would get worse
 
 - **Familiarity.** Readers who know Prolog, λProlog or Mercury read `.` as
-  "end" and `;` as "or". Code from the books K builds on (Miller & Nadathur;
+  "end" and `;` as "or". Code from the books Doxa builds on (Miller & Nadathur;
   the Mercury and Prolog literature) would need translating, and mixing the
   two habits invites mistakes.
 - **Parallel composition loses `|`.** `||` works, and it suggests "side by
@@ -1625,13 +1625,13 @@ this manual, the library, the examples and tests, and the VS Code extension.
 | Part | Readability |
 |---|---|
 | `.` for "and" | better for process and agent code; unusual for logic code |
-| `\|` for "or" | better: consistent with BNF and with K's own kind declarations |
+| `\|` for "or" | better: consistent with BNF and with Doxa's own kind declarations |
 | `;` as the end of a clause | neutral |
 | `\|\|` for parallel composition | acceptable, but departs from the π-calculus |
 
 Overall, the alternative is consistent and slightly more readable for
 **process and agent code**, and less familiar to readers with a **Prolog
-background**, who include the sources K builds on. Which notation suits K
+background**, who include the sources Doxa builds on. Which notation suits Doxa
 better depends on who its readers are.
 
 
@@ -1644,10 +1644,10 @@ better depends on who its readers are.
 > before the analysis of **knowledge graph embeddings** and **quiver
 > representations** (see the end of this appendix) is done.
 
-At present, K agents compare concepts only by unification: two desires, values
+At present, Doxa agents compare concepts only by unification: two desires, values
 or factors are the same if and only if their names are identical. This
 appendix sketches how a graded measure of similarity, Wu-Palmer similarity,
-could be used in K, and what remains to be decided.
+could be used in Doxa, and what remains to be decided.
 
 ### The measure
 
@@ -1684,9 +1684,9 @@ value                      depth 1
 | `security`, `health` | `wellbeing` (2) | 2·2 / (4+3) ≈ 0.57 |
 | `safety`, `health` | `wellbeing` (2) | 2·2 / (3+3) ≈ 0.67 |
 
-### A sketch in K
+### A sketch in Doxa
 
-The measure fits K as an ordinary library module over an `isa` relation.
+The measure fits Doxa as an ordinary library module over an `isa` relation.
 No change to the compiler would be needed; `int_to_real` from the built-ins
 does the conversion.
 
@@ -1709,7 +1709,7 @@ ancestor of greatest depth.
 
 ### Where it could be used
 
-**In Atkinson's theory** ([atkinson.k](../atkinson/atkinson.k)):
+**In Atkinson's theory** ([atkinson.doxa](../atkinson/atkinson.doxa)):
 
 | Place | Now | With similarity |
 |---|---|---|
@@ -1717,7 +1717,7 @@ ancestor of greatest depth.
 | Objections with an alternative desire *e* or value *w* (2f, 2g, 3c–3f, 4c, 4d) | the alternative is given by hand | the most similar desires or values, other than the target's, are proposed as candidate alternatives |
 | Audiences in value-based argumentation frameworks | strict orderings of values | values that are close to each other could share a rank |
 | Critical questions of AS2 | yes or no | the similarity could serve as a degree of confidence, or be cut back to yes/no by θ |
-| Case-based reasoning (Atkinson & Bench-Capon 2005) | [pierson.k](../atkinson/pierson.k) reasons about a single case | with several precedents, they could be ranked by the similarity of their factors to the current case |
+| Case-based reasoning (Atkinson & Bench-Capon 2005) | [pierson.doxa](../atkinson/pierson.doxa) reasons about a single case | with several precedents, they could be ranked by the similarity of their factors to the current case |
 
 **In the process layer (π-calculus).** When an agent receives over a channel
 a name it does not know, it could look for the closest concept in its own
@@ -1755,13 +1755,13 @@ may replace it or contain it as a special case:
   quantity. Questions: can the beliefs, desires and values of an agent be
   embedded this way, and does a vector similarity serve the uses above
   better than a taxonomic one? How would learned (numeric) embeddings sit
-  with K's logical, proof-based semantics?
+  with Doxa's logical, proof-based semantics?
 - **Quiver representations:** a knowledge graph is a quiver (a directed
   multigraph); a representation assigns a vector space to each vertex and a
   linear map to each arrow. Several embedding models can be read as
   representations of a quiver, and an *is-a* taxonomy is a particular
   quiver. Questions: does this give a common formal ground for the taxonomy,
-  the embeddings and K's kinds and types; and can the communication structure
+  the embeddings and Doxa's kinds and types; and can the communication structure
   of a system of agents (processes as vertices, channels as arrows) be
   studied with the same tools?
 
@@ -1840,13 +1840,13 @@ The program prints:
 3. `1.0` — the agent's certainty that `defendant` holds after the action.
 4. `succeeded "settled"` — the agent's committed intention `settled` (plaintiff *or* defendant) has been achieved; `execute` returns `succeeded`.
 
-The full version of this example is `kc/tests/court.k`.
+The full version of this example is `kc/tests/court.doxa`.
 
 ---
 
 ### Example 2: Concurrent Producer-Consumer with π-Calculus Name Passing
 
-This program shows how π-calculus name passing works in K. The `worker` process receives `work` messages carrying a task integer and a fresh **reply channel** allocated by the caller. The caller allocates a fresh channel per request with `nu`, sends it inside the message, and then receives the result on that same channel — a classic mobile name pattern.
+This program shows how π-calculus name passing works in Doxa. The `worker` process receives `work` messages carrying a task integer and a fresh **reply channel** allocated by the caller. The caller allocates a fresh channel per request with `nu`, sends it inside the message, and then receives the result on that same channel — a classic mobile name pattern.
 
 ```prolog
 module pipeline.
@@ -1887,10 +1887,10 @@ Output:
 
 ### Example 3: A message to a judge and its reply (*Pierson v. Post*, Level 1)
 
-This example follows one agent of [atkinson/pierson.k](../atkinson/pierson.k),
+This example follows one agent of [atkinson/pierson.doxa](../atkinson/pierson.doxa),
 the judge `livingston`, through Level 1 of the hearing: *should fox hunting be
 encouraged?* It shows what a message carries, how the agent reasons over it
-with Atkinson's theory ([atkinson/atkinson.k](../atkinson/atkinson.k)), and
+with Atkinson's theory ([atkinson/atkinson.doxa](../atkinson/atkinson.doxa)), and
 what it replies. A logical deduction at the end shows why the agent decides as
 it does. The output quoted is the output of `make test` in `atkinson/`.
 
@@ -2045,7 +2045,7 @@ c ∈ [−1, 1]):
 | P5 | lessThreat promotes publicBenefit; pestsPreserved demotes publicBenefit; no link to humaneness |
 | P6 | audience: publicBenefit > lessLitigation > economicBenefit |
 
-**Rules** (as in `agents.k` and `atkinson.k`):
+**Rules** (as in `agents.doxa` and `atkinson.doxa`):
 
 - known(W, p ≥ t) ⇔ c_W(p) ≥ t; assumable(W, p ≥ t) ⇔ c_W(p) ≥ 0 (t > 0)
 - sat_a(W, Cs) ⇔ every C ∈ Cs is assumable; sat_s likewise with known
@@ -2136,7 +2136,7 @@ so it is IN in round 1 and A2 is OUT in round 2. A3 is OUT in round 2 (step
 chooses `encourageHunting`, as the program prints.
 
 **Machine check.** Every step was checked by querying livingston's `holds/6`,
-`edge/3` and `defeats/3` directly, with the judges of `pierson.k`:
+`edge/3` and `defeats/3` directly, with the judges of `pierson.doxa`:
 
 ```
 A8   holds(2b, livingston, A3): PROVABLE
@@ -2152,7 +2152,7 @@ defeats(A8,A3): yes   defeats(A12,A3): yes
 
 ### Example 4: The resolution in words (*Pierson v. Post*, all three levels)
 
-[case_study/pierson_post.k](../case_study/pierson_post.k) solves the case
+[case_study/pierson_post.doxa](../case_study/pierson_post.doxa) solves the case
 with four judges, as agent blocks, over three levels:
 
 - Livingston and Tompkins, who sat on the court;
@@ -2276,7 +2276,7 @@ Livingston, Banks and Trollope follow in the same form. The section ends
 with the program's note:
 
 ```
-  Note: every word of this section is a string written in pierson_post.k: the texts of the
+  Note: every word of this section is a string written in pierson_post.doxa: the texts of the
   arguments, the phrase tables decision_words, value_words, level_question and role_words,
   the names of the agents, arguments and values, and the sentence templates. The program
   chooses and combines them from the rulings it computed; it adds no other words.
@@ -2297,12 +2297,12 @@ with the program's note:
 ### Example 5: Two judges confer (*Pierson v. Post*, exploratory)
 
 This example explores a scenario that the case study does not implement. In
-`pierson_post.k` the judges hear each other's arguments in the hearing, but
+`pierson_post.doxa` the judges hear each other's arguments in the hearing, but
 their beliefs never change, and in its IHL model the field of `ieq` is empty
 (`mkstate N Worlds nil Edges nil Val`): no judge communicates knowledge to
 another. The separate program
-[case_study/conference.k](../case_study/conference.k) shows that the
-present K can do it, in both layers. `pierson_post.k` is unchanged.
+[case_study/conference.doxa](../case_study/conference.doxa) shows that the
+present Doxa can do it, in both layers. `pierson_post.doxa` is unchanged.
 
 #### The agents and the persuasion rule
 
@@ -2381,7 +2381,7 @@ comm_ihl_model "before" Worlds [] Val Obs [comm_step "conference" "trollope" "li
 - **The order is fixed by hand.** Messages are synchronous: two judges that
   send to each other at the same moment both wait, and the runtime reports
   a deadlock.
-- **The persuasion rule is the modeller's.** K provides the means (channels,
+- **The persuasion rule is the modeller's.** Doxa provides the means (channels,
   `set_belief`, `drop`, `intend`, `comm_step`), not when a judge should be
   persuaded.
 - **The paper's results are not kept automatically.** If judges change

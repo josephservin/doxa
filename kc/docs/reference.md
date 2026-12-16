@@ -1,5 +1,5 @@
 ---
-title: "The K Language Reference"
+title: "The Doxa Language Reference"
 date: "2026-12-13"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
@@ -14,7 +14,7 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 ---
 
-K is a statically typed logic programming language for agents. It has three
+Doxa is a statically typed logic programming language for agents. It has three
 layers:
 
 - **λProlog logic** (Miller & Nadathur, *Programming with Higher-Order
@@ -24,9 +24,9 @@ layers:
 - **blocks**, which describe agents, legal orders and logical models:
   `agent`, `template`, `system`, `model`.
 
-`kc` compiles a K program through LLVM to a native executable.
+`doxac` compiles a Doxa program through LLVM to a native executable.
 
-This reference describes the language that `kc` accepts. The complete EBNF
+This reference describes the language that `doxac` accepts. The complete EBNF
 and the full operator table are in [../../kgrammar.md](../../kgrammar.md).
 The manual, [../../dokumentation/klang.md](../../dokumentation/klang.md),
 explains the concepts and the libraries with longer examples.
@@ -63,11 +63,11 @@ main :- print "Hello, world!\n".
 ```
 
 ```sh
-kc/build/kc hello.k --run
+kc/build/doxac hello.doxa --run
 ```
 
 ```
-kc [options] main.k [-- program arguments]
+doxac [options] main.doxa [-- program arguments]
   -o <file>      name of the executable (default: the main module's name)
   -I <dir>       search <dir> for accumulated modules
   --check        stop after semantic analysis
@@ -78,7 +78,7 @@ kc [options] main.k [-- program arguments]
   --run          compile, link and run
 ```
 
-`kc` searches for an accumulated module `m` as `m.k` in:
+`doxac` searches for an accumulated module `m` as `m.doxa` in:
 
 1. the directory of the main file;
 2. the directories given with `-I`;
@@ -179,7 +179,7 @@ what a name is:
 Type variables are variables (`A`, `T`). Every predicate, function and
 constructor is polymorphic in its type variables.
 
-**Modes and determinism are never declared for K code.** The compiler infers
+**Modes and determinism are never declared for Doxa code.** The compiler infers
 them (§13.2). Only `foreign` declarations state them, because the compiler
 cannot see the C code. The modes are `in` and `out`. The determinism is one
 of:
@@ -323,7 +323,7 @@ following hold:
 - process sequencing is conjunction;
 - the inactive process 0 is `true`.
 
-| π-calculus | K | Meaning |
+| π-calculus | Doxa | Meaning |
 |---|---|---|
 | x̄⟨v⟩.P | `X ! V, P` | send `V` on `X` (synchronous), then continue with `P` |
 | x(y).P | `X ? Y, P` | receive on `X`, unify with `Y`, then continue with `P` |
@@ -443,7 +443,7 @@ Formulas (`when`) combine conditions with:
 
 - `,` (and), `;` (or), `not`;
 - `some x\ F`;
-- `check G`, which calls an arbitrary K goal.
+- `check G`, which calls an arbitrary Doxa goal.
 
 ### What a block generates
 
@@ -616,7 +616,7 @@ The compiler infers, for each predicate:
   that leave no choice point. The analysis is conservative, so it never
   loses a solution.
 
-`kc --dump` prints the inferred procedures.
+`doxac --dump` prints the inferred procedures.
 
 ### 13.3 Processes and scheduling
 
@@ -631,7 +631,7 @@ The compiler infers, for each predicate:
   meet, the message is unified with the receiver's pattern, and both
   continue.
 - **Deadlock.** If every process is blocked, the program stops with
-  `K runtime error: deadlock: every process is blocked`.
+  `Doxa runtime error: deadlock: every process is blocked`.
 
 ### 13.4 Agents
 
@@ -647,7 +647,7 @@ pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
 
 ## 14. Standard library
 
-The modules are in `kc/lib`, written in K.
+The modules are in `kc/lib`, written in Doxa.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
@@ -738,7 +738,7 @@ Notes:
 - Inside an agent block `intend` is a keyword; call the library predicate
   through a wrapper defined outside the block.
 
-Example ([case_study/conference.k](../../case_study/conference.k)):
+Example ([case_study/conference.doxa](../../case_study/conference.doxa)):
 
 ```prolog
 comm_ihl_model "before" ["w_malice", "w_innocent"] []
@@ -753,7 +753,7 @@ tell the two worlds apart) and holds at `conference`; `ihl_problems M []`.
 
 ## 15. Diagnostics
 
-`kc` reports errors with the file and the line. The main classes:
+`doxac` reports errors with the file and the line. The main classes:
 
 | Error | Example |
 |---|---|

@@ -1,5 +1,5 @@
 ---
-title: "K: a logic programming language for agents, based on the π-calculus"
+title: "Doxa: a logic programming language for agents, based on the π-calculus"
 subtitle: "Technical report on the formalism and the implementation"
 date: "2026-12-13"
 mainfont: STIXGeneral
@@ -24,11 +24,11 @@ header-includes:
 
 ## Abstract
 
-K is a compiled logic programming language for multi-agent systems. It
+Doxa is a compiled logic programming language for multi-agent systems. It
 combines three parts:
 
 - the higher-order logic programming of λProlog;
-- the π-calculus, whose processes are goals in K;
+- the π-calculus, whose processes are goals in Doxa;
 - declarative blocks for agents, legal orders and models of intuitionistic
   hybrid logic.
 
@@ -38,7 +38,7 @@ covers:
 
 - what the chapter supplies, and what had to come from other sources;
 - the formal basis of each layer;
-- the compiler `kc`, written in C++ on LLVM and structured like the LLVM
+- the compiler `doxac`, written in C++ on LLVM and structured like the LLVM
   Kaleidoscope tutorial;
 - the runtime;
 - the standard library;
@@ -59,10 +59,10 @@ The brief (CLAUDE.md) asked for these:
 2. Base the language on the π-calculus. Agents are concurrent processes that
    communicate by passing names.
 3. Take the syntax from *Programming with Higher-Order Logic* (Miller &
-   Nadathur). K is a logic programming language.
+   Nadathur). Doxa is a logic programming language.
 4. Compile with LLVM, following Kaleidoscope. The compiler is a separate
    project (`kc/`).
-5. Implement Atkinson's theory, with agents defined in K and all logical
+5. Implement Atkinson's theory, with agents defined in Doxa and all logical
    operators.
 6. Document the language and report on the formalism and the
    implementation (this document).
@@ -99,7 +99,7 @@ These came from other sources:
 | IHL | Braüner & de Paiva 2006; Braüner 2011 |
 | Intention, BDI | Cohen & Levesque 1990; Bratman 1987; Meyer, Broersen & Herzig (KARO) |
 
-[ANALYSIS.md](../ANALYSIS.md) maps each element of the chapter to K.
+[ANALYSIS.md](../ANALYSIS.md) maps each element of the chapter to Doxa.
 
 - **Realised:**
   - the language and its axioms (clauses);
@@ -123,7 +123,7 @@ These came from other sources:
 
 ### 3.1 Logic: hereditary Harrop formulas
 
-K's logic is λProlog's: simply typed λ-terms with polymorphism, and
+Doxa's logic is λProlog's: simply typed λ-terms with polymorphism, and
 clauses that are *hereditary Harrop formulas*:
 
 ```
@@ -131,9 +131,9 @@ G ::= ⊤ | A | G ∧ G | G ∨ G | ∃x.G | ∀x.G | D ⊃ G
 D ::= A | G ⊃ A | ∀x.D | D ∧ D
 ```
 
-In K, these are written as:
+In Doxa, these are written as:
 
-| Formula | K |
+| Formula | Doxa |
 |---|---|
 | G ∧ G | `,` |
 | G ∨ G | `;` |
@@ -158,20 +158,20 @@ controls.
   constructors (result a kind);
 - functions (`func`) are defined by equations and evaluated eagerly.
 
-λProlog and Mercury require mode and determinism declarations. K infers both
+λProlog and Mercury require mode and determinism declarations. Doxa infers both
 (§5.4). Only `foreign` primitives declare them.
 
 **Abstractions.** `X\ t` is λX.t. Abstractions are values: they are passed
 to and called by higher-order predicates. Unification treats them as opaque
-closures. K implements λProlog's higher-order *programming*, but not
+closures. Doxa implements λProlog's higher-order *programming*, but not
 higher-order *pattern unification* (§9).
 
 ### 3.2 Processes are goals
 
-K takes the encoding of Miller & Nadathur ch. 11 literally: a π-calculus
+Doxa takes the encoding of Miller & Nadathur ch. 11 literally: a π-calculus
 process is a goal of type `o`.
 
-| π-calculus | K | Logic reading |
+| π-calculus | Doxa | Logic reading |
 |---|---|---|
 | 0 | `true` | ⊤ |
 | x̄⟨v⟩.P | `X ! V, P` | conjunction with a communication atom |
@@ -245,7 +245,7 @@ The library `agents` holds the agent model, satisfaction and a BDI cycle:
 - `execute` steps an intention and returns `acted`, `succeeded`, `failed` or
   `idle`.
 
-The theory of argument is in [../atkinson/atkinson.k](../atkinson/atkinson.k).
+The theory of argument is in [../atkinson/atkinson.doxa](../atkinson/atkinson.doxa).
 
 An **agent block** is the concrete syntax of ⟨W, A, D, V⟩ plus an audience
 and message handlers. The compiler desugars it:
@@ -361,11 +361,68 @@ Four libraries cover time and intention:
 | `bratman` | intentions as partial plans: refinement by `method` items, consistency, admissibility, inertia, three conditions for dropping an intention |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, commit and uncommit |
 
+### 3.7 Why both: π-calculus and λProlog
+
+Doxa does not choose between the two formalisms. Each one answers a different
+question, and the language needs both answers.
+
+| | λProlog | π-calculus |
+|---|---|---|
+| Question answered | What does an agent know, and what follows from it? | Who communicates with whom, and how does that structure change? |
+| Basic unit | A goal proved by search | A process that interacts |
+| Computation | One proof search (uniform proofs) | Concurrent reduction of many processes |
+| Names | Eigenvariables (`pi`), bound within one proof | Channels (`nu`), created, sent and shared between processes |
+| Semantics | Proof theory: entailment, hypothetical reasoning | Behaviour: reduction, bisimulation |
+| Typical use in Doxa | Atkinson's argument schemes, norms, hybrid logic, BDI reasoning | Agents, messages, objections exchanged between agents |
+
+**What π-calculus provides that λProlog does not.**
+
+- Concurrency, mobility and a changing topology are native. A process can
+  create a channel, send it to another process, and so change who can talk
+  to whom. A λProlog program is a single proof search and has no such
+  notion.
+- Independent agents, each with its own state, exist only at this level.
+  The agent paradigm of the brief needs them.
+- It has a theory of behaviour (bisimulation, session types) that a logic
+  of truth does not have.
+
+**What λProlog provides that π-calculus does not.**
+
+- Knowledge representation and inference: types, higher-order terms,
+  binders, the connectives of §3.1 and hypothetical implication `D => G`.
+- A logical semantics. π-calculus alone has no notion of entailment, so it
+  cannot say that an action *follows from* the facts and norms in force.
+- The reasoning that Atkinson's theory consists of: practical reasoning,
+  argument schemes and critical questions are inference, not interaction.
+
+**Neither subsumes the other in practice.** Miller & Nadathur (ch. 11)
+encode the π-calculus inside λProlog, and §3.2 takes that encoding
+literally. The encoding shows that a process *can* be written as a goal. It
+does not give a concurrent, efficient execution. In a pure logic program the
+communication would be simulated inside one proof search. Doxa therefore keeps
+the logical reading of processes and gives them a concurrent runtime (§6).
+
+**How the two layers divide the work.**
+
+- *Inside an agent*, λProlog-style proof search decides what to believe,
+  which argument holds and what to do next. Backtracking is allowed.
+- *Between agents*, π-calculus communication carries claims, objections and
+  channel names. A communication that has taken place is never undone
+  (§3.2).
+- The one rule where the layers meet is *communication is committed*.
+
+For the agent paradigm of the brief, the π-calculus layer is the part that
+cannot be dropped: without it there are no agents. The λProlog layer is the
+part that makes the agents' reasoning, and so Atkinson's theory,
+expressible. Doxa implements λProlog's higher-order *programming* but not its
+full higher-order unification (§3.1, §9), and it implements the π-calculus
+reduction rules of §3.2 in the runtime and not as a library.
+
 ---
 
 ## 4. Language design
 
-Several decisions shape K's concrete syntax:
+Several decisions shape Doxa's concrete syntax:
 
 1. **λProlog syntax, with a standard-notation alternative.**
    - Application is by juxtaposition, `f a b`.
@@ -375,12 +432,12 @@ Several decisions shape K's concrete syntax:
 2. **Comments.** They are `--` and `/* */`. `%` is rejected so that `%` can
    appear in format strings.
 3. **No mode or determinism declarations.** They are inferred (§5.4). This
-   keeps K programs as λProlog programs while the compiler generates
+   keeps Doxa programs as λProlog programs while the compiler generates
    Mercury-style specialised code.
 4. **Blocks are syntax, not semantics.** Every `agent`, `template`,
    `system` and `model` block desugars into ordinary kinds, types and
    clauses that call library predicates. The semantics of an agent is
-   therefore the semantics of a K program, and every block can also be
+   therefore the semantics of a Doxa program, and every block can also be
    written by hand.
 5. **Context-sensitive keywords.** Block words (`believe`, `obliges`,
    `sees`, …) are operators only inside their blocks. Ordinary programs keep
@@ -564,7 +621,7 @@ default) and emitted for the host target. The driver links it with
 
 ## 7. The standard library
 
-The library is written in K (`kc/lib`, about 1,750 lines).
+The library is written in Doxa (`kc/lib`, about 1,750 lines).
 
 | Module | Lines | Contents |
 |---|---|---|
@@ -582,7 +639,7 @@ The library is written in K (`kc/lib`, about 1,750 lines).
 
 ### 8.1 Atkinson's theory ([../atkinson](../atkinson))
 
-`atkinson.k` (700 lines) implements:
+`atkinson.doxa` (700 lines) implements:
 
 - AS1 and its objections;
 - VAFs and their evaluation by an audience;
@@ -593,13 +650,13 @@ Three programs use it:
 
 | Program | Shows |
 |---|---|
-| `diet.k` | two agents argue about dieting |
-| `pierson.k` | *Pierson v. Post*, with the frameworks generated from the objections of the 2006 paper |
-| `trains.k` | the two trains and the social law SL1 (AATS, AS2) |
+| `diet.doxa` | two agents argue about dieting |
+| `pierson.doxa` | *Pierson v. Post*, with the frameworks generated from the objections of the 2006 paper |
+| `trains.doxa` | the two trains and the social law SL1 (AATS, AS2) |
 
 ### 8.2 *Pierson v. Post* in the multi-agent model ([../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md))
 
-[../case_study/pierson_post.k](../case_study/pierson_post.k) solves the case as
+[../case_study/pierson_post.doxa](../case_study/pierson_post.doxa) solves the case as
 posed by Atkinson & Bench-Capon (2005), in the chapter's multi-agent model.
 
 **Agents.** There are four agents, built from three templates (`judge`,
@@ -715,12 +772,12 @@ arguments but not beliefs.
 In total the program prints 69 comparisons, and all of them are `ok`:
 66 against the paper and the model, and 3 against the court record. The
 final decisions also agree with the generative model in
-`atkinson/pierson.k`.
+`atkinson/pierson.doxa`.
 
 ### 8.3 Communication between judges in the IHL model (exploratory)
 
-This subsection explores what the IHL model and K can do. It changes
-nothing in `pierson_post.k`, whose output and checks are those of 8.2.
+This subsection explores what the IHL model and Doxa can do. It changes
+nothing in `pierson_post.doxa`, whose output and checks are those of 8.2.
 The full account is section 9 of
 [../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md).
 
@@ -728,7 +785,7 @@ The full account is section 9 of
 judges share one set of worlds; they differ in which relations they may
 follow:
 
-| Mechanism | In `ihl.k` | In `pierson_post.k` |
+| Mechanism | In `ihl.doxa` | In `pierson_post.doxa` |
 |---|---|---|
 | Action access $\prec$, [g:a], ⟨g:a⟩ | `iedge(D, Ag, Act, E)`, `acc_act`, `ibox_act` | each judge has only its own path `N@facts`, `N@level1`, ...; no edge joins two judges |
 | Indistinguishability $\approx_{s,g}$, $K_g$ | `ieq(Ag, D, E)`, `ep_same`, `iknow` | empty (`mkstate N Worlds nil Edges nil Val`): each judge knows what holds in its own world |
@@ -738,7 +795,7 @@ follow:
 So the judges do not communicate inside the model of the hearing: they
 share arguments in the π-calculus hearing (8.2), not knowledge in the model.
 
-**What K can do.** A separate test, `case_study/conference.k`, shows that
+**What Doxa can do.** A separate test, `case_study/conference.doxa`, shows that
 the current language and libraries model communication between judges:
 
 - the court passes Trollope the channel of Livingston's inbox (name
@@ -765,7 +822,7 @@ the current language and libraries model communication between judges:
 The modeller must still write the persuasion rule (when a judge changes its
 view), fix the protocol order (synchronous sends between two judges at the
 same moment deadlock), and link the two layers: nothing turns π-calculus
-messages into `comm_step`s. A communicating hearing in `pierson_post.k`
+messages into `comm_step`s. A communicating hearing in `pierson_post.doxa`
 would fill the empty `ieq` field, for instance with `comm_ihl_model`;
 keeping the edges $\prec$ would keep the paper's decisions. It is a
 possible scenario, not implemented.
@@ -798,7 +855,7 @@ possible scenario, not implemented.
 
 - the output against the expected output;
 - that no comparison with the paper or the court record differs;
-- the final rulings against `atkinson/pierson.k`.
+- the final rulings against `atkinson/pierson.doxa`.
 
 ## 10. Limitations and further work
 

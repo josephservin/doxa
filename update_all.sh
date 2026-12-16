@@ -106,7 +106,7 @@ if [ $do_docs = 1 ]; then
     }
     GFM="-f markdown+gfm_auto_identifiers"   # for documents with internal #anchor links
 
-    pdf docs          K-Technical-Report.md
+    pdf docs          Doxa-Technical-Report.md
     pdf case_study    __pierson_post_case.md
     pdf kc/docs       reference.md          $GFM
     pdf dokumentation klang.md              $GFM
