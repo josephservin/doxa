@@ -13,7 +13,7 @@
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {
@@ -27,7 +27,7 @@
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {
@@ -41,7 +41,7 @@
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.k):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {

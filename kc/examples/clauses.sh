@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compile the clauses example (examples/clauses.k) with doxac.
+# Compile the clauses example (examples/clauses.doxa) with doxac.
 #
 #   examples/clauses.sh          build build/clauses
 #   examples/clauses.sh --run    build it and run it
@@ -14,13 +14,13 @@ if [ ! -x build/doxac ] || [ ! -f build/libkrt.a ]; then
   make
 fi
 
-echo "doxac examples/clauses.k -o build/clauses"
-build/doxac examples/clauses.k -o build/clauses
+echo "doxac examples/clauses.doxa -o build/clauses"
+build/doxac examples/clauses.doxa -o build/clauses
 
 for arg in "$@"; do
   case "$arg" in
     --ir)
-      build/doxac examples/clauses.k --emit-llvm -o build/clauses
+      build/doxac examples/clauses.doxa --emit-llvm -o build/clauses
       echo "LLVM IR written to build/clauses.ll"
       ;;
     --run)

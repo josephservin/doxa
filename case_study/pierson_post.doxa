@@ -708,7 +708,7 @@ opinions Rs :-
     printf "  Judgment: for %s. Opinion of the court: Tompkins, J. Dissent: Livingston, J.\n  (from the court record written in this program)\n\n"
         [s (party J)],
     forall (member N ["tompkins", "livingston", "banks", "trollope"]) (opinion_of Rs N),
-    print "  Note: every word of this section is a string written in pierson_post.k: the texts of the\n",
+    print "  Note: every word of this section is a string written in pierson_post.doxa: the texts of the\n",
     print "  arguments, the phrase tables decision_words, value_words, level_question and role_words,\n",
     print "  the names of the agents, arguments and values, and the sentence templates. The program\n",
     print "  chooses and combines them from the rulings it computed; it adds no other words.\n\n".

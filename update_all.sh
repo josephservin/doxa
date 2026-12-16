@@ -11,13 +11,13 @@
 # What it updates:
 #   1. the compiler          make -C kc all
 #   2. the tests             kc/tests/run.sh, make -C atkinson test,
-#                            case_study/run.sh, case_study/conference.k
+#                            case_study/run.sh, case_study/conference.doxa
 #   3. the PDFs              pandoc + xelatex, one command per document (below)
 #
 # What it never touches:
 #   - expected outputs (to accept a new Pierson output on purpose, run
 #     `sh case_study/run.sh --update` yourself);
-#   - any .k program or .md source.
+#   - any .doxa program or .md source.
 set -u
 cd "$(dirname "$0")" || exit 2
 ROOT=$(pwd)
@@ -68,13 +68,13 @@ if [ $do_tests = 1 ]; then
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
   mkdir -p case_study/build
-  if kc/build/doxac case_study/conference.k -o case_study/build/conference > "$logf" 2>&1 \
+  if kc/build/doxac case_study/conference.doxa -o case_study/build/conference > "$logf" 2>&1 \
      && case_study/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
      && grep -q "at conference: K_livingston malice = yes" "$logf"; then
-    pass "conference.k (K_livingston malice: no -> yes)"
+    pass "conference.doxa (K_livingston malice: no -> yes)"
   else
-    fail "conference.k" "$logf"
+    fail "conference.doxa" "$logf"
   fi
 fi
 

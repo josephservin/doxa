@@ -57,8 +57,7 @@ install: all
 	ln -sf doxac "$(PREFIX)/bin/kc"
 	install -m 644 "$(BUILD)/libkrt.a" "$(PREFIX)/lib/libkrt.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/kc/"
-	install -m 644 lib/*.k "$(PREFIX)/share/kc/lib/"
-	@for f in lib/*.doxa; do [ -e "$$f" ] && install -m 644 "$$f" "$(PREFIX)/share/kc/lib/"; done; true
+	install -m 644 lib/*.doxa "$(PREFIX)/share/kc/lib/"
 	@echo "Installed doxac toolchain to $(PREFIX)"
 
 clean:

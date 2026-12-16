@@ -1,4 +1,4 @@
-// Foreign procedures of the K standard library (see lib/*.k, ":- pragma
+// Foreign procedures of the K standard library (see lib/*.doxa, ":- pragma
 // foreign_proc"). Each takes the argument vector and returns 1 on success,
 // 0 on failure; a function's result is its last argument.
 #include "rt.h"

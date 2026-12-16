@@ -6,7 +6,7 @@ PROGRAMS = diet pierson trains objections
 .PHONY: all test clean
 all: $(PROGRAMS:%=build/%)
 
-build/%: %.k atkinson.k ../kc/lib/agents.k ../kc/lib/lists.k $(KC)
+build/%: %.doxa atkinson.doxa ../kc/lib/agents.doxa ../kc/lib/lists.doxa $(KC)
 	@mkdir -p build
 	$(KC) $< -o $@
 
