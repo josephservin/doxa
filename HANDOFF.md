@@ -30,13 +30,13 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`73 passed, 0 failed`** (32 programs + 11 negative diagnostic `.err` suites + 30 repeated runs under collector stress, preemption and parallel workers).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`102 passed, 0 failed`** (39 programs + 12 negative diagnostic `.err` suites + 51 repeated runs under collector stress, preemption and parallel workers).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
-- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `doxagrammar` 19, `ANALYSIS` 5, `HANDOFF` 7, `__doxa_fundamentals` 19).
+- **All at once** (last run, 2026-12-16): `sh update_all.sh` $\to$ **`11 ok, 0 failed, 3 already current`** in about 1 min: the doxac build, the 3 suites, the proofs, `conference.doxa`, and the **8 PDFs** (technical report 19 pp., case document 23, reference 20, manual 48, `doxagrammar` 20, `ANALYSIS` 5, `HANDOFF` 9, `__doxa_fundamentals` 19).
 
 ---
 
@@ -135,6 +135,13 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Bugs fixed on the way**: an abstraction whose body is a single outer variable did not capture it; a spawned process could see its parent undo bindings; bindings made in a branch of `|` were not undone when the parent backtracked; `%s` in `printf` was cut at 511 bytes.
 - **Behaviour change**: `pi` now enforces scope, so `sigma Y\ pi x\ (x = Y)` fails. No existing program or expected output changed.
 
+### J. Processes, Network and Data Libraries (2026-12-16)
+- **Libraries**: `processes` (handles, outcomes, `within`, `supervise`, buffered channels), `net` (TCP, typed terms), `maps`, `arrays`, `json`, `dates`; the guard `after N`. Processes are now coroutines on worker threads ([doxac/runtime/context.cpp](doxac/runtime/context.cpp)), not threads.
+- **Bugs fixed**: (1) a process that failed before its parent reached `await` was reported as unwatched, with exit status 1; (2) `receive_term` / `decode_term` could reject valid numbers under preemption, because `errno` was read after an allocation; (3) a false `deadlock` when a process was cancelled as it began to wait. Tests: `watch_late`, `cancel_race`, `errors/unwatched`, and `network --quantum 20`.
+- **Slow test**: `data` took minutes with `--gc-stress`. Its large loops are now in `data_large`, which runs without it.
+- **Known gaps**: `--profile` does nothing, and its help text names a `-g` option that `doxac` does not have. `within` cannot stop a busy computation without `--quantum` or `--workers`.
+- **Documentation**: reference §8, §13.3, §14.2–14.4; manual chapters 12–14; technical report §6.3–6.5; grammar §5, §8.2, §9.
+
 ---
 
 ## 3. Standard Library Architecture (`doxac/lib/`)
@@ -143,6 +150,9 @@ The five gaps found when comparing Doxa with other languages were closed.
 |---|---|
 | [doxac/lib/builtin.doxa](doxac/lib/builtin.doxa) | Core sorts (`int`, `real`, `string`, `char`, `list`, `pair`, `channel`), arithmetic, string/printf I/O, `solutions`/`findall`/`sort`, and $\pi$-calculus primitives (`new_channel`, `spawn`, `stop`, `replicate`). |
 | [doxac/lib/lists.doxa](doxac/lib/lists.doxa) | Higher-order and relational list utilities (`member`, `memb`, `append`, `nth`, `map`, `filter`, `foldl`, `all`, `some`, `remove_dups`). |
+| [doxac/lib/processes.doxa](doxac/lib/processes.doxa) | Process handles and outcomes (`start`, `await`, `watch`, `cancel`), time limits (`within`), `supervise`, buffered and closed channels. |
+| [doxac/lib/net.doxa](doxac/lib/net.doxa) | TCP connections, lines and typed terms between programs (`send_term`, `receive_term`, `serve_socket`). |
+| [doxac/lib/maps.doxa](doxac/lib/maps.doxa), [doxac/lib/arrays.doxa](doxac/lib/arrays.doxa), [doxac/lib/json.doxa](doxac/lib/json.doxa), [doxac/lib/dates.doxa](doxac/lib/dates.doxa) | Persistent maps and arrays; JSON texts as terms; the clock and the calendar. |
 | [doxac/lib/agents.doxa](doxac/lib/agents.doxa) | Atkinson value-based BDI agents (`agent P`, `belief`, `action`, `desire`, `formula`, `vlink`, `intention`), graded satisfaction (`sat_s`, `sat_a`, `true_in`), planning & execution (`options`, `deliberate`, `execute`, `pursue`), and $\pi$-calculus inbox servers (`serve_agent`). |
 | [doxac/lib/atkinson.doxa](doxac/lib/atkinson.doxa), [doxac/lib/objections.doxa](doxac/lib/objections.doxa) | Practical reasoning as presumptive argumentation: AS1/AS2, the 30 objections, value-based frameworks, AATS, critical questions (`atkinson`); a worked example of four objections as a library (`objections`). Copies of the files in `atkinson/`. |
 | [doxac/lib/karo.doxa](doxac/lib/karo.doxa) | Dynamic mental-state logic ($\langle\alpha\rangle, [\alpha], B, K, D, \mathrm{Can}, \mathrm{Com}$) and mental transitions `karo_step` (`do`, `revise`, `commit`, `uncommit`). |
@@ -183,7 +193,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac (run `make clean && make` if the parent directory path ever moves)
 make -C doxac all
 
-# 2. Run all 73 compiler + standard-library tests
+# 2. Run all 102 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
@@ -210,7 +220,7 @@ sh case_study/run.sh
 
 # 8. All of the above at once: build doxac, run every suite (incl. conference.doxa),
 #    rebuild stale PDFs (--force: all PDFs; --docs / --tests: one part only)
-./update_all.sh
+sh update_all.sh
 
 # 9. Check the proofs (needs Lean, through elan)
 sh proofs/check.sh

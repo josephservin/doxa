@@ -1,7 +1,7 @@
 ---
 title: "Doxa: a logic programming language for agents, based on the π-calculus"
 subtitle: "Technical report on the formalism and the implementation"
-date: "2026-12-13"
+date: "2026-12-16"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
 monofont: DejaVu Sans Mono
@@ -46,7 +46,7 @@ covers:
   - Atkinson and Bench-Capon's theory of practical reasoning;
   - *Pierson v. Post* as a multi-agent hearing.
 
-All 80 automated checks pass, and 14 theorems about models of the compilation
+All 109 automated checks pass, and 14 theorems about models of the compilation
 scheme, the scheduler and unification are checked by Lean (§9.1).
 
 ---
@@ -202,6 +202,12 @@ communication is committed.
 
 This keeps the semantics of proof search within each process and gives
 π-calculus semantics between processes.
+
+**Beyond the π-calculus.** Practical programs need a few things the calculus
+does not have: a guard `after N` that fires when a time has passed, channels
+with a buffer, closing a channel, and handles with which a process can watch or
+cancel another (module `processes`). They are additions. A program that does not
+use them keeps to the rules above.
 
 ### 3.3 Agents: practical reasoning
 
@@ -608,22 +614,27 @@ default) and emitted for the host target. The driver links it with
     (§6.1).
 
   Unification binds variables and records them on the trail.
-- **Processes** are threads, each with its own C stack and trail, so a
+- **Processes** are coroutines, each with its own C stack and trail, so a
   process can backtrack internally while others are suspended. This covers
-  `main`, every `spawn` and every branch of `|`.
+  `main`, every `spawn` and every branch of `|`. Worker threads, one by default,
+  run the processes that are ready.
 - **Scheduling** (§6.3) is cooperative by default: one process runs at a
   time, until it blocks or ends, in FIFO order. Execution is then
   deterministic. Preemption and parallel execution are options of the
   compiled program.
 - **Channels** are rendezvous points. `k_select` offers several prefixes
   at once and commits to one. A plain send or receive is the one-branch
-  case.
+  case. A channel may have a buffer, and may be closed.
+- **Waiting.** One poller thread wakes the processes that wait for a time or for
+  a socket. A process that waits occupies no worker.
 - **Termination.**
   - If `main` succeeds, the exit status is 0.
   - If `main` fails, the program prints `main failed` and exits with
     status 1.
   - If every process is blocked, it reports `deadlock` and exits with
     status 1.
+  - If another process failed and nobody could learn of it, the program reports
+    that and exits with status 1 (§6.4).
 
 ### 6.1 Higher-order pattern unification
 
@@ -668,11 +679,12 @@ falls from 496 MB to 65 MB.
 
 ### 6.3 Preemption and parallelism
 
-A process runs while it holds one of the worker slots.
+A process runs on a worker thread until it waits, ends or is preempted.
 
 - `--quantum N` preempts a process after N allocations. Allocations are
   deterministic, so the execution still is.
-- `--workers N` gives out N slots. Processes that may share logic variables
+- `--workers N` starts N workers. Each has a queue of ready processes, and an
+  idle worker takes from the others. Processes that may share logic variables
   form a group, and one process of a group runs at a time, so bindings need no
   locks. A spawned process gets a copy of its terms and its own group; a
   branch of `P | Q` gets its own group if the variables it shares are ground.
@@ -680,14 +692,46 @@ A process runs while it holds one of the worker slots.
 On a program with eight independent processes, 8 workers took 0.15 s instead
 of 0.52 s (Apple silicon, 16 cores).
 
+### 6.4 Failure and cancellation
+
+A process that fails, or makes an error, ends alone. Its outcome goes to the
+processes that watch it.
+
+- **Unwatched failures.** The failure of a `spawn`ed process is reported at once,
+  since no handle exists. For a process begun with `start` the runtime keeps the
+  failure until somebody watches the process. It is reported when the collector
+  finds that the handle can no longer be reached, or when the program ends.
+  Reporting it at once would be a race: the process may fail before its parent
+  reaches `await`.
+- **Cancellation** marks a process and those it has started, and wakes them if
+  they wait. A marked process ends when it next communicates, waits or allocates.
+- **Parallel composition.** When a branch of `P | Q` fails, the others are
+  cancelled and the composition fails.
+- **Deadlock detection** counts the processes that are running, ready, or waiting
+  for a time or a socket. At zero, either `main` has ended and so does the
+  program, or every process is blocked.
+
+### 6.5 Terms between programs
+
+`send_term` and `receive_term` (module `net`) transmit terms as text. Types do
+not exist at run time, so the compiler passes a description of the type
+(`typerep A`) to these primitives. The receiver checks each constructor against
+it. A term that arrives from another program therefore has the type that the
+receiving program was checked with, or is rejected.
+
 ## 7. The standard library
 
-The library is written in Doxa (`doxac/lib`, about 1,750 lines).
+The library is written in Doxa (`doxac/lib`, about 2,000 lines without the Atkinson
+libraries).
 
 | Module | Lines | Contents |
 |---|---|---|
-| `builtin` | 148 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
+| `builtin` | 151 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
 | `lists` | 85 | list predicates, higher-order `map`/`filter`/`foldl`, `phrase` |
+| `processes` | 51 | handles and outcomes, time limits, supervision, buffered channels |
+| `net` | 40 | TCP connections, typed terms between programs |
+| `maps`, `arrays` | 30, 17 | persistent maps (treaps) and arrays (trees of width 32) |
+| `json`, `dates` | 26, 61 | JSON texts; the clock and the calendar |
 | `agents` | 277 | ⟨W, A, D, V⟩, satisfaction, `perform`, `adopt`, planning, the BDI cycle, `serve_agent` |
 | `karo` | 144 | KARO logic |
 | `bratman` | 256 | Bratman's intentions |
@@ -892,30 +936,33 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 73 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 102 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
 
 **Compiler and library tests.**
 
-- 32 programs are compared with their expected output. They cover:
+- 39 programs are compared with their expected output. They cover:
   - syntax, kinds, standard notation, comments;
   - logic: `pi`, `sigma`, `=>`, higher order;
-  - processes;
+  - processes: outcomes, cancellation, time limits, closed channels, TCP;
   - every library;
   - agent, system and model blocks;
   - Miller & Nadathur ch. 11, without and with pattern unification;
   - pattern unification, memory, files, fairness and parallelism;
+  - maps, arrays, JSON and dates;
   - the `doxac/examples` programs.
-- 11 negative tests check the diagnostics:
+- 12 negative tests check the diagnostics:
   - bad kind, type error, undeclared name, undeclared function, undefined
     predicate;
   - block errors, nominal without parentheses;
   - failure, instantiation error, deadlock, an equation that is not a
-    pattern.
-- 30 runs repeat some of the programs with the collector at every opportunity,
-  with preemption and with parallel workers. The output must not change.
+    pattern, a process failure that nobody watches.
+- 51 runs repeat some of the programs with the collector at every opportunity,
+  with preemption and with parallel workers. The output must not change. The
+  test with large maps and arrays (`data_large`) is left out of the runs with the
+  collector at every opportunity, where it would take minutes.
 
 **The Pierson suite** checks three things:
 
@@ -939,7 +986,9 @@ use only Lean's standard axioms.
 The theorems are about models written by hand. That the C++ code and the
 generated LLVM code follow the models is supported by inspection and by the
 tests, not by proof. The models leave out `pi` and `=>` as goals, nested
-binders in pattern equations, and the collector's marking of the heap.
+binders in pattern equations, the collector's marking of the heap, and the
+additions to the π-calculus: `after`, buffered and closed channels, and
+cancellation.
 
 ## 10. Limitations and further work
 
@@ -949,6 +998,8 @@ binders in pattern equations, and the collector's marking of the heap.
 | The collector is conservative | a number that looks like a pointer may keep garbage alive | stack maps from LLVM |
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
+| A process that only computes does not give way by default | `within` cannot stop it, and others wait, unless the program is started with `--quantum` or `--workers` | preemption by default |
+| Network connections are not encrypted | `net` suits programs on one machine or in a trusted network | TLS |
 | Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
@@ -956,7 +1007,7 @@ binders in pattern equations, and the collector's marking of the heap.
 | Judges in *Pierson* share arguments, not beliefs | hearing an argument never changes what a judge believes | belief revision from testimony, e.g. `comm_step` refinement in the hearing |
 | `comm_step` does not check the sender | a model may let an agent communicate what it does not know | require $K_{\mathit{sender}}\,p$ before the step |
 | π-calculus messages and `comm_step`s are separate | the IHL model of a conversation is written by hand | record the messages and build the steps from the record |
-| The proofs are about models | the step from model to code is not verified | extend the models to `pi` and `=>`; relate them to the generated LLVM code |
+| The proofs are about models | the step from model to code is not verified | extend the models to `pi`, `=>` and cancellation; relate them to the generated LLVM code |
 
 ## References
 

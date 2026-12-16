@@ -1,7 +1,7 @@
 -- agents: the knowledge of an agent, its desires and intentions, and the
 -- process that serves its inbox.
 --
--- An agent block  agent a : P receives M { ... }  (kgrammar.md, §7)
+-- An agent block  agent a : P receives M { ... }  (doxagrammar.md, §7)
 -- stands for a value of kind agent P, where P is the type of the
 -- propositions the agent reasons about (its ontology):
 --

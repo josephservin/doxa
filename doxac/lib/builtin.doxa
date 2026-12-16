@@ -133,7 +133,7 @@ foreign "k_list_sort" sort (in, out) : list A -> list A -> o.
 foreign "k_list_sort_and_remove_dups" sort_unique (in, out) : list A -> list A -> o.
 
 -- ---------------------------------------------------------------------------
--- Processes (the pi-calculus layer; see kgrammar.md §5)
+-- Processes (the pi-calculus layer; see doxagrammar.md §5)
 --
 --   nu x\ P      a new channel        C ! V    send        C ? X   receive
 --   P | Q        parallel              P + Q    choice       spawn P

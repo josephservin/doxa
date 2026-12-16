@@ -35,7 +35,9 @@ build/doxac tests/hello.doxa --run
 
 `doxac [options] main.doxa`: `-o file`, `-I dir` (search for accumulated modules),
 `--run`, `--check` (stop after analysis), `--dump` (print the inferred
-procedures), `--emit-llvm`, `-c`, `-O0`/`-O2`.
+procedures), `--emit-llvm`, `-c`, `-O0`/`-O2`. The compiled program has options of
+its own, such as `--workers N` and `--quantum N`; see the
+[language reference](docs/reference.md), §1.
 
 ## Build
 
@@ -61,5 +63,5 @@ make test       # runs tests/run.sh
 | `src/codegen/` | LLVM IR generation (continuation-passing procedures) | `ast/*::codegen()` |
 | `src/main.cpp` | driver: pipeline, optimization, object emission, linking | `main.cpp` |
 | `runtime/` | `libdoxart.a`: terms, unification, trail, process scheduler, channels, primitives | — |
-| `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
+| `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `processes` (watching, cancelling, time limits), `net` (TCP), `maps`, `arrays`, `json`, `dates`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic) | — |
 | `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.doxa`); tests with their expected output | — |
