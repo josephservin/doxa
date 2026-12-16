@@ -1,0 +1,7 @@
+-- The libraries atkinson and objections: objections accumulates atkinson,
+-- so this program sees both.
+module atkinson_test.
+accumulate objections.
+
+type main o.
+main :- objections_report.
