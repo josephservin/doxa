@@ -6,8 +6,10 @@
 --   cancel Pid             end it, and the processes it has spawned
 --
 -- A process that fails, or makes an error, ends alone: whoever watches it
--- learns of it. If nobody does, the runtime reports it on the standard error
--- output, and the exit status of the program will be 1.
+-- learns of it, also when it has already ended. A failure that nobody can learn
+-- of any more is reported on the standard error output, and the exit status of
+-- the program will be 1: at once for spawn P; for start P Pid, when Pid is no
+-- longer in use, or at the latest when the program ends.
 module processes.
 
 kind process  type.

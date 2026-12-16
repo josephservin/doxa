@@ -232,6 +232,17 @@ static int64_t ProcCounter = 0;
 static std::atomic<int64_t> Busy{0};
 static std::atomic<bool> MainDone{false};
 static std::atomic<bool> Unwatched{false}; // a process failed and nobody watched it
+
+// Processes with a handle that failed before anybody watched them. Whoever has
+// the handle may still do so; the failure is reported when nobody has it any
+// more (the collector finds out), or when the program ends.
+struct Failure {
+  ProcInfo *info; // not a root
+  int64_t id;
+  std::string reason;
+};
+static SpinLock FailuresLock; // taken after the lock of a ProcInfo
+static std::vector<Failure> Failures;
 static std::atomic<int> CancelPending{0}; // cancelled processes that still run
 
 Worker *currentWorker() { return Here; }
@@ -265,9 +276,32 @@ static void reportBlocked() {
   }
 }
 
+static void reportFailure(int64_t id, const std::string &reason) {
+  Unwatched = true;
+  fflush(stdout);
+  fprintf(stderr, "Doxa runtime error in process %lld: %s\n", (long long)id, reason.c_str());
+}
+
+// Report the failures that nobody can learn of any more: all of them when the
+// program ends, or those whose handle the collector has not marked
+static void reportFailures(bool all) {
+  std::vector<Failure> lost;
+  {
+    Guard G(FailuresLock);
+    auto keep = std::stable_partition(Failures.begin(), Failures.end(),
+                                      [&](const Failure &F) { return !all && heapIsLive(F.info); });
+    lost.assign(std::make_move_iterator(keep), std::make_move_iterator(Failures.end()));
+    Failures.erase(keep, Failures.end());
+  }
+  for (const Failure &F : lost) {
+    reportFailure(F.id, F.reason);
+  }
+}
+
 [[noreturn]] void exitProgram(int code) {
   static std::mutex Once;
   Once.lock(); // the first one ends the program
+  reportFailures(true);
   fflush(stdout);
   if (Profiling) {
     profileReport();
@@ -281,6 +315,7 @@ static void reportBlocked() {
 }
 
 [[noreturn]] void dieWith(const std::string &msg) {
+  reportFailures(true); // first: they may be the cause
   fflush(stdout);
   fprintf(stderr, "Doxa runtime error: %s\n", msg.c_str());
   exitProgram(1);
@@ -293,6 +328,7 @@ static void reportBlocked() {
     reportBlocked();
   }
   if (MainDone) {
+    reportFailures(true);
     exitProgram(Unwatched ? 1 : 0);
   }
   dieWith("deadlock: every process is blocked");
@@ -578,6 +614,7 @@ static void collect() {
       E.shrink_to_fit();
     }
   }
+  reportFailures(false);
   for (Machine *M : Machines) {
     for (auto &K : M->cache) {
       std::fill(std::begin(K), std::end(K), AllocCache());
@@ -1004,7 +1041,6 @@ static void sendLetter(KTerm *chan, KTerm *msg);
     }
     joinChild(P->children.back());
   }
-  bool told = false;
   if (ProcInfo *I = P->info) {
     KTerm *t;
     if (o == Outcome::Failed) {
@@ -1020,17 +1056,16 @@ static void sendLetter(KTerm *chan, KTerm *msg);
       I->ended = true;
       W = I->watchers;
       I->watchers = nullptr;
+      if (o == Outcome::Failed && !W) {
+        Guard F(FailuresLock);
+        Failures.push_back({I, P->id, reason});
+      }
     }
     for (; W; W = W->next) {
-      told = true;
       sendLetter(W->chan, t);
     }
-  }
-  if (o == Outcome::Failed && !told && !P->parent) {
-    // nobody watches it
-    Unwatched = true;
-    fflush(stdout);
-    fprintf(stderr, "Doxa runtime error in process %lld: %s\n", (long long)P->id, reason.c_str());
+  } else if (o == Outcome::Failed && !P->parent) {
+    reportFailure(P->id, reason); // spawned: it cannot be watched
   }
   leave(P, After::End);
   __builtin_unreachable();
@@ -1118,6 +1153,10 @@ void watchProcess(KTerm *process, KTerm *chan) {
         At = &(*At)->next;
       }
       *At = W;
+    } else {
+      Guard F(FailuresLock);
+      Failures.erase(std::remove_if(Failures.begin(), Failures.end(), [&](const Failure &X) { return X.info == I; }),
+                     Failures.end());
     }
   }
   if (ended) {

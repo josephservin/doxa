@@ -44,7 +44,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults data network; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8

@@ -1,0 +1,14 @@
+-- A process that has failed before anybody watches it: whoever has its handle
+-- can still learn of it, and then it is not reported as a failure of the program
+module watch_late.
+accumulate processes.
+type main o.
+type bad int -> o.
+bad N :- X is 10 div N, print X, nl.
+type say outcome -> o.
+say O :- print O, nl.
+main :-
+  start fail P, (after 20), await P O, say O,
+  start (bad 0) P2, (after 20), garbage_collect, await P2 O2, say O2, await P2 O3, say O3,
+  start fail A, start fail B, (after 20), await B OB, say OB, await A OA, say OA,
+  print "end", nl.
