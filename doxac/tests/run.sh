@@ -55,6 +55,8 @@ again fair --workers 3
 again cancel_race --workers 8
 again network --quantum 20 # preemption while a term is decoded
 again many --workers 4
+again data_large --quantum 50 # no --gc-stress: too slow
+again data_large --workers 8 --quantum 100
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}

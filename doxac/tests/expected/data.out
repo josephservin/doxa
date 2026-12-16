@@ -8,9 +8,9 @@ equal
 [pr "be" 2, pr "not" 1, pr "or" 1, pr "to" 2]
 ["be", "not", "or", "to"]
 [2, 1, 1, 2]
-5000
+200
 1
-map [pr 7308 5000]
+map [pr 2694 200]
 array [10, 20, 30]
 array [10, 99, 30]
 array [10, 20, 30]
