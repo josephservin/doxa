@@ -136,6 +136,7 @@ struct Proc {
   SpinLock parkLock;
   Group *group = nullptr;
   bool counted = true; // in Busy
+  bool dontWait = false; // between beginWait and endWait: it has been cancelled
   int noPreempt = 0;
   uint64_t serial = 0; // main: its variables are numbered from 1 on any worker
   unsigned turn = 0; // rotates the choice between enabled branches
@@ -525,26 +526,30 @@ static void leave(Proc *P, After after) {
 // To wait: beginWait, make the process known to those who may wake it, endWait
 // external: the clock or the poller will wake it, so the program is still busy.
 // Returns true if no other process can run any more.
-static bool beginWait(Proc *P, bool external) {
+//
+// A process that is cancelled before it is WAITING is not woken by cancelOne,
+// so it must see that itself (unless it waits although it is cancelled). It
+// does so before it leaves Busy: otherwise Busy could reach 0 when the process
+// that cancelled it ends, and the program would be taken for a deadlock.
+static bool beginWait(Proc *P, bool external, bool evenCancelled = false) {
   P->parkLock.lock();
   P->fired = -1;
-  bool last = false;
   if (!external) {
     P->counted = false;
-    last = --Busy == 0;
   }
   P->state = WAITING; // from here on others may claim it
-  return last;
+  if (!evenCancelled && P->cancelled && claim(P)) {
+    P->counted = true;
+    P->dontWait = true;
+    return false;
+  }
+  return !external && --Busy == 0;
 }
 
 static void endWait(Proc *P) {
-  if (P->cancelled && claim(P)) {
-    // cancelled before it could be found: do not wait
+  if (P->dontWait) {
+    P->dontWait = false;
     P->parkLock.unlock();
-    if (!P->counted) {
-      P->counted = true;
-      ++Busy;
-    }
   } else {
     leave(P, After::Nothing);
   }
@@ -986,17 +991,12 @@ static void joinChild(Proc *P) {
     }
     bool told = Me->cancelled;
     Me->joining = P;
-    bool last = beginWait(Me, false);
+    bool last = beginWait(Me, false, told);
     Me->joinLock.unlock();
     if (last) {
       quiescent();
     }
-    if (told) {
-      leave(Me, After::Nothing);
-      Me->state = IDLE;
-    } else {
-      endWait(Me);
-    }
+    endWait(Me);
   }
   // Its bindings are now this process's to undo
   for (TrailEntry &E : P->trail.entries) {

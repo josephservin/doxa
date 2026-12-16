@@ -52,6 +52,7 @@ for n in patterns procs court logic parallel files miller_patterns faults watch_
 done
 again memory --workers 4 --quantum 1000 --heap-mb 128
 again fair --workers 3
+again cancel_race --workers 8
 again network --quantum 20 # preemption while a term is decoded
 again many --workers 4
 for f in tests/errors/*.k tests/errors/*.doxa; do
