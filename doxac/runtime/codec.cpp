@@ -169,12 +169,19 @@ struct Decoder {
         std::string s = in.substr(at, end - at);
         char *stop;
         errno = 0;
-        KTerm *v = c == 'i' ? k_int(strtoll(s.c_str(), &stop, 10)) : k_float(strtod(s.c_str(), &stop));
+        int64_t i = 0;
+        double d = 0;
+        if (c == 'i') {
+          i = strtoll(s.c_str(), &stop, 10);
+        } else {
+          d = strtod(s.c_str(), &stop);
+        }
+        // before the allocation: another process may run there, and set errno
         if (*stop || (c == 'i' && errno)) {
           return bad("malformed number");
         }
         at = end + 1;
-        *where = v;
+        *where = c == 'i' ? k_int(i) : k_float(d);
         return true;
       }
       std::string name;
