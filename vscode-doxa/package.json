@@ -1,0 +1,79 @@
+{
+  "name": "doxa-language",
+  "displayName": "Doxa Language",
+  "description": "Support for Doxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with doxac, errors on save.",
+  "version": "0.2.0",
+  "publisher": "thelang",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:doxa"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "doxa",
+        "aliases": ["Doxa", "doxa"],
+        "extensions": [".doxa"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "doxa", "scopeName": "source.doxa", "path": "./syntaxes/doxa.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "doxa", "path": "./snippets/doxa.json" }
+    ],
+    "commands": [
+      { "command": "doxa.check", "title": "Doxa: Check File", "icon": "$(check)" },
+      { "command": "doxa.build", "title": "Doxa: Build File", "icon": "$(tools)" },
+      { "command": "doxa.run", "title": "Doxa: Run File", "icon": "$(play)" },
+      { "command": "doxa.emitLLVM", "title": "Doxa: Show LLVM IR" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "doxa.run", "when": "editorLangId == doxa", "group": "navigation" },
+        { "command": "doxa.check", "when": "editorLangId == doxa", "group": "navigation" }
+      ]
+    },
+    "keybindings": [
+      { "command": "doxa.run", "key": "f5", "when": "editorLangId == doxa && !inDebugMode" },
+      { "command": "doxa.build", "key": "shift+f5", "when": "editorLangId == doxa && !inDebugMode" }
+    ],
+    "configuration": {
+      "title": "Doxa Language",
+      "properties": {
+        "doxa.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to doxac. Empty: kc/build/doxac in a workspace folder (or its parent folders), then doxac (or the older kc) on the PATH."
+        },
+        "doxa.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run doxac --check when a Doxa file is saved, and show its errors in the Problems panel."
+        },
+        "doxa.includeDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Extra directories searched for accumulated modules (doxac -I)."
+        }
+      }
+    },
+    "problemMatchers": [
+      {
+        "name": "doxac",
+        "owner": "doxa",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "severity": 3,
+          "message": 4
+        }
+      }
+    ]
+  }
+}

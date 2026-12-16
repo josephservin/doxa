@@ -160,7 +160,7 @@ Resolved the architectural gap where operational multi-agent communication exist
 | `kc/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
 | `dokumentation/` | Language manual and modal/argumentation notes (`klang.md`, `objections-modal.md`, `dizzyideas.md`) |
 | `langsyntax/` | Reference literature PDFs & LaTeX-compatible `.md` conversions (`LanguageInLaw`, Miller & Nadathur, Braüner & de Paiva, Atkinson et al., Meyer et al.) |
-| `vscode-k/` | VS Code syntax highlighting extension for `.doxa` source files |
+| `vscode-doxa/` | VS Code syntax highlighting extension for `.doxa` source files |
 
 ---
 

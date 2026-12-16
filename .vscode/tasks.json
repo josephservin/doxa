@@ -1,10 +1,10 @@
 {
-  // Tasks for K files (Terminal > Run Task...). They work with or without the
-  // K Language extension (vscode-k/); kc's errors go to the Problems panel.
+  // Tasks for Doxa files (Terminal > Run Task...). They work with or without the
+  // Doxa Language extension (vscode-doxa/); doxac's errors go to the Problems panel.
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "K: check file",
+      "label": "Doxa: check file",
       "type": "shell",
       "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}", "--check"],
@@ -17,7 +17,7 @@
       }
     },
     {
-      "label": "K: build file",
+      "label": "Doxa: build file",
       "type": "shell",
       "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}"],
@@ -31,7 +31,7 @@
       }
     },
     {
-      "label": "K: run file",
+      "label": "Doxa: run file",
       "type": "shell",
       "command": "${workspaceFolder}/kc/build/doxac",
       "args": ["${file}", "--run"],
@@ -45,14 +45,14 @@
       }
     },
     {
-      "label": "K: build the compiler",
+      "label": "Doxa: build the compiler",
       "type": "shell",
       "command": "make",
       "options": { "cwd": "${workspaceFolder}/kc" },
       "problemMatcher": "$gcc"
     },
     {
-      "label": "K: run the test suites",
+      "label": "Doxa: run the test suites",
       "type": "shell",
       "command": "make test && make -C ../atkinson test",
       "options": { "cwd": "${workspaceFolder}/kc" },
