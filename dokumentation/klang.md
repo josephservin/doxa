@@ -213,10 +213,15 @@ So `,` means "first this, then that", and `|` means "both at the same time".
 | `bang(C ? X, P)` | a server: for every message on `C`, run a copy of `P` |
 | `nu c\ (P \| Q)` | a private channel `c` shared only by `P` and `Q` |
 
-Each process is a thread, but only one runs at a time; control passes when
-a process waits for a message or finishes. `P | Q` is therefore concurrency
-(interleaved, taking turns), not simultaneous execution on several processor
-cores. Runs are deterministic and repeatable.
+Each process is a thread, but by default only one runs at a time; control
+passes when a process waits for a message or finishes. `P | Q` is therefore
+concurrency (interleaved, taking turns), and runs are deterministic and
+repeatable. Two options of the compiled program change this:
+
+- `--quantum 10000` also interrupts a process after 10000 allocations, so a
+  busy process cannot starve the others (runs remain repeatable);
+- `--workers 8` runs up to 8 processes at the same time, on several processor
+  cores. The order of messages may then differ between runs.
 
 ### A shared state as a process
 
@@ -255,8 +260,9 @@ recursive loop, and each request yields a new state.
 
 - **Synchronous communication.** A send waits until a receiver takes the
   message, as in the π-calculus.
-- **Deterministic runs.** Processes are threads, but only one runs at a
-  time, and control passes when a process blocks. Runs are repeatable.
+- **Deterministic runs.** Processes are threads, but unless the program is
+  started with `--workers` only one runs at a time, and control passes when a
+  process blocks. Runs are repeatable.
 - **Logic inside each process.** A process backtracks and searches as
   ordinary λProlog does. Communication is a side effect: it is not undone on
   backtracking.
@@ -360,7 +366,11 @@ The binders of Doxa's quantifiers and of restriction are abstractions too:
 
 ### Local variables
 
-A variable that occurs only inside abstractions is local to each
+Functions can also be *matched*. In `(abs x\ (app (F x) k)) = (abs y\ (app (app
+y y) k))` unification finds `F = x\ app x x` (higher-order patterns; see the
+language reference, §5).
+
+A variable that occurs only inside predicate abstractions is local to each
 abstraction, as if introduced by `sigma`; a variable that also occurs
 outside every abstraction is shared with the clause:
 

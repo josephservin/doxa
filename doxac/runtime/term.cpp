@@ -1,116 +1,150 @@
 // Terms, unification, the trail, standard order and term printing.
 #include "rt.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
-#include <unordered_map>
+#include <mutex>
+#include <unistd.h>
 
 // ---------------------------------------------------------------------------
-// Allocation: a bump allocator (no garbage collection). Only one process
-// runs at a time, so no locking is needed.
+// Construction. A cell is as long as its tag needs; arguments follow it.
 
-void *k_alloc(size_t n) {
-  static char *Cur = nullptr, *End = nullptr;
-  n = (n + 15) & ~(size_t)15;
-  if (Cur + n > End) {
-    size_t Chunk = n > (1u << 20) ? n : (8u << 20);
-    Cur = (char *)malloc(Chunk);
-    if (!Cur) {
-      k_fatal("out of memory");
-    }
-    End = Cur + Chunk;
-  }
-  void *P = Cur;
-  Cur += n;
-  return P;
-}
+// Constants of pi carry increasing stamps. A variable remembers the stamp of
+// the newest constant that existed when it was created, and may only be bound
+// to terms whose constants are not newer: the scope condition of pi.
+static std::atomic<int64_t> Stamp{0};
 
-[[noreturn]] void k_fatal(const std::string &msg) {
-  fflush(stdout);
-  fprintf(stderr, "Doxa runtime error: %s\n", msg.c_str());
-  exit(1);
-}
+static const size_t SmallCell = offsetof(KTerm, args);
+static const size_t StructCell = offsetof(KTerm, cps);
 
-static KTerm *newTerm(int32_t tag) {
-  KTerm *t = (KTerm *)k_alloc(sizeof(KTerm));
-  memset(t, 0, sizeof(KTerm));
+static KTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
+  KTerm *t = (KTerm *)heapAlloc(H_CELL, size + sizeof(KTerm *) * nargs);
+  memset(t, 0, size + sizeof(KTerm *) * nargs);
   t->tag = tag;
+  if (size > SmallCell) {
+    t->args = (KTerm **)((char *)t + size);
+  }
   return t;
 }
 
-extern "C" KTerm *k_var(void) {
-  KTerm *t = newTerm(T_REF);
+static KTerm *varWithStamp(int64_t stamp) {
+  KTerm *t = newTerm(T_REF, SmallCell);
   t->ref = t;
+  t->stamp = stamp;
+  t->serial = ++currentWorker()->serial;
   return t;
 }
+
+extern "C" KTerm *k_var(void) { return varWithStamp(Stamp.load(std::memory_order_relaxed)); }
 
 extern "C" KTerm *k_int(int64_t v) {
-  KTerm *t = newTerm(T_INT);
+  KTerm *t = newTerm(T_INT, SmallCell);
   t->i = v;
   return t;
 }
 
 extern "C" KTerm *k_float(double v) {
-  KTerm *t = newTerm(T_FLOAT);
+  KTerm *t = newTerm(T_FLOAT, SmallCell);
   t->f = v;
   return t;
 }
 
+static const char *heapString(const char *s, size_t n) {
+  char *c = (char *)heapAlloc(H_DATA, n + 1);
+  memcpy(c, s, n);
+  c[n] = 0;
+  return c;
+}
+
 extern "C" KTerm *k_string(const char *s) {
-  KTerm *t = newTerm(T_STR);
-  size_t n = strlen(s);
-  char *c = (char *)k_alloc(n + 1);
-  memcpy(c, s, n + 1);
+  // the copy is made first: while the cell is built it is on the stack
+  const char *c = heapString(s, strlen(s));
+  KTerm *t = newTerm(T_STR, SmallCell);
   t->name = c;
   return t;
 }
 
-static KTerm *stringTerm(const std::string &s) { return k_string(s.c_str()); }
+KTerm *stringTerm(const std::string &s) { return k_string(s.c_str()); }
 
 extern "C" KTerm *k_atom(const char *name, int32_t tag) {
-  // Constants are shared
+  // Constants are shared and never collected. Names are static strings, so
+  // a small cache by address avoids most look-ups.
+  AtomSlot &C = currentWorker()->atoms[(((uintptr_t)name >> 2) ^ (uintptr_t)tag * 31) & 1023];
+  if (C.name == name && C.tag == tag) {
+    return C.atom;
+  }
+  static std::mutex Mu;
   static std::map<std::pair<std::string, int32_t>, KTerm *> Atoms;
+  std::lock_guard<std::mutex> L(Mu);
   KTerm *&a = Atoms[{name, tag}];
   if (!a) {
-    a = (KTerm *)malloc(sizeof(KTerm));
-    memset(a, 0, sizeof(KTerm));
+    a = (KTerm *)calloc(1, sizeof(KTerm));
     a->tag = T_STRUCT;
     a->name = strdup(name);
     a->ctor = tag;
   }
+  C = {name, tag, a};
   return a;
+}
+
+// A constant equal only to itself
+static KTerm *newConst(const char *name, int64_t stamp) {
+  const char *c = heapString(name, strlen(name));
+  KTerm *t = newTerm(T_STRUCT, StructCell);
+  t->name = c;
+  t->ctor = -1;
+  t->i = stamp;
+  return t;
+}
+
+// pi x\ G: a new constant
+extern "C" KTerm *k_fresh(void) {
+  static std::atomic<int> Counter{0};
+  char buf[32];
+  snprintf(buf, sizeof buf, "c%d", ++Counter);
+  return newConst(buf, ++Stamp);
 }
 
 extern "C" KTerm *k_struct(const char *name, int32_t tag, int32_t arity, KTerm **args) {
   if (arity == 0) {
     return k_atom(name, tag);
   }
-  KTerm *t = newTerm(T_STRUCT);
+  KTerm *t = newTerm(T_STRUCT, StructCell, arity);
   t->name = name;
   t->ctor = tag;
   t->arity = arity;
-  t->args = (KTerm **)k_alloc(sizeof(KTerm *) * arity);
   memcpy(t->args, args, sizeof(KTerm *) * arity);
   return t;
 }
 
-extern "C" KTerm *k_closure(KProc cps, KDirect direct, int32_t arity, int32_t ncap, KTerm **cap) {
-  KTerm *t = newTerm(T_CLOSURE);
+extern "C" KTerm *k_closure(KProc cps, KDirect direct, int32_t arity, int32_t ncap, KTerm **cap, int32_t kind) {
+  KTerm *t = newTerm(T_CLOSURE, sizeof(KTerm), ncap);
   t->cps = cps;
   t->direct = direct;
   t->arity = arity;
   t->ncap = ncap;
+  t->kind = kind;
   if (ncap) {
-    t->args = (KTerm **)k_alloc(sizeof(KTerm *) * ncap);
     memcpy(t->args, cap, sizeof(KTerm *) * ncap);
   }
   return t;
 }
 
-KTerm *k_list(const std::vector<KTerm *> &elems) {
+// F(args), F unbound
+static KTerm *newApp(KTerm *f, int32_t n, KTerm **args) {
+  KTerm *t = newTerm(T_APP, StructCell, n + 1);
+  t->ref = t;
+  t->arity = n + 1;
+  t->args[0] = f;
+  memcpy(t->args + 1, args, sizeof(KTerm *) * n);
+  return t;
+}
+
+KTerm *k_list(const KVec &elems) {
   KTerm *l = k_atom("nil", 0);
   for (size_t i = elems.size(); i-- > 0;) {
     KTerm *a[2] = {elems[i], l};
@@ -119,7 +153,7 @@ KTerm *k_list(const std::vector<KTerm *> &elems) {
   return l;
 }
 
-bool listToVector(KTerm *l, std::vector<KTerm *> &out) {
+bool listToVector(KTerm *l, KVec &out) {
   for (l = deref(l);; l = deref(l->args[1])) {
     if (l->tag != T_STRUCT) {
       return false;
@@ -135,70 +169,27 @@ bool listToVector(KTerm *l, std::vector<KTerm *> &out) {
 }
 
 // ---------------------------------------------------------------------------
-// Unification and the trail
+// The trail
 
-static void bind(KTerm *v, KTerm *t) {
+static bool sameClosure(KTerm *a, KTerm *b);
+
+void bindRaw(KTerm *v, KTerm *t) {
   v->ref = t;
-  currentTrail().push_back(v);
+  currentTrail().push(v);
 }
 
-extern "C" int32_t k_unify(KTerm *a, KTerm *b) {
-  a = deref(a);
-  b = deref(b);
-  if (a == b) {
-    return 1;
-  }
-  if (a->tag == T_REF) {
-    bind(a, b);
-    return 1;
-  }
-  if (b->tag == T_REF) {
-    bind(b, a);
-    return 1;
-  }
-  if (a->tag != b->tag) {
-    return 0;
-  }
-  switch (a->tag) {
-  case T_INT:
-    return a->i == b->i;
-  case T_FLOAT:
-    return a->f == b->f;
-  case T_STR:
-    return !strcmp(a->name, b->name);
-  case T_STRUCT:
-    if (a->arity != b->arity || a->ctor != b->ctor || strcmp(a->name, b->name)) {
-      return 0;
-    }
-    for (int32_t i = 0; i < a->arity; ++i) {
-      if (!k_unify(a->args[i], b->args[i])) {
-        return 0;
-      }
-    }
-    return 1;
-  case T_CHAN:
-    return a->chan == b->chan;
-  case T_CLOSURE:
-    k_fatal("attempt to unify two higher-order values");
-  }
-  return 0;
-}
-
-extern "C" int64_t k_mark(void) { return (int64_t)currentTrail().size(); }
+extern "C" int64_t k_mark(void) { return currentTrail().top; }
 
 extern "C" void k_undo(int64_t mark) {
-  std::vector<KTerm *> &tr = currentTrail();
-  while ((int64_t)tr.size() > mark) {
-    KTerm *v = tr.back();
+  std::vector<TrailEntry> &tr = currentTrail().entries;
+  while (!tr.empty() && tr.back().pos >= mark) {
+    KTerm *v = tr.back().var;
     tr.pop_back();
     v->ref = v;
   }
 }
 
-extern "C" int64_t k_barrier(void) {
-  static int64_t next = 1000;
-  return ++next;
-}
+extern "C" int64_t k_barrier(void) { return (int64_t)nextBarrier(); }
 
 extern "C" int64_t k_ret_barrier(void *env) { return *(int64_t *)env; }
 
@@ -240,12 +231,7 @@ extern "C" int64_t k_call(KTerm *c, KTerm **args, int32_t n, KCont *k) {
   return c->cps(closureArgs(c, args, n), k);
 }
 
-extern "C" int32_t k_call_once(KTerm *c, KTerm **args, int32_t n) {
-  c = deref(c);
-  if (c->tag != T_CLOSURE) {
-    k_fatal("call of a value that is not a closure");
-  }
-  KTerm **all = closureArgs(c, args, n);
+static int32_t callClosure(KTerm *c, KTerm **all) {
   if (c->direct) {
     return c->direct(all);
   }
@@ -254,92 +240,702 @@ extern "C" int32_t k_call_once(KTerm *c, KTerm **args, int32_t n) {
   return c->cps(all, &k) == b;
 }
 
-// ---------------------------------------------------------------------------
-// Ground terms, copying, standard order
+extern "C" int32_t k_call_once(KTerm *c, KTerm **args, int32_t n) {
+  c = deref(c);
+  if (c->tag != T_CLOSURE) {
+    k_fatal("call of a value that is not a closure");
+  }
+  return callClosure(c, closureArgs(c, args, n));
+}
 
-bool isGround(KTerm *t) {
+// ---------------------------------------------------------------------------
+// Abstractions as data
+//
+// A function value X1\ ... Xn\ t is a compiled closure or, when unification
+// computed it, a T_LAM cell: its parameters are constants that occur nowhere
+// else, so substitution cannot capture. Applying a function value that is
+// still unbound gives a T_APP cell, evaluated by deref once it is bound.
+
+// t with the constants from[i] replaced by to[i]
+static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
   t = deref(t);
-  if (t->tag == T_REF) {
+  switch (t->tag) {
+  case T_STRUCT:
+    if (t->arity == 0) {
+      for (int32_t i = 0; isConst(t) && i < n; ++i) {
+        if (t == deref(from[i])) {
+          return to[i];
+        }
+      }
+      return t;
+    }
+    break;
+  case T_LAM:
+    for (int32_t i = 0; i < t->arity; ++i) {
+      for (int32_t j = 0; j < n; ++j) {
+        if (t->args[i] == deref(from[j])) {
+          // another copy of the abstraction binds from[j] itself
+          KVec f, g;
+          for (int32_t k = 0; k < n; ++k) {
+            if (k != j) {
+              f.push_back(from[k]);
+              g.push_back(to[k]);
+            }
+          }
+          return subst(t, n - 1, f.data(), g.data());
+        }
+      }
+    }
+    break;
+  case T_CLOSURE:
+  case T_APP:
+    break;
+  default:
+    return t;
+  }
+  int32_t k = t->tag == T_CLOSURE ? t->ncap : t->tag == T_LAM ? t->arity + 1 : t->arity;
+  KVec a(k);
+  bool changed = false;
+  for (int32_t i = 0; i < k; ++i) {
+    a[i] = subst(t->args[i], n, from, to);
+    changed |= a[i] != deref(t->args[i]);
+  }
+  if (!changed) {
+    return t;
+  }
+  switch (t->tag) {
+  case T_STRUCT:
+    return k_struct(t->name, t->ctor, t->arity, a.data());
+  case T_CLOSURE:
+    return k_closure(t->cps, t->direct, t->arity, t->ncap, a.data(), (int32_t)t->kind);
+  case T_LAM: {
+    KTerm *l = newTerm(T_LAM, StructCell, k);
+    l->arity = t->arity;
+    memcpy(l->args, a.data(), sizeof(KTerm *) * k);
+    return l;
+  }
+  default:
+    return newApp(a[0], k - 1, a.data() + 1);
+  }
+}
+
+// c1\ ... cn\ t, with new parameters for the constants ci
+static KTerm *newLam(int32_t n, KTerm **consts, KTerm *t) {
+  KVec ps(n);
+  for (int32_t i = 0; i < n; ++i) {
+    ps[i] = newConst("x", 0);
+  }
+  KTerm *body = subst(t, n, consts, ps.data());
+  KTerm *l = newTerm(T_LAM, StructCell, n + 1);
+  l->arity = n;
+  for (int32_t i = 0; i < n; ++i) {
+    l->args[i] = ps[i];
+  }
+  l->args[n] = body;
+  return l;
+}
+
+static int32_t params(KTerm *f) { return f->tag == T_LAM ? f->arity : f->arity - f->ncap - 1; }
+
+// The value of F(args): null when the function is undefined there
+static KTerm *applyVal(KTerm *f, KTerm **args, int32_t n) {
+  f = deref(f);
+  if (n == 0) {
+    return f;
+  }
+  if (f->tag == T_REF) {
+    return newApp(f, n, args);
+  }
+  if (f->tag == T_APP) {
+    KVec a(f->args + 1, f->args + f->arity);
+    a.insert(a.end(), args, args + n);
+    return newApp(f->args[0], (int32_t)a.size(), a.data());
+  }
+  if (!isFunVal(f)) {
+    k_fatal("application of a value that is not a function: " + showTerm(f));
+  }
+  int32_t m = params(f);
+  KTerm *r;
+  if (f->tag == T_LAM) {
+    int32_t k = std::min(n, m);
+    r = subst(f->args[m], k, f->args, args);
+    if (n < m) {
+      KTerm *l = newTerm(T_LAM, StructCell, m - n + 1);
+      l->arity = m - n;
+      memcpy(l->args, f->args + n, sizeof(KTerm *) * (m - n));
+      l->args[m - n] = r;
+      return l;
+    }
+  } else {
+    if (n < m) {
+      KVec a(f->args, f->args + f->ncap);
+      a.insert(a.end(), args, args + n);
+      return k_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), (int32_t)f->kind);
+    }
+    KVec a(args, args + m);
+    a.push_back(r = k_var());
+    if (!callClosure(f, closureArgs(f, a.data(), m + 1))) {
+      return nullptr;
+    }
+  }
+  return n > m ? applyVal(r, args + m, n - m) : deref(r);
+}
+
+// The value of a function where it is undefined: equal to nothing
+static KTerm *undefined() { return k_atom("$undefined", -2); }
+static bool isUndefined(KTerm *t) { return t->tag == T_STRUCT && t->ctor == -2; }
+
+// An application met by deref: evaluate it if its function is known now. The
+// value is kept in the cell, and on the trail, like a binding.
+KTerm *normApp(KTerm *t) {
+  KTerm *f = deref(t->args[0]);
+  if (f->tag == T_REF) {
+    return t;
+  }
+  NoPreempt N;
+  KTerm *r = applyVal(f, t->args + 1, t->arity - 1);
+  r = r ? r : undefined();
+  if (r != t) {
+    bindRaw(t, r);
+  }
+  return r;
+}
+
+extern "C" int32_t k_apply(KTerm *f, KTerm **args, int32_t n) {
+  f = deref(f);
+  if (f->tag == T_CLOSURE && f->ncap + n == f->arity) {
+    return callClosure(f, closureArgs(f, args, n));
+  }
+  KTerm *r = applyVal(f, args, n - 1);
+  return r && k_unify(args[n - 1], r);
+}
+
+// ---------------------------------------------------------------------------
+// Unification
+//
+// First-order unification, extended to abstractions by Miller's higher-order
+// patterns: F(c1, ..., cn) = t, where the ci are distinct constants of pi
+// newer than F, has the most general solution F = c1\ ... cn\ t provided the
+// constants of t are visible to F or among the ci.
+
+static void nonPattern(KTerm *a, KTerm *b) {
+  k_fatal("unification outside the higher-order pattern fragment: " + showTerm(a) + " = " + showTerm(b) +
+          "\n  (an unbound function may only be applied to distinct constants introduced by pi)");
+}
+
+struct Solver {
+  KTerm *F;      // the unbound variable being solved
+  int64_t stamp; // what it may contain
+  int32_t n;     // and the constants it is applied to
+  KTerm **cs;
+  bool failPattern = false;
+
+  bool allowed(KTerm *c) const {
+    if (c->i <= stamp) {
+      return true;
+    }
+    for (int32_t i = 0; i < n; ++i) {
+      if (c == cs[i]) {
+        return true;
+      }
+    }
     return false;
   }
-  if (t->tag == T_STRUCT || t->tag == T_CLOSURE) {
-    int32_t n = t->tag == T_STRUCT ? t->arity : t->ncap;
+
+  // Give the variable v the scope of F; what it could see of the ci it keeps
+  // as arguments: v = v'(ci...)
+  void raise(KTerm *v) {
+    KVec vis;
     for (int32_t i = 0; i < n; ++i) {
-      if (!isGround(t->args[i])) {
+      if (cs[i]->i <= v->stamp) {
+        vis.push_back(cs[i]);
+      }
+    }
+    KTerm *w = varWithStamp(stamp);
+    bindRaw(v, vis.empty() ? w : newApp(w, (int32_t)vis.size(), vis.data()));
+  }
+
+  // Make t a possible value for F: no F inside, and only allowed constants
+  bool adjust(KTerm *t) {
+    for (;;) {
+      t = deref(t);
+      switch (t->tag) {
+      case T_REF:
+        if (t == F) {
+          return false;
+        }
+        if (t->stamp > stamp) {
+          raise(t);
+        }
+        return true;
+      case T_STRUCT:
+        if (t->arity == 0) {
+          return !isUndefined(t) && (!isConst(t) || allowed(t));
+        }
+        for (int32_t i = 0; i + 1 < t->arity; ++i) {
+          if (!adjust(t->args[i])) {
+            return false;
+          }
+        }
+        t = t->args[t->arity - 1]; // the tail of a list, without recursion
+        continue;
+      case T_LAM:
+        t = t->args[t->arity];
+        continue;
+      case T_CLOSURE: {
+        int64_t mark = k_mark();
+        bool ok = true;
+        for (int32_t i = 0; i < t->ncap && ok; ++i) {
+          ok = adjust(t->args[i]);
+        }
+        if (ok || t->kind != 2) {
+          return ok;
+        }
+        // The function may ignore what it captures: look at its values
+        k_undo(mark);
+        KVec ps(params(t));
+        for (auto &p : ps) {
+          p = newConst("x", 0);
+        }
+        KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+        if (!r) {
+          return false;
+        }
+        t = r;
+        continue;
+      }
+      case T_APP:
+        return adjustApp(t);
+      default:
+        return true;
+      }
+    }
+  }
+
+  bool adjustApp(KTerm *t) {
+    KTerm *g = deref(t->args[0]);
+    if (g == F) {
+      return false;
+    }
+    if (g->stamp > stamp) {
+      raise(g);
+      t = deref(t);
+      g = deref(t->args[0]);
+    }
+    int32_t m = t->arity - 1;
+    KVec as(t->args + 1, t->args + t->arity), ps(m), kept;
+    bool pruned = false;
+    for (int32_t i = 0; i < m; ++i) {
+      as[i] = deref(as[i]);
+      ps[i] = newConst("x", 0);
+      if (isConst(as[i]) ? allowed(as[i]) : adjust(as[i])) {
+        kept.push_back(ps[i]);
+      } else {
+        // g cannot use this argument, if it is a constant it sees only here
+        for (int32_t j = 0; j < m; ++j) {
+          failPattern |= j != i && deref(as[j]) == as[i];
+        }
+        failPattern |= !isConst(as[i]);
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      KTerm *h = varWithStamp(g->stamp);
+      KTerm *body = kept.empty() ? h : newApp(h, (int32_t)kept.size(), kept.data());
+      bindRaw(g, newLam(m, ps.data(), body));
+    }
+    return !failPattern;
+  }
+};
+
+// Are the arguments of the application t distinct constants newer than F?
+static bool isPattern(KTerm *t, KVec &cs) {
+  KTerm *F = deref(t->args[0]);
+  for (int32_t i = 1; i < t->arity; ++i) {
+    KTerm *c = deref(t->args[i]);
+    if (!isConst(c) || c->i <= F->stamp) {
+      return false;
+    }
+    for (KTerm *d : cs) {
+      if (c == d) {
         return false;
       }
+    }
+    cs.push_back(c);
+  }
+  return true;
+}
+
+// F(cs) = t: 1 solved, 0 no solution, -1 not a pattern
+static int solveApp(KTerm *a, KTerm *t) {
+  KVec cs;
+  if (!isPattern(a, cs)) {
+    return -1;
+  }
+  KTerm *F = deref(a->args[0]);
+  int32_t n = (int32_t)cs.size();
+  if (t->tag == T_APP && deref(t->args[0]) == F) {
+    // F(c...) = F(d...): F ignores the arguments that differ
+    KVec ds, kept;
+    if (!isPattern(t, ds) || ds.size() != cs.size()) {
+      return -1;
+    }
+    for (int32_t i = 0; i < n; ++i) {
+      if (cs[i] == ds[i]) {
+        kept.push_back(cs[i]);
+      }
+    }
+    if ((int32_t)kept.size() < n) {
+      KTerm *h = varWithStamp(F->stamp);
+      bindRaw(F, newLam(n, cs.data(), kept.empty() ? h : newApp(h, (int32_t)kept.size(), kept.data())));
+    }
+    return 1;
+  }
+  Solver S{F, F->stamp, n, cs.data()};
+  if (!S.adjust(t)) {
+    return S.failPattern ? -1 : 0;
+  }
+  bindRaw(F, newLam(n, cs.data(), t));
+  return 1;
+}
+
+// Is the function value t the variable v itself: X1\ ... Xn\ v(X1, ..., Xn)?
+static bool isEta(KTerm *v, KTerm *t) {
+  if (t->tag == T_CLOSURE && t->kind != 2) {
+    return false; // it computes: do not run it on a symbolic argument
+  }
+  int64_t mark = k_mark();
+  KVec ps(params(t));
+  for (auto &p : ps) {
+    p = newConst("x", 0);
+  }
+  KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+  bool ok = r && r->tag == T_APP && deref(r->args[0]) == v && r->arity == (int32_t)ps.size() + 1;
+  for (size_t i = 0; ok && i < ps.size(); ++i) {
+    ok = deref(r->args[i + 1]) == ps[i];
+  }
+  k_undo(mark);
+  return ok;
+}
+
+static int32_t bindVar(KTerm *v, KTerm *t) {
+  if (isFunVal(t) || t->tag == T_APP || v->stamp < Stamp.load(std::memory_order_relaxed)) {
+    NoPreempt N;
+    int64_t mark = k_mark();
+    Solver S{v, v->stamp, 0, nullptr};
+    if (!S.adjust(t)) {
+      k_undo(mark);
+      if (isFunVal(t) && isEta(v, t)) {
+        return 1;
+      }
+      if (S.failPattern) {
+        nonPattern(v, t);
+      }
+      return 0;
+    }
+    t = deref(t);
+  }
+  bindRaw(v, t);
+  return 1;
+}
+
+static int32_t unifyApp(KTerm *a, KTerm *b) {
+  NoPreempt N;
+  int64_t mark = k_mark();
+  if (a->tag == T_APP) {
+    int r = solveApp(a, b);
+    if (r >= 0) {
+      return r;
+    }
+    k_undo(mark);
+  }
+  if (b->tag == T_APP) {
+    int r = solveApp(b, a);
+    if (r >= 0) {
+      return r;
+    }
+    k_undo(mark);
+  }
+  if (compareTerms(a, b) == 0) {
+    return 1;
+  }
+  nonPattern(a, b);
+  return 0;
+}
+
+// The same code with the same captured arguments
+static bool sameClosure(KTerm *a, KTerm *b) {
+  if (a->tag != T_CLOSURE || b->tag != T_CLOSURE || a->cps != b->cps || a->ncap != b->ncap) {
+    return false;
+  }
+  for (int32_t i = 0; i < a->ncap; ++i) {
+    if (compareTerms(a->args[i], b->args[i])) {
+      return false;
     }
   }
   return true;
 }
 
-KTerm *copyTerm(KTerm *t) {
-  t = deref(t);
-  if (t->tag == T_REF) {
-    return k_var();
+// Two functions are equal when they agree on new constants
+static int32_t unifyFun(KTerm *a, KTerm *b) {
+  if (sameClosure(a, b)) {
+    return 1;
   }
-  if (t->tag == T_STRUCT && t->arity) {
-    std::vector<KTerm *> a(t->arity);
-    for (int32_t i = 0; i < t->arity; ++i) {
-      a[i] = copyTerm(t->args[i]);
-    }
-    return k_struct(t->name, t->ctor, t->arity, a.data());
+  KVec cs(std::max(params(a), params(b)));
+  for (auto &c : cs) {
+    c = newConst("x", ++Stamp);
   }
-  if (t->tag == T_CLOSURE && t->ncap) {
-    std::vector<KTerm *> a(t->ncap);
-    for (int32_t i = 0; i < t->ncap; ++i) {
-      a[i] = copyTerm(t->args[i]);
-    }
-    return k_closure(t->cps, t->direct, t->arity, t->ncap, a.data());
-  }
-  return t;
+  KTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
+  KTerm *y = x ? applyVal(b, cs.data(), (int32_t)cs.size()) : nullptr;
+  return y && k_unify(x, y);
 }
 
-int compareTerms(KTerm *a, KTerm *b) {
-  a = deref(a);
-  b = deref(b);
-  if (a == b) {
+// Predicates cannot be inspected: they are equal when they are the same code
+// with the same captured arguments
+static int32_t unifyPred(KTerm *a, KTerm *b) {
+  if (!sameClosure(a, b)) {
+    k_fatal("attempt to unify two higher-order values (two different predicates)");
+  }
+  return 1;
+}
+
+extern "C" int32_t k_unify(KTerm *a, KTerm *b) {
+  for (;;) {
+    a = deref(a);
+    b = deref(b);
+    if (a == b) {
+      return 1;
+    }
+    if (isUndefined(a) || isUndefined(b)) {
+      return 0;
+    }
+    if (a->tag == T_REF) {
+      // between variables, the one with the smaller scope is bound
+      return b->tag == T_REF && b->stamp > a->stamp ? (bindRaw(b, a), 1) : bindVar(a, b);
+    }
+    if (b->tag == T_REF) {
+      return bindVar(b, a);
+    }
+    if (a->tag == T_APP || b->tag == T_APP) {
+      return unifyApp(a, b);
+    }
+    if (isFunVal(a) && isFunVal(b)) {
+      return unifyFun(a, b);
+    }
+    if (a->tag != b->tag) {
+      return 0;
+    }
+    switch (a->tag) {
+    case T_INT:
+      return a->i == b->i;
+    case T_FLOAT:
+      return a->f == b->f;
+    case T_STR:
+      return !strcmp(a->name, b->name);
+    case T_STRUCT:
+      if (a->arity != b->arity || a->ctor != b->ctor || isConst(a) || strcmp(a->name, b->name)) {
+        return 0;
+      }
+      if (a->arity == 0) {
+        return 1;
+      }
+      for (int32_t i = 0; i + 1 < a->arity; ++i) {
+        if (!k_unify(a->args[i], b->args[i])) {
+          return 0;
+        }
+      }
+      {
+        int32_t l = a->arity - 1;
+        a = a->args[l];
+        b = b->args[l];
+      }
+      continue;
+    case T_CHAN:
+    case T_HANDLE:
+      return a->name == b->name;
+    case T_CLOSURE:
+      return unifyPred(a, b);
+    }
     return 0;
   }
-  if (a->tag != b->tag) {
-    return a->tag < b->tag ? -1 : 1;
-  }
-  switch (a->tag) {
-  case T_REF:
-    return a < b ? -1 : 1;
-  case T_INT:
-    return a->i < b->i ? -1 : a->i > b->i ? 1 : 0;
-  case T_FLOAT:
-    return a->f < b->f ? -1 : a->f > b->f ? 1 : 0;
-  case T_STR: {
-    int c = strcmp(a->name, b->name);
-    return c < 0 ? -1 : c > 0 ? 1 : 0;
-  }
-  case T_STRUCT: {
-    if (a->ctor != b->ctor) {
-      return a->ctor < b->ctor ? -1 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// Ground terms, copying, standard order
+
+bool isGround(KTerm *t) {
+  for (;;) {
+    t = deref(t);
+    int32_t n = 0;
+    switch (t->tag) {
+    case T_REF:
+    case T_APP:
+      return false;
+    case T_STRUCT:
+      n = t->arity;
+      break;
+    case T_CLOSURE:
+      n = t->ncap;
+      break;
+    case T_LAM:
+      n = t->arity + 1;
+      break;
+    default:
+      return true;
     }
-    if (a->arity != b->arity) {
-      return a->arity < b->arity ? -1 : 1;
+    if (n == 0) {
+      return true;
     }
-    int c = strcmp(a->name, b->name);
-    if (c) {
-      return c < 0 ? -1 : 1;
-    }
-    for (int32_t i = 0; i < a->arity; ++i) {
-      int r = compareTerms(a->args[i], b->args[i]);
-      if (r) {
-        return r;
+    for (int32_t i = 0; i + 1 < n; ++i) {
+      if (!isGround(t->args[i])) {
+        return false;
       }
     }
+    t = t->args[n - 1];
+  }
+}
+
+KTerm *copyTermWith(KTerm *t, VarMap &vars) {
+  t = deref(t);
+  int32_t n = 0;
+  switch (t->tag) {
+  case T_REF: {
+    for (size_t i = 0; i < vars.size(); i += 2) {
+      if (vars[i] == t) {
+        return vars[i + 1];
+      }
+    }
+    KTerm *v = varWithStamp(t->stamp);
+    vars.push_back(t);
+    vars.push_back(v);
+    return v;
+  }
+  case T_STRUCT:
+  case T_APP:
+    n = t->arity;
+    break;
+  case T_CLOSURE:
+    n = t->ncap;
+    break;
+  case T_LAM:
+    n = t->arity + 1;
+    break;
+  default:
+    return t;
+  }
+  if (n == 0) {
+    return t;
+  }
+  KVec a(n);
+  for (int32_t i = 0; i < n; ++i) {
+    a[i] = copyTermWith(t->args[i], vars);
+  }
+  switch (t->tag) {
+  case T_STRUCT:
+    return k_struct(t->name, t->ctor, n, a.data());
+  case T_APP:
+    return newApp(a[0], n - 1, a.data() + 1);
+  case T_CLOSURE:
+    return k_closure(t->cps, t->direct, t->arity, n, a.data(), (int32_t)t->kind);
+  default: {
+    KTerm *l = newTerm(T_LAM, StructCell, n);
+    l->arity = t->arity;
+    memcpy(l->args, a.data(), sizeof(KTerm *) * n);
+    return l;
+  }
+  }
+}
+
+KTerm *copyTerm(KTerm *t) {
+  VarMap vars;
+  return copyTermWith(t, vars);
+}
+
+template <class T> static int cmp(T a, T b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+int compareTerms(KTerm *a, KTerm *b) {
+  for (;;) {
+    a = deref(a);
+    b = deref(b);
+    if (a == b) {
+      return 0;
+    }
+    if (isFunVal(a) && isFunVal(b)) {
+      if (sameClosure(a, b)) {
+        return 0;
+      }
+      NoPreempt N;
+      KVec cs(std::max(params(a), params(b)));
+      for (auto &c : cs) {
+        c = newConst("x", 0);
+      }
+      KTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
+      KTerm *y = applyVal(b, cs.data(), (int32_t)cs.size());
+      if (!x || !y) {
+        return cmp(x != nullptr, y != nullptr);
+      }
+      a = x;
+      b = y;
+      continue;
+    }
+    if (a->tag != b->tag) {
+      return cmp(a->tag, b->tag);
+    }
+    switch (a->tag) {
+    case T_REF:
+      return cmp(a->serial, b->serial);
+    case T_INT:
+      return cmp(a->i, b->i);
+    case T_FLOAT:
+      return cmp(a->f, b->f);
+    case T_STR:
+      return cmp(strcmp(a->name, b->name), 0);
+    case T_STRUCT:
+      if (a->ctor != b->ctor) {
+        return cmp(a->ctor, b->ctor);
+      }
+      if (a->arity == b->arity) {
+        if (int c = strcmp(a->name, b->name)) {
+          return cmp(c, 0);
+        }
+        if (isConst(a)) {
+          return a->i != b->i ? cmp(a->i, b->i) : cmp((uintptr_t)a, (uintptr_t)b);
+        }
+      }
+      [[fallthrough]];
+    case T_APP: {
+      if (a->arity != b->arity) {
+        return cmp(a->arity, b->arity);
+      }
+      int32_t n = a->arity;
+      for (int32_t i = 0; i + 1 < n; ++i) {
+        if (int r = compareTerms(a->args[i], b->args[i])) {
+          return r;
+        }
+      }
+      if (n == 0) {
+        return 0;
+      }
+      a = a->args[n - 1];
+      b = b->args[n - 1];
+      continue;
+    }
+    case T_HANDLE:
+      if (a->ctor != b->ctor) {
+        return cmp(a->ctor, b->ctor);
+      }
+      [[fallthrough]];
+    case T_CHAN:
+      return cmp(a->i, b->i);
+    case T_CLOSURE: {
+      if (!sameClosure(a, b)) {
+        k_fatal("attempt to compare higher-order values (two different predicates)");
+      }
+      return 0;
+    }
+    }
     return 0;
   }
-  case T_CHAN:
-    return a->chan < b->chan ? -1 : 1;
-  case T_CLOSURE:
-    k_fatal("attempt to compare higher-order values");
-  }
-  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -410,12 +1006,33 @@ static std::string showFloat(double f) {
 
 static std::string showArg(KTerm *t);
 
+// Can a function value be shown as x1\ t? Only if evaluating it on symbolic
+// arguments does nothing but build a term
+static bool printable(KTerm *t) {
+  t = deref(t);
+  if (t->tag == T_LAM) {
+    return true; // its body is shown in turn
+  }
+  if (t->tag != T_CLOSURE) {
+    return true;
+  }
+  if (t->kind != 2) {
+    return false;
+  }
+  for (int32_t i = 0; i < t->ncap; ++i) {
+    if (!printable(t->args[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string showTerm(KTerm *t, bool quoteStrings) {
   t = deref(t);
   switch (t->tag) {
   case T_REF: {
     char buf[32];
-    snprintf(buf, sizeof buf, "_%lu", ((unsigned long)(uintptr_t)t >> 4) % 100000);
+    snprintf(buf, sizeof buf, "_%llu", (unsigned long long)t->serial);
     return buf;
   }
   case T_INT:
@@ -425,11 +1042,41 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
   case T_STR:
     return quoteStrings ? quoteString(t->name) : std::string(t->name);
   case T_CLOSURE:
-    return "<<closure>>";
+  case T_LAM: {
+    if (!printable(t)) {
+      return "<<closure>>";
+    }
+    NoPreempt N;
+    static thread_local int Depth = 0;
+    int64_t mark = k_mark();
+    std::string s;
+    KVec ps(params(t));
+    for (auto &p : ps) {
+      std::string x = "x" + std::to_string(++Depth);
+      p = newConst(x.c_str(), 0);
+      s += x + "\\ ";
+    }
+    KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+    s += r ? showTerm(r) : "fail";
+    Depth -= (int)ps.size();
+    k_undo(mark);
+    return s;
+  }
+  case T_APP: {
+    std::string s = showArg(t->args[0]);
+    for (int32_t i = 1; i < t->arity; ++i) {
+      s += " " + showArg(t->args[i]);
+    }
+    return s;
+  }
   case T_CHAN: {
     char buf[32];
     snprintf(buf, sizeof buf, "<<channel %d>>", (int)t->i);
     return buf;
+  }
+  case T_HANDLE: {
+    static const char *Kinds[] = {"process", "socket", "listener"};
+    return std::string("<<") + Kinds[t->ctor] + " " + std::to_string(t->i) + ">>";
   }
   case T_STRUCT:
     break;
@@ -443,6 +1090,21 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
     }
     if (!(r->tag == T_STRUCT && r->arity == 0 && !strcmp(r->name, "nil"))) {
       s += " | " + showTerm(r);
+    }
+    return s + "]";
+  }
+  if (t->arity == 0 && !strcmp(t->name, "$map")) {
+    return "map []";
+  }
+  if (isMap(t) || isArray(t)) {
+    KVec xs;
+    bool map = isMap(t);
+    map ? mapItems(t, xs) : arrayItems(t, xs);
+    std::string s = map ? "map [" : "array [";
+    for (size_t i = 0; i < xs.size(); ++i) {
+      s += i ? ", " : "";
+      s += map ? "pr " + showArg(xs[i]) + " " + showArg(xs[i + 1]) : showTerm(xs[i]);
+      i += map;
     }
     return s + "]";
   }
@@ -470,10 +1132,8 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
 // An argument of an application: compound terms are parenthesised
 static std::string showArg(KTerm *t) {
   t = deref(t);
-  bool compound = (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name, "::") && strcmp(t->name, "{}")) ||
+  bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name, "::") && strcmp(t->name, "{}")) ||
                   (t->tag == T_INT && t->i < 0) || (t->tag == T_FLOAT && t->f < 0);
   std::string s = showTerm(t);
   return compound ? "(" + s + ")" : s;
 }
-
-KTerm *showAsString(KTerm *t) { return stringTerm(showTerm(t)); }

@@ -1,0 +1,31 @@
+-- Processes in parallel (run with --workers; the results do not depend on
+-- the order in which processes run).
+module parallel.
+accumulate lists.
+
+type fib  int -> int -> o.
+fib N F :- (N < 2 -> F = N ; A is N - 1, B is N - 2, fib A X, fib B Y, F is X + Y).
+
+-- a farm: workers take jobs from one channel and answer on another
+type worker  channel int -> channel (pair int int) -> o.
+worker Jobs Out :- Jobs ? N, fib N F, Out ! pr N F, worker Jobs Out.
+type start  int -> channel int -> channel (pair int int) -> o.
+start N Jobs Out :- (N = 0 -> true ; spawn (worker Jobs Out), M is N - 1, start M Jobs Out).
+type feed  list int -> channel int -> o.
+feed nil _.
+feed (N :: Ns) Jobs :- Jobs ! N, feed Ns Jobs.
+type gather  int -> channel (pair int int) -> list (pair int int) -> o.
+gather N Out L :- (N = 0 -> L = [] ; Out ? P, M is N - 1, gather M Out L0, L = [P | L0]).
+
+type upto  int -> int -> list int -> o.
+upto I N L :- (I > N -> L = [] ; J is I + 1, upto J N L0, L = [I | L0]).
+
+-- (the last line of main: conjuncts that share an unbound variable run one at
+-- a time)
+main :-
+    upto 1 18 Ns,
+    nu jobs\ nu out\ (
+      start 6 jobs out, spawn (feed Ns jobs),
+      gather 18 out Ps, sort Ps Sorted, print Sorted, nl),
+    (fib 20 A | fib 21 B | fib 22 C), print [A, B, C], nl,
+    L = [X, Y, Z], (X = 1 | Y = 2 | Z = 3), print L, nl.

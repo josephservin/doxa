@@ -1,0 +1,47 @@
+map []
+map [pr "a" 1, pr "b" 2, pr "c" 3]
+1
+no z
+map [pr "a" 1, pr "c" 3]
+map [pr "a" 1, pr "b" 2, pr "c" 3]
+equal
+[pr "be" 2, pr "not" 1, pr "or" 1, pr "to" 2]
+["be", "not", "or", "to"]
+[2, 1, 1, 2]
+5000
+1
+map [pr 7308 5000]
+array [10, 20, 30]
+array [10, 99, 30]
+array [10, 20, 30]
+no element 3
+array ok
+pr 1025 7175
+{"a":[1,-2.5,1000.0,true,null,"x\né😀"],"b":{},"c":[]}
+JSON, line 1: expected , or ]
+JSON, line 1: expected :
+JSON, line 1: expected a value
+JSON, line 1: text after the value
+1e+20
+jstr "Ann"
+{
+  "user": {
+    "name": "Ann"
+  }
+}
+2026-12-16: weekday 3, day 20803; 100 days later 2027-03-26
+2024-02-29: weekday 4, day 19782; 100 days later 2024-06-08
+2023-02-29: no such date
+1969-12-31: weekday 3, day -1; 100 days later 1970-04-10
+1600-03-01: weekday 3, day -135080; 100 days later 1600-06-09
+1797413405000
+"2026-12-16T09:30:05"
+same
+datetime (date 1969 12 31) 23 59 59
+"c5:group2;s4:a:b;c2:::2;c6:circle1;r0x1.999999999999ap-4;c2:::2;c3:box2;i-3;i4;c2:::2;c2:at2;c2:pr2;i1;i2;c5:group2;s0:c3:nil0;c3:nil0;"
+same
+decode_term: a term of another type at byte 10
+decode_term: a term of another type at byte 11
+decode_term: unexpected constructor cube/0 at byte 9
+decode_term: text after the term at byte 14
+"c2:::2;c2:pr2;i1;s1:xc3:nil0;"

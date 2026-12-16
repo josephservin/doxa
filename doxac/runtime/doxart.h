@@ -14,8 +14,13 @@
  *   committed calls). Procedures with at most one solution also have a
  *   direct entry  int32_t proc_d(KTerm **args)  returning 1 (success) or 0.
  *
- *   Processes (the pi-calculus layer) are threads scheduled cooperatively:
- *   exactly one runs at a time, so execution is deterministic.
+ *   Processes (the pi-calculus layer) are coroutines with their own C stack. By
+ *   default exactly one runs at a time and execution is deterministic; see
+ *   sched.cpp for preemption (--quantum) and parallelism (--workers).
+ *
+ *   Memory is reclaimed by a conservative, non-moving mark-sweep collector
+ *   (heap.cpp): pointers to terms may be kept on the C stack and in memory
+ *   from k_alloc, but not in malloc'ed memory.
  */
 #ifndef DOXART_H
 #define DOXART_H
@@ -42,7 +47,9 @@ KTerm *k_float(double v);
 KTerm *k_string(const char *s);
 KTerm *k_atom(const char *name, int32_t tag);
 KTerm *k_struct(const char *name, int32_t tag, int32_t arity, KTerm **args);
-KTerm *k_closure(KProc cps, KDirect direct, int32_t arity, int32_t ncap, KTerm **cap);
+/* kind: 0 a predicate; 1 a function (its result is the last argument);
+   2 a function whose body only builds a term, so it can be inspected */
+KTerm *k_closure(KProc cps, KDirect direct, int32_t arity, int32_t ncap, KTerm **cap, int32_t kind);
 
 /* unification and backtracking */
 int32_t k_unify(KTerm *a, KTerm *b);
@@ -54,6 +61,15 @@ int64_t k_ret_barrier(void *env); /* a continuation returning *(int64_t *)env */
 /* higher-order calls: the closure's captured arguments come first */
 int64_t k_call(KTerm *closure, KTerm **args, int32_t n, KCont *k);
 int32_t k_call_once(KTerm *closure, KTerm **args, int32_t n);
+/* F(X1, ..., Xn-1) = Xn for a function value F, which may be unbound */
+int32_t k_apply(KTerm *fn, KTerm **args, int32_t n);
+
+/* last calls: a procedure with at most one solution returns 0 (failure),
+   1 (success) or 2 after k_tail: the call recorded there is its result.
+   k_run performs such calls in a loop, so the C stack does not grow. */
+typedef int64_t (*KTailFn)(KTerm **args);
+int64_t k_tail(KTailFn fn, KTerm **args, int32_t n);
+int32_t k_run(KTailFn fn, KTerm **args);
 
 /* the i-th argument of a structure */
 KTerm *k_arg(KTerm *t, int32_t i);
@@ -73,13 +89,16 @@ void k_det_failed(const char *proc);
 /* program entry: runs the first solution of main in the main process */
 int k_main(int argc, char **argv, KDirect main_proc);
 
-/* pi-calculus: guarded choice. kinds[i]: 0 receive, 1 send, 2 tau.
-   Returns the index of the branch that fired; a receive unifies msgs[i]. */
+/* pi-calculus: guarded choice. kinds[i]: 0 receive, 1 send, 2 tau, 3 after
+   msgs[i] milliseconds. Returns the index of the branch that fired; a receive
+   unifies msgs[i]. -1: every branch receives on a closed channel. */
 int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **msgs);
 
 /* parallel conjunction: run fn(frame) as a process; join waits for it */
-void *k_par_spawn(int64_t (*fn)(void *), void *frame);
-void k_par_join(void *handle);
+/* (shared: the n variables it has in common with the rest of the clause) */
+void *k_par_spawn(int64_t (*fn)(void *), void *frame, int32_t n, KTerm **shared);
+/* returns, from the last join, whether all the conjuncts succeeded */
+int32_t k_par_join(void *handle);
 
 #ifdef __cplusplus
 }

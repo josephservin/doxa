@@ -159,6 +159,12 @@ std::string Goal::str() const {
     return "call(" + args(Args) + ")";
   case Select:
     return "select(...)";
+  case Pi:
+    return "pi [...] " + Sub[0]->str();
+  case Assume:
+    return "(... => " + Sub[0]->str() + ")";
+  case NewVars:
+    return "true";
   }
   return "?";
 }

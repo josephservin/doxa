@@ -5,6 +5,7 @@
 doxac/build/
 atkinson/build/
 case_study/build/
+proofs/.lake/
 build_logs/
 
 # source papers and books (copyrighted; kept local)

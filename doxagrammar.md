@@ -865,4 +865,4 @@ defendant) has been achieved. Larger programs: `atkinson/diet.doxa`,
 |---|---|
 | To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
 | To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; agents |
-| Not included | higher-order unification (abstractions are functions that can be applied but not matched); the cut (`!` is output; use `once` or if-then-else) |
+| Not included | higher-order unification beyond the pattern fragment (an unbound function applied to anything but distinct `pi` constants cannot be matched); the cut (`!` is output; use `once` or if-then-else) |

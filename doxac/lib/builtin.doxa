@@ -9,6 +9,9 @@ kind list     type -> type.
 kind pair     type -> type -> type.
 kind channel  type -> type.        -- a pi-calculus name carrying values of type A
 kind poly     type.                -- an argument of printf / format
+kind typerep  type -> type.        -- a description of a type, for the runtime.
+                                   -- The compiler supplies an argument typerep A
+                                   -- that a call leaves out at the end
 
 type nil   list A.
 type ::    A -> list A -> list A.
@@ -75,6 +78,16 @@ foreign "k_str_format"     format        : string -> list poly -> string.
 foreign "k_str_to_int"     string_to_int (in, out) semidet : string -> int -> o.
 foreign "k_str_to_float"   string_to_real (in, out) semidet : string -> real -> o.
 
+-- split Sep S Parts: the pieces of S between the occurrences of Sep; with
+-- Sep = "", its characters. lines_of S: the lines of a text.
+foreign "k_str_split"      split         : string -> string -> list string.
+foreign "k_str_lines"      lines_of      : string -> list string.
+foreign "k_str_trim"       trim          : string -> string.
+-- substring S From Length (positions count bytes from 0)
+foreign "k_str_sub"        substring     : string -> int -> int -> string.
+-- string_index Sub S I: I is the position of the first Sub in S, if any
+foreign "k_str_index"      string_index (in, in, out) semidet : string -> string -> int -> o.
+
 -- ---------------------------------------------------------------------------
 -- Output
 
@@ -85,6 +98,26 @@ foreign "k_io_write"        write   : A -> o.
 foreign "k_io_nl"           nl      : o.
 foreign "k_io_format"       printf  : string -> list poly -> o.
 foreign "k_io_flush"        flush   : o.
+
+-- ---------------------------------------------------------------------------
+-- Input, files and the environment. An operation that cannot be done fails,
+-- and io_error Msg then says why.
+
+-- read_line L: the next line of the standard input; fails at its end
+foreign "k_io_read_line"    read_line (out) semidet : string -> o.
+-- read_file Name Text, write_file Name Text, append_file Name Text
+foreign "k_io_read_file"    read_file (in, out) semidet : string -> string -> o.
+foreign "k_io_write_file"   write_file (in, in) semidet : string -> string -> o.
+foreign "k_io_append_file"  append_file (in, in) semidet : string -> string -> o.
+foreign "k_io_file_exists"  file_exists (in) semidet : string -> o.
+foreign "k_io_error"        io_error (out) : string -> o.
+-- program_args As: the command-line arguments (without runtime options)
+foreign "k_args"            program_args (out) : list string -> o.
+foreign "k_getenv"          getenv (in, out) semidet : string -> string -> o.
+-- halt Status: end the whole program
+foreign "k_exit"            halt : int -> o.
+-- garbage_collect: collect now (the runtime does so by itself when needed)
+foreign "k_gc"              garbage_collect : o.
 
 -- error Msg: stop the program with a message
 foreign "k_error"           error   : string -> o.

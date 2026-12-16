@@ -3,7 +3,7 @@
   "displayName": "Doxa Language",
   "description": "Support for Doxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with doxac, errors on save.",
   "version": "0.2.0",
-  "publisher": "thelang",
+  "publisher": "doxa",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Snippets"],

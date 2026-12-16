@@ -1,0 +1,49 @@
+-- processes: starting, watching and cancelling processes; buffered channels.
+--
+--   start P Pid            as spawn P, with a handle for the process
+--   watch Pid C            its outcome will be sent on C
+--   await Pid Outcome      wait for it
+--   cancel Pid             end it, and the processes it has spawned
+--
+-- A process that fails, or makes an error, ends alone: whoever watches it
+-- learns of it. If nobody does, the runtime reports it on the standard error
+-- output, and the exit status of the program will be 1.
+module processes.
+
+kind process  type.
+kind outcome  type.
+type finished   outcome.
+type failed     string -> outcome.    -- why
+type cancelled  outcome.
+
+foreign "k_start"         start (in, out) : o -> process -> o.
+foreign "k_watch"         watch (in, in) : process -> channel outcome -> o.
+foreign "k_cancel"        cancel (in) : process -> o.
+
+-- buffered N C: a channel that holds up to N messages that nobody has received
+-- yet: a sender waits only when it is full
+foreign "k_new_buffered"  buffered (in, out) : int -> channel A -> o.
+-- close C: no more messages. Receiving fails once C is closed and empty;
+-- sending on it is an error
+foreign "k_close"         close (in) : channel A -> o.
+
+type await  process -> outcome -> o.
+await P O :- new_channel C, watch P C, C ? O.
+
+-- within Ms G: G, unless it takes more than Ms milliseconds; then it fails,
+-- and everything that G has started is cancelled. G is run as a process of its
+-- own: it cannot bind variables (let it send its results).
+type within  int -> o -> o.
+within Ms G :-
+    start G P, new_channel C, watch P C,
+    (C ? O, O = finished) + (after Ms, cancel P, fail).
+
+-- supervise N G: run G; when it fails, again, up to N more times
+type supervise  int -> o -> outcome -> o.
+supervise N G O :-
+    start G P, await P O1,
+    (O1 = failed _, N > 0 -> N1 is N - 1, supervise N1 G O ; O = O1).
+
+-- each C P: P X for every X received on C, until C is closed
+type each  channel A -> (A -> o) -> o.
+each C P :- (C ? X -> P X, each C P ; true).

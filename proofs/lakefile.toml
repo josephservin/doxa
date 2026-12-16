@@ -1,0 +1,5 @@
+name = "doxa-proofs"
+defaultTargets = ["DoxaProofs"]
+
+[[lean_lib]]
+name = "DoxaProofs"

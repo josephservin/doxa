@@ -26,6 +26,10 @@ struct Term {
   int ProcIx = 0;                 // RClosure: the procedure (mode) captured
   std::shared_ptr<struct Lambda> Lam; // RLambda, and RIte: Body = condition, Params = then, else
 
+  // The term as read. If a goal is expected here, the type checker makes it an
+  // abstraction without parameters
+  TermP Raw;
+
   static TermP var(const std::string &N, int Line);
   static TermP atom(const std::string &N, int Line);
   static TermP app(const std::string &N, std::vector<TermP> Args, int Line);

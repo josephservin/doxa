@@ -4,10 +4,13 @@
 #include "rt.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <unistd.h>
 
 #define KFN extern "C" int32_t
 
@@ -41,6 +44,14 @@ static const char *S(KTerm *t) {
 static int32_t retI(KTerm *out, int64_t v) { return k_unify(out, k_int(v)); }
 static int32_t retF(KTerm *out, double v) { return k_unify(out, k_float(v)); }
 static int32_t retS(KTerm *out, const std::string &v) { return k_unify(out, k_string(v.c_str())); }
+
+// Standard order. While sorting moves the elements through memory that the
+// collector does not scan, a second vector keeps them alive.
+static void sortTerms(KVec &xs) {
+  KVec keep(xs);
+  std::stable_sort(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) < 0; });
+  __asm__ volatile("" : : "r"(keep.data()) : "memory");
+}
 
 // ---------------------------------------------------------------------------
 // builtin
@@ -159,7 +170,7 @@ KFN k_str_to_float(KTerm **a) {
   return retF(a[1], v);
 }
 KFN k_str_join(KTerm **a) {
-  std::vector<KTerm *> xs;
+  KVec xs;
   if (!listToVector(a[1], xs)) {
     k_fatal("join_list: not a list");
   }
@@ -170,7 +181,7 @@ KFN k_str_join(KTerm **a) {
   return retS(a[2], r);
 }
 KFN k_str_append_list(KTerm **a) {
-  std::vector<KTerm *> xs;
+  KVec xs;
   listToVector(a[0], xs);
   std::string r;
   for (auto x : xs) {
@@ -198,7 +209,7 @@ KFN k_str_pad_left(KTerm **a) {
 
 // format Fmt [s S, i I, r R]
 static std::string format(const char *fmt, KTerm *args) {
-  std::vector<KTerm *> xs;
+  KVec xs;
   if (!listToVector(args, xs)) {
     k_fatal("format: the arguments are not a list");
   }
@@ -235,8 +246,13 @@ static std::string format(const char *fmt, KTerm *args) {
       if (strcmp(ctor, "s")) {
         k_fatal("format: %s needs s(String)");
       }
-      snprintf(buf, sizeof buf, (spec + "s").c_str(), S(v));
-      break;
+      {
+        std::string f = spec + "s";
+        std::string big((size_t)snprintf(nullptr, 0, f.c_str(), S(v)) + 1, 0);
+        snprintf(&big[0], big.size(), f.c_str(), S(v));
+        out += big.c_str();
+      }
+      continue;
     case 'd':
     case 'i':
       if (strcmp(ctor, "i")) {
@@ -291,11 +307,137 @@ KFN k_io_flush(KTerm **a) {
 }
 
 // ---------------------------------------------------------------------------
+// Input and files. A failed operation fails; io_error tells why.
+
+int32_t ioFail(const std::string &what) {
+  ioError() = what;
+  return 0;
+}
+
+KFN k_io_error(KTerm **a) { return retS(a[0], ioError()); }
+
+KFN k_io_read_file(KTerm **a) {
+  std::string name = S(a[0]), s, err;
+  blockingCall([&] {
+    FILE *f = fopen(name.c_str(), "rb");
+    if (!f) {
+      err = strerror(errno);
+      return;
+    }
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) {
+      s.append(buf, n);
+    }
+    if (ferror(f)) {
+      err = strerror(errno);
+    }
+    fclose(f);
+  });
+  if (!err.empty()) {
+    return ioFail(name + ": " + err);
+  }
+  if (s.find('\0') != std::string::npos) {
+    return ioFail(name + ": not a text file");
+  }
+  return retS(a[1], s);
+}
+
+static int32_t writeFile(KTerm **a, const char *mode) {
+  std::string name = S(a[0]), s = S(a[1]), err;
+  blockingCall([&] {
+    FILE *f = fopen(name.c_str(), mode);
+    if (!f) {
+      err = strerror(errno);
+      return;
+    }
+    if (fwrite(s.data(), 1, s.size(), f) != s.size()) {
+      err = strerror(errno);
+    }
+    if (fclose(f) && err.empty()) {
+      err = strerror(errno);
+    }
+  });
+  return err.empty() ? 1 : ioFail(name + ": " + err);
+}
+KFN k_io_write_file(KTerm **a) { return writeFile(a, "wb"); }
+KFN k_io_append_file(KTerm **a) { return writeFile(a, "ab"); }
+KFN k_io_file_exists(KTerm **a) { return access(S(a[0]), F_OK) == 0; }
+
+KFN k_args(KTerm **a) {
+  KVec xs;
+  for (auto &s : ProgramArgs) {
+    xs.push_back(stringTerm(s));
+  }
+  return k_unify(a[0], k_list(xs));
+}
+KFN k_getenv(KTerm **a) {
+  const char *v = getenv(S(a[0]));
+  return v && retS(a[1], v);
+}
+KFN k_exit(KTerm **a) { exitProgram((int)I(a[0])); }
+KFN k_gc(KTerm **a) {
+  gcSafepoint(true);
+  return 1;
+}
+
+// split Sep S Parts: Parts are the pieces of S between occurrences of Sep;
+// with Sep = "", the characters of S (UTF-8 sequences stay together)
+KFN k_str_split(KTerm **a) {
+  std::string sep = S(a[0]), s = S(a[1]);
+  KVec xs;
+  if (sep.empty()) {
+    for (size_t i = 0; i < s.size();) {
+      size_t j = i + 1;
+      while (j < s.size() && ((unsigned char)s[j] & 0xC0) == 0x80) {
+        ++j;
+      }
+      xs.push_back(stringTerm(s.substr(i, j - i)));
+      i = j;
+    }
+  } else {
+    size_t i = 0;
+    for (size_t j; (j = s.find(sep, i)) != std::string::npos; i = j + sep.size()) {
+      xs.push_back(stringTerm(s.substr(i, j - i)));
+    }
+    xs.push_back(stringTerm(s.substr(i)));
+  }
+  return k_unify(a[2], k_list(xs));
+}
+// the lines of a text; a final newline does not start another line
+KFN k_str_lines(KTerm **a) {
+  std::string s = S(a[0]);
+  KVec xs;
+  for (size_t i = 0; i < s.size();) {
+    size_t j = s.find('\n', i);
+    size_t e = j == std::string::npos ? s.size() : j;
+    xs.push_back(stringTerm(s.substr(i, e - i - (e > i && s[e - 1] == '\r'))));
+    i = e + 1;
+  }
+  return k_unify(a[1], k_list(xs));
+}
+KFN k_str_trim(KTerm **a) {
+  std::string s = S(a[0]);
+  const char *ws = " \t\r\n";
+  size_t i = s.find_first_not_of(ws);
+  return retS(a[1], i == std::string::npos ? "" : s.substr(i, s.find_last_not_of(ws) - i + 1));
+}
+KFN k_str_index(KTerm **a) {
+  const char *s = S(a[1]), *p = strstr(s, S(a[0]));
+  return p && retI(a[2], p - s);
+}
+KFN k_str_sub(KTerm **a) {
+  std::string s = S(a[0]);
+  int64_t from = std::max<int64_t>(I(a[1]), 0), n = std::max<int64_t>(I(a[2]), 0);
+  return retS(a[3], from >= (int64_t)s.size() ? "" : s.substr((size_t)from, (size_t)n));
+}
+
+// ---------------------------------------------------------------------------
 // solutions
 
 struct Collect {
   KTerm *var;
-  std::vector<KTerm *> sols;
+  KVec sols;
 };
 
 static int64_t collect(void *env) {
@@ -304,7 +446,7 @@ static int64_t collect(void *env) {
   return 0; // ask for more solutions
 }
 
-static std::vector<KTerm *> allSolutions(KTerm *closure) {
+static KVec allSolutions(KTerm *closure) {
   Collect c{k_var(), {}};
   int64_t m = k_mark();
   KCont k = {collect, &c};
@@ -316,8 +458,8 @@ static std::vector<KTerm *> allSolutions(KTerm *closure) {
 }
 
 KFN k_solutions(KTerm **a) {
-  std::vector<KTerm *> xs = allSolutions(a[0]);
-  std::stable_sort(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) < 0; });
+  KVec xs = allSolutions(a[0]);
+  sortTerms(xs);
   xs.erase(std::unique(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) == 0; }),
            xs.end());
   return k_unify(a[1], k_list(xs));
@@ -329,20 +471,20 @@ KFN k_unsorted_solutions(KTerm **a) { return k_unify(a[1], k_list(allSolutions(a
 // list
 
 KFN k_list_sort(KTerm **a) {
-  std::vector<KTerm *> xs;
+  KVec xs;
   if (!listToVector(a[0], xs)) {
     k_fatal("sort: not a list");
   }
-  std::stable_sort(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) < 0; });
+  sortTerms(xs);
   return k_unify(a[1], k_list(xs));
 }
 
 KFN k_list_sort_and_remove_dups(KTerm **a) {
-  std::vector<KTerm *> xs;
+  KVec xs;
   if (!listToVector(a[0], xs)) {
     k_fatal("sort_and_remove_dups: not a list");
   }
-  std::stable_sort(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) < 0; });
+  sortTerms(xs);
   xs.erase(std::unique(xs.begin(), xs.end(), [](KTerm *x, KTerm *y) { return compareTerms(x, y) == 0; }),
            xs.end());
   return k_unify(a[1], k_list(xs));
@@ -351,20 +493,18 @@ KFN k_list_sort_and_remove_dups(KTerm **a) {
 // ---------------------------------------------------------------------------
 // pi: channels and processes
 
-KFN k_new_channel(KTerm **a) { return k_unify(a[0], newChannel()); }
+KFN k_new_channel(KTerm **a) { return k_unify(a[0], newChannel(0)); }
 
 KFN k_send(KTerm **a) {
   int32_t kinds[1] = {1};
   KTerm *chans[1] = {a[0]}, *msgs[1] = {a[1]};
-  k_select(1, kinds, chans, msgs);
-  return 1;
+  return k_select(1, kinds, chans, msgs) == 0;
 }
 
 KFN k_receive(KTerm **a) {
   int32_t kinds[1] = {0};
   KTerm *chans[1] = {a[0]}, *msgs[1] = {a[1]};
-  k_select(1, kinds, chans, msgs);
-  return 1;
+  return k_select(1, kinds, chans, msgs) == 0;
 }
 
 KFN k_spawn(KTerm **a) {
@@ -377,4 +517,28 @@ KFN k_stop(KTerm **a) { stopProcess(); }
 KFN k_channel_id(KTerm **a) {
   KTerm *c = deref(a[0]);
   return retI(a[1], c->i);
+}
+
+// ---------------------------------------------------------------------------
+// processes
+
+KFN k_start(KTerm **a) { return k_unify(a[1], startProcess(a[0])); }
+KFN k_watch(KTerm **a) {
+  watchProcess(a[0], a[1]);
+  return 1;
+}
+KFN k_cancel(KTerm **a) {
+  cancelProcess(a[0]);
+  return 1;
+}
+KFN k_new_buffered(KTerm **a) {
+  int64_t n = I(a[0]);
+  if (n < 0) {
+    k_fatal("buffered: the capacity is negative");
+  }
+  return k_unify(a[1], newChannel(n));
+}
+KFN k_close(KTerm **a) {
+  closeChannel(a[0]);
+  return 1;
 }

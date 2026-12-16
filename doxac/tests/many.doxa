@@ -1,0 +1,9 @@
+-- A chain of many processes: each takes a number and passes it on, plus one
+module many.
+type main o.
+type chain channel int -> channel int -> o.
+chain In Out :- In ? X, Y is X + 1, Out ! Y.
+type build int -> channel int -> channel int -> o.
+build N First Last :- (N = 0 -> Last = First ; new_channel C, spawn (chain First C), M is N - 1, build M C Last).
+main :- program_args As, (As = [A | _], string_to_int A N -> true ; N = 20000),
+  new_channel C, build N C L, C ! 0, L ? X, print X, nl.

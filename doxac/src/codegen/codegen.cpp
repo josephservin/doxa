@@ -38,11 +38,12 @@ FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
       {"k_var", "p"},          {"k_int", "pl"},           {"k_float", "pd"},
       {"k_string", "pp"},      {"k_atom", "ppi"},         {"k_struct", "ppiip"},
-      {"k_closure", "pppiip"}, {"k_unify", "ipp"},        {"k_mark", "l"},
+      {"k_closure", "pppiipi"}, {"k_unify", "ipp"},        {"k_mark", "l"},
       {"k_undo", "vl"},        {"k_barrier", "l"},        {"k_ret_barrier", "lp"},
+      {"k_apply", "ippi"}, {"k_tail", "lppi"}, {"k_run", "ipp"},
       {"k_call", "lppip"},     {"k_call_once", "ippi"},   {"k_det_failed", "vp"},
-      {"k_main", "iipp"},      {"k_select", "iippp"},     {"k_par_spawn", "ppp"},
-      {"k_par_join", "vp"},    {"k_fresh", "p"},
+      {"k_main", "iipp"},      {"k_select", "iippp"},     {"k_par_spawn", "pppip"},
+      {"k_par_join", "ip"},    {"k_fresh", "p"},
       {"k_ctx_get", "p"},      {"k_ctx_set", "vp"},       {"k_assume", "vpp"},
       {"k_assumed", "lppip"},
   };
@@ -76,6 +77,58 @@ Constant *cstr(const std::string &S) {
   return C;
 }
 
+// How the runtime may treat a closure of F (see k_closure): 2 when its code
+// is a single clause that only builds a term
+int closureKind(const PredDecl *F) {
+  if (!F->IsLambda || !F->FuncValue) {
+    return F->IsFunc ? 1 : 0;
+  }
+  std::function<bool(const GoalP &)> Builds = [&](const GoalP &G) {
+    switch (G->K) {
+    case Goal::True:
+    case Goal::Unify:
+      return true;
+    case Goal::HOCall:
+      return G->Name == "$apply";
+    case Goal::Conj:
+      for (auto &S : G->Sub) {
+        if (!Builds(S)) {
+          return false;
+        }
+      }
+      return true;
+    default:
+      return false;
+    }
+  };
+  return F->Clauses.size() == 1 && Builds(F->Clauses[0]->Body) ? 2 : 1;
+}
+
+// The variables that occur in a goal
+void goalVars(const GoalP &G, std::vector<std::string> &Out) {
+  auto Add = [&](const TermP &T) {
+    if (T) {
+      termVars(T, Out);
+    }
+  };
+  Add(G->A);
+  Add(G->B);
+  for (auto &A : G->Args) {
+    Add(A);
+  }
+  for (auto &S : G->Sub) {
+    goalVars(S, Out);
+  }
+  for (auto &B : G->Branches) {
+    Add(B.Chan);
+    Add(B.Msg);
+    goalVars(B.Body, Out);
+  }
+  for (auto &A : G->Assumed) {
+    Add(A.Closure);
+  }
+}
+
 std::string procName(const PredDecl *P, int M) { return "k." + P->id() + "#" + std::to_string(M); }
 
 bool isInlineCall(const GoalP &G) {
@@ -95,6 +148,7 @@ bool isInline(const GoalP &G) {
   case Goal::Fail:
   case Goal::Unify:
   case Goal::Not:
+  case Goal::NewVars:
     return true;
   case Goal::Call:
   case Goal::HOCall:
@@ -125,7 +179,12 @@ void flattenConj(const GoalP &G, std::vector<GoalP> &Out) {
 
 // What happens after a goal sequence succeeds
 struct Next {
-  enum Kind { OuterK, Fn, Ret1 } K = OuterK;
+  enum Kind {
+    OuterK, // call the procedure's continuation
+    Fn,     // call F
+    Ret1,   // return 1
+    Tail    // return 1; a call in this position may become a jump (k_tail)
+  } K = OuterK;
   Function *F = nullptr;
 };
 
@@ -140,7 +199,7 @@ public:
   unsigned NSlots = 2;
   ArrayType *FrameTy = nullptr;
   Value *Frame = nullptr;
-  std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf;
+  std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf, TailOf;
 
   ClauseGen(const PredDecl &P, const ProcMode &PM, std::string Base) : P(P), PM(PM), Base(std::move(Base)) {}
 
@@ -180,6 +239,8 @@ public:
     for (auto &B : G->Branches) {
       if (B.Chan) {
         slotTerm(B.Chan);
+      }
+      if (B.Msg) {
         slotTerm(B.Msg);
       }
       slotGoal(B.Body);
@@ -269,6 +330,7 @@ public:
     case Next::Fn:
       return Builder.CreateCall(N.F, {Frame});
     case Next::Ret1:
+    case Next::Tail:
       return i64c(1);
     }
     return i64c(0);
@@ -320,7 +382,7 @@ public:
       Function *Dir = DirectOf(F, T->ProcIx);
       Value *DirV = Dir ? (Value *)Dir : (Value *)ConstantPointerNull::get(ptrTy());
       return Builder.CreateCall(rt("k_closure"), {Cps, DirV, i32c((int)F->arity()),
-                                                  i32c((int)Args.size()), array(Args)});
+                                                  i32c((int)Args.size()), array(Args), i32c(closureKind(F))});
     }
     if (T->R == Term::RFunc || T->R == Term::RApply || T->R == Term::RLambda) {
       LogErrorAt(P.File, T->Line, "internal error: unflattened term " + T->str());
@@ -360,6 +422,11 @@ public:
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "dead", F));
       return;
     }
+    case Goal::NewVars:
+      for (auto &V : G->Vars) {
+        Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(Slots.at(V)));
+      }
+      return;
     case Goal::Unify: {
       Value *A = build(G->A), *B = build(G->B);
       branchOn(Builder.CreateCall(rt("k_unify"), {A, B}), Fail);
@@ -374,7 +441,7 @@ public:
     case Goal::HOCall: {
       Value *C = build(G->Args[0]);
       Value *Args = callArgs(G, 1);
-      branchOn(Builder.CreateCall(rt("k_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
+      branchOn(Builder.CreateCall(rt(G->Name == "$apply" ? "k_apply" : "k_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
       return;
     }
     case Goal::Conj:
@@ -456,7 +523,14 @@ public:
         seq(Expanded, 0, N, Fail);
         return;
       }
-      if (isInline(G)) {
+      if (N.K == Next::Tail && I + 1 == Gs.size() && G->K == Goal::Call && G->Pred && isInline(G)) {
+        if (Function *T = TailOf(G->Pred, G->ModeIx)) {
+          Value *Args = callArgs(G, 0);
+          Builder.CreateRet(Builder.CreateCall(rt("k_tail"), {T, Args, i32c((int)G->Args.size())}));
+          return;
+        }
+      }
+      if (isInline(G) && !(N.K == Next::Tail && I + 1 == Gs.size() && G->K == Goal::Pi)) {
         inlineGoal(G, Fail);
         continue;
       }
@@ -565,16 +639,26 @@ public:
       case Goal::ParConj: {
         std::vector<Value *> Handles;
         for (auto &S : G->Sub) {
+          std::vector<std::string> Shared;
+          goalVars(S, Shared);
+          std::vector<Value *> Vs;
+          for (auto &V : Shared) {
+            Vs.push_back(loadPtrSlot(Slots.at(V)));
+          }
           std::vector<GoalP> Body;
           flattenConj(S, Body);
           Next One;
           One.K = Next::Ret1;
           Function *PF = seqFn(Body, One, "par");
-          Handles.push_back(Builder.CreateCall(rt("k_par_spawn"), {PF, Frame}));
+          Handles.push_back(Builder.CreateCall(rt("k_par_spawn"), {PF, Frame, i32c((int)Vs.size()), array(Vs)}));
         }
+        Value *Ok = nullptr; // the last join tells
         for (Value *H : Handles) {
-          Builder.CreateCall(rt("k_par_join"), {H});
+          Ok = Builder.CreateCall(rt("k_par_join"), {H});
         }
+        BasicBlock *Cont = BasicBlock::Create(TheContext, "par.ok", Builder.GetInsertBlock()->getParent());
+        Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Cont, Fail);
+        Builder.SetInsertPoint(Cont);
         continue;
       }
       default:
@@ -655,14 +739,14 @@ public:
     Value *Kinds = Builder.CreateAlloca(KT);
     for (size_t I = 0; I < N; ++I) {
       const SelectBranch &B = G->Branches[I];
-      int K = B.K == SelectBranch::Recv ? 0 : B.K == SelectBranch::Send ? 1 : 2;
+      int K = B.K == SelectBranch::Recv ? 0 : B.K == SelectBranch::Send ? 1 : B.K == SelectBranch::Tau ? 2 : 3;
       Builder.CreateStore(i32c(K), Builder.CreateConstInBoundsGEP2_32(KT, Kinds, 0, I));
       if (B.Chan) {
         Chans.push_back(build(B.Chan));
         Msgs.push_back(build(B.Msg));
       } else {
         Chans.push_back(ConstantPointerNull::get(ptrTy()));
-        Msgs.push_back(ConstantPointerNull::get(ptrTy()));
+        Msgs.push_back(B.Msg ? build(B.Msg) : ConstantPointerNull::get(ptrTy()));
       }
     }
     Value *Ix = Builder.CreateCall(rt("k_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
@@ -682,7 +766,8 @@ public:
 
   // ---- the clause function -----------------------------------------------------
 
-  Function *clause(const Clause &C, const GoalP &Body, int Index) {
+  // Tail: compile for the direct entry (the continuation is not used)
+  Function *clause(const Clause &C, const GoalP &Body, int Index, bool Tail) {
     for (auto &H : C.Head) {
       slotTerm(H);
     }
@@ -726,7 +811,9 @@ public:
     }
     std::vector<GoalP> Goals;
     flattenConj(Body, Goals);
-    seq(Goals, 0, Next(), Fail);
+    Next N;
+    N.K = Tail ? Next::Tail : Next::OuterK;
+    seq(Goals, 0, N, Fail);
     return F;
   }
 };
@@ -734,7 +821,7 @@ public:
 class Generator {
 public:
   Program &Prog;
-  std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct;
+  std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct, TailFns;
 
   explicit Generator(Program &P) : Prog(P) {}
 
@@ -742,6 +829,11 @@ public:
   Function *directOf(const PredDecl *P, int M) {
     auto It = Direct.find({P, M});
     return It == Direct.end() ? nullptr : It->second;
+  }
+
+  Function *tailOf(const PredDecl *P, int M) {
+    auto It = TailFns.find({P, M});
+    return It == TailFns.end() ? nullptr : It->second;
   }
 
   void declare(PredDecl &P) {
@@ -755,8 +847,63 @@ public:
       } else if (atMostOne(PM.D)) {
         Direct[{&P, PM.Index}] =
             Function::Create(directTy(), Function::InternalLinkage, N + "$d", TheModule.get());
+        TailFns[{&P, PM.Index}] =
+            Function::Create(contTy(), Function::InternalLinkage, N + "$t", TheModule.get());
       }
     }
+  }
+
+  // Call the clauses in order until one returns a status, and return it
+  void tryClauses(const std::vector<Function *> &Clauses, Value *Args, Value *K) {
+    Function *F = Builder.GetInsertBlock()->getParent();
+    if (Clauses.empty()) {
+      Builder.CreateRet(i64c(0));
+    } else if (Clauses.size() == 1) {
+      Builder.CreateRet(Builder.CreateCall(Clauses[0], {Args, K}));
+    } else {
+      Value *Mark = Builder.CreateCall(rt("k_mark"));
+      for (size_t I = 0; I + 1 < Clauses.size(); ++I) {
+        Value *St = Builder.CreateCall(Clauses[I], {Args, K});
+        BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", F);
+        BasicBlock *Nx = BasicBlock::Create(TheContext, "next", F);
+        Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
+        Builder.SetInsertPoint(Ret);
+        Builder.CreateRet(St);
+        Builder.SetInsertPoint(Nx);
+        Builder.CreateCall(rt("k_undo"), {Mark});
+      }
+      Builder.CreateRet(Builder.CreateCall(Clauses.back(), {Args, K}));
+    }
+  }
+
+  // A procedure with at most one solution: its clauses return 0, 1 or a last
+  // call (2), which the direct entry performs in a loop. The CPS entry calls
+  // the direct one and continues once.
+  void atMostOnce(PredDecl &P, ProcMode &PM, Function *C, Function *Tail, const std::vector<Function *> &Clauses) {
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Tail));
+    tryClauses(Clauses, Tail->getArg(0), ConstantPointerNull::get(ptrTy()));
+
+    Function *D = directOf(&P, PM.Index);
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", D));
+    Builder.CreateRet(Builder.CreateCall(rt("k_run"), {Tail, D->getArg(0)}));
+
+    callThenContinue(C, D);
+  }
+
+  // The CPS entry C of a procedure whose direct entry is D
+  void callThenContinue(Function *C, Function *D) {
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
+    Value *Ok = Builder.CreateCall(D, {C->getArg(0)});
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "yes", C);
+    BasicBlock *No = BasicBlock::Create(TheContext, "no", C);
+    Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(No);
+    Builder.CreateRet(i64c(0));
+    Builder.SetInsertPoint(Yes);
+    Value *K = C->getArg(1);
+    Value *Fn = Builder.CreateLoad(ptrTy(), K);
+    Value *Env = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), K, 1));
+    Builder.CreateRet(Builder.CreateCall(contTy(), Fn, {Env}));
   }
 
   void define(PredDecl &P) {
@@ -764,30 +911,24 @@ public:
       Function *C = cpsOf(&P, PM.Index);
       std::string Base = procName(&P, PM.Index);
       if (!P.Foreign.empty()) {
-        // CPS wrapper of a foreign procedure
-        Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
-        Value *Ok = Builder.CreateCall(directOf(&P, PM.Index), {C->getArg(0)});
-        BasicBlock *Yes = BasicBlock::Create(TheContext, "yes", C);
-        BasicBlock *No = BasicBlock::Create(TheContext, "no", C);
-        Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Yes, No);
-        Builder.SetInsertPoint(No);
-        Builder.CreateRet(i64c(0));
-        Builder.SetInsertPoint(Yes);
-        Value *K = C->getArg(1);
-        Value *Fn = Builder.CreateLoad(ptrTy(), K);
-        Value *Env = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), K, 1));
-        Builder.CreateRet(Builder.CreateCall(contTy(), Fn, {Env}));
+        callThenContinue(C, directOf(&P, PM.Index));
         continue;
       }
 
       // Clauses
+      Function *Tail = tailOf(&P, PM.Index);
       std::vector<Function *> Clauses;
       const std::vector<GoalP> &Bodies = P.ModeBodies[PM.Index];
       for (size_t I = 0; I < P.Clauses.size(); ++I) {
         ClauseGen G(P, PM, Base);
         G.CpsOf = [this](const PredDecl *Q, int M) { return cpsOf(Q, M); };
         G.DirectOf = [this](const PredDecl *Q, int M) { return directOf(Q, M); };
-        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I));
+        G.TailOf = [this](const PredDecl *Q, int M) { return tailOf(Q, M); };
+        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I, Tail != nullptr));
+      }
+      if (Tail) {
+        atMostOnce(P, PM, C, Tail, Clauses);
+        continue;
       }
 
       // CPS entry: try the assumed clauses (if the predicate is dynamic),
@@ -803,51 +944,7 @@ public:
         Builder.CreateRet(St);
         Builder.SetInsertPoint(Nx);
       }
-      if (Clauses.empty()) {
-        Builder.CreateRet(i64c(0));
-      } else if (Clauses.size() == 1) {
-        Builder.CreateRet(Builder.CreateCall(Clauses[0], {C->getArg(0), C->getArg(1)}));
-      } else {
-        Value *Mark = Builder.CreateCall(rt("k_mark"));
-        for (size_t I = 0; I + 1 < Clauses.size(); ++I) {
-          Value *St = Builder.CreateCall(Clauses[I], {C->getArg(0), C->getArg(1)});
-          BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", C);
-          BasicBlock *Nx = BasicBlock::Create(TheContext, "next", C);
-          Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
-          Builder.SetInsertPoint(Ret);
-          Builder.CreateRet(St);
-          Builder.SetInsertPoint(Nx);
-          Builder.CreateCall(rt("k_undo"), {Mark});
-        }
-        Builder.CreateRet(Builder.CreateCall(Clauses.back(), {C->getArg(0), C->getArg(1)}));
-      }
-
-      // Direct entry: run the CPS entry with a continuation that commits
-      if (Function *D = directOf(&P, PM.Index)) {
-        Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", D));
-        Value *B = Builder.CreateCall(rt("k_barrier"));
-        Value *Slot = Builder.CreateAlloca(i64Ty());
-        Builder.CreateStore(B, Slot);
-        ArrayType *KT = ArrayType::get(ptrTy(), 2);
-        Value *K = Builder.CreateAlloca(KT);
-        Builder.CreateStore(rt("k_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
-        Builder.CreateStore(Slot, Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 1));
-        Value *St = Builder.CreateCall(C, {D->getArg(0), K});
-        Value *Ok = Builder.CreateICmpEQ(St, B);
-        if (PM.D == Det::Det || PM.D == Det::CcMulti) {
-          BasicBlock *Bad = BasicBlock::Create(TheContext, "detfail", D);
-          BasicBlock *Good = BasicBlock::Create(TheContext, "ok", D);
-          Builder.CreateCondBr(Ok, Good, Bad);
-          Builder.SetInsertPoint(Bad);
-          std::string Name = P.Name + "/" + std::to_string(P.IsFunc ? P.arity() - 1 : P.arity());
-          Builder.CreateCall(rt("k_det_failed"), {cstr(Name)});
-          Builder.CreateRet(i32c(0));
-          Builder.SetInsertPoint(Good);
-          Builder.CreateRet(i32c(1));
-        } else {
-          Builder.CreateRet(Builder.CreateZExt(Ok, i32Ty()));
-        }
-      }
+      tryClauses(Clauses, C->getArg(0), C->getArg(1));
     }
   }
 

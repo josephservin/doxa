@@ -109,8 +109,8 @@ struct Goal;
 using GoalP = std::shared_ptr<Goal>;
 
 struct SelectBranch {
-  enum Kind { Recv, Send, Tau } K = Tau;
-  TermP Chan, Msg;
+  enum Kind { Recv, Send, Tau, After } K = Tau;
+  TermP Chan, Msg; // After: Msg is the number of milliseconds
   GoalP Body;
 };
 
@@ -118,6 +118,7 @@ struct Goal {
   enum Kind {
     True, Fail, Conj, Disj, ITE, Not, Some, ParConj, Unify, Call, HOCall, Select,
     Pi,    // pi x\ G: x is a new constant in G
+    NewVars, // Vars become new variables here (inside the scope of a pi)
     Assume // D => G: the clauses D are assumed while proving G
   } K = True;
   int Line = 0;
@@ -184,6 +185,7 @@ struct PredDecl {
   bool Exported = false;
   std::string Foreign;   // runtime symbol of a built-in
   bool IsLambda = false;
+  bool FuncValue = false; // a lifted abstraction that is a function
   bool Dynamic = false; // clauses may be assumed with =>
   bool FieldGet = false, FieldSet = false;
   std::string File;

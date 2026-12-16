@@ -1,0 +1,17 @@
+-- A process that never communicates must not starve the others when
+-- preemption is on (run with --quantum; see tests/run.sh).
+module fair.
+
+type spin  int -> o.
+spin N :- M is N + 1, spin M.
+
+type worker  int -> int -> channel int -> o.
+worker N Acc C :- (N = 0 -> C ! Acc ; M is N - 1, A is (Acc * 31 + N) mod 1000003, worker M A C).
+
+type main o.
+main :-
+    nu c\ nu d\ (
+      spawn (spin 0),
+      spawn (worker 100000 1 c), spawn (worker 200000 2 d),
+      c ? X, d ? Y, print X, nl, print Y, nl,
+      halt 0).

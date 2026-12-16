@@ -18,6 +18,7 @@ int freshTypeVarId();
 
 // Convert the body of an abstraction to a goal (when the type checker finds
 // that the abstraction is a predicate) or to a term (a function)
+bool isGoalForm(const TermP &T); // a connective, a process, a comparison...
 GoalP bodyGoal(const TermP &T, const std::string &File);
 TermP bodyTerm(const TermP &T, const std::string &File);
 

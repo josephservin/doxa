@@ -35,6 +35,8 @@ void countGoal(const GoalP &G, std::map<std::string, int> &C) {
   for (auto &B : G->Branches) {
     if (B.Chan) {
       countVars(B.Chan, C);
+    }
+    if (B.Msg) {
       countVars(B.Msg, C);
     }
     countGoal(B.Body, C);
@@ -52,6 +54,24 @@ bool SkipLambdas = false; // defined here, declared above
 void countVars(const TermP &T, std::map<std::string, int> &C) {
   if (T->K == Term::Var) {
     ++C[T->Name];
+    return;
+  }
+  if (T->R == Term::RLambda && SkipLambdas && T->Lam->IsFunc) {
+    // x\ t is a term: its free variables belong to the clause
+    std::map<std::string, int> Inside;
+    for (auto &P : T->Lam->Params) {
+      countVars(P, Inside);
+    }
+    for (size_t I = 0; I + 1 < T->Lam->Params.size(); ++I) {
+      std::vector<std::string> Vs;
+      termVars(T->Lam->Params[I], Vs);
+      for (auto &V : Vs) {
+        Inside.erase(V);
+      }
+    }
+    for (auto &V : Inside) {
+      C[V.first] += V.second;
+    }
     return;
   }
   if ((T->R == Term::RLambda && !SkipLambdas) || T->R == Term::RIte) {
@@ -145,7 +165,7 @@ public:
     // is an expression, whose variables may be non-locals
     std::set<std::string> Params;
     for (size_t I = 0; I < L.Params.size(); ++I) {
-      if (L.IsFunc && I + 1 == L.Params.size() && L.Params[I]->K != Term::Var) {
+      if (L.IsFunc && I + 1 == L.Params.size()) {
         continue;
       }
       std::vector<std::string> Vs;
@@ -163,6 +183,7 @@ public:
     P->Name = Cur->Name + "__lambda" + std::to_string(++LambdaCounter);
     P->Module = M.Name;
     P->IsLambda = true;
+    P->FuncValue = L.IsFunc;
     P->IsFunc = false; // a lifted func is called as a predicate: result last
     P->File = CurClause->File;
     P->Line = L.Line;
@@ -204,6 +225,16 @@ public:
     return C;
   }
 
+  int PiDepth = 0;
+  GoalP newVars(const std::vector<std::string> &Vs, GoalP G) {
+    if (Vs.empty()) {
+      return G;
+    }
+    GoalP N = Goal::make(Goal::NewVars, G->Line);
+    N->Vars = Vs;
+    return conj({N}, G);
+  }
+
   static bool hasFunc(const TermP &T) {
     if (T->K != Term::Functor || T->R == Term::RLambda) {
       return false;
@@ -233,18 +264,40 @@ public:
     switch (G->K) {
     case Goal::True:
     case Goal::Fail:
+    case Goal::NewVars:
       return G;
     case Goal::Conj:
     case Goal::Disj:
     case Goal::ITE:
     case Goal::Not:
-    case Goal::Some:
-    case Goal::Pi:
     case Goal::ParConj: {
       auto N = std::make_shared<Goal>(*G);
       for (auto &S : N->Sub) {
         S = goal(S);
       }
+      return N;
+    }
+    case Goal::Some: {
+      auto N = std::make_shared<Goal>(*G);
+      N->Sub[0] = goal(N->Sub[0]);
+      if (PiDepth) {
+        N->Sub[0] = newVars(G->Vars, N->Sub[0]);
+      }
+      return N;
+    }
+    case Goal::Pi: {
+      // Variables made by flattening may hold the new constant, so they are
+      // created inside its scope
+      auto N = std::make_shared<Goal>(*G);
+      int From = VarCounter;
+      ++PiDepth;
+      N->Sub[0] = goal(N->Sub[0]);
+      --PiDepth;
+      std::vector<std::string> Vs;
+      for (int I = From + 1; I <= VarCounter; ++I) {
+        Vs.push_back("V__" + std::to_string(I));
+      }
+      N->Sub[0] = newVars(Vs, N->Sub[0]);
       return N;
     }
     case Goal::Unify: {
@@ -321,6 +374,8 @@ public:
           } else {
             B.Msg = ext(B.Msg, Pre);
           }
+        } else if (B.Msg) {
+          B.Msg = ext(B.Msg, Pre);
         }
         B.Body = goal(B.Body);
       }

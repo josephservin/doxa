@@ -15,9 +15,9 @@ header-includes:
   - \makeatother
 ---
 
-# TheLang (Doxa Language) — Project Handoff
+# Doxa — Project Handoff
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-16*
 
 ---
 
@@ -30,9 +30,10 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`36 passed, 0 failed`** (26 positive `.doxa` suites + 10 negative diagnostic `.err` suites).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`73 passed, 0 failed`** (32 programs + 11 negative diagnostic `.err` suites + 30 repeated runs under collector stress, preemption and parallel workers).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
+- **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
 - **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `doxagrammar` 19, `ANALYSIS` 5, `HANDOFF` 7, `__doxa_fundamentals` 19).
@@ -68,7 +69,7 @@ Resolved the architectural gap where operational multi-agent communication exist
    - Recorded the full two-layer ($\pi$-calculus vs. IHL) analysis, critique of baseline 1-agent islands, formal Definition, checked Covariant–Contravariant Duality Theorem, and *Pierson v. Post* verification results, and rebuilt [__doxa_fundamentals.pdf](__doxa_fundamentals.pdf).
 
 ### B. Compiler Path Refresh & Scope Cleanup
-- Relinked `doxac/build/doxac` so `DOXAC_LIB_DIR` and `DOXAC_RUNTIME_LIB` point to the active workspace path (`/Users/schneider/nahmaschine/οντολογια/TheLang/doxac/...`).
+- Relinked `doxac/build/doxac` so `DOXAC_LIB_DIR` and `DOXAC_RUNTIME_LIB` point to the active workspace path (`/Users/schneider/nahmaschine/οντολογια/doxalang/doxac/...`).
 - Removed out-of-scope presheaf-automata library/test files and bibliography entries, keeping `doxac/lib/`, [refs.bib](refs.bib), and [__doxa_fundamentals.md](__doxa_fundamentals.md) aligned with [ANALYSIS.md](ANALYSIS.md).
 
 ### C. *Pierson v. Post* Case Study (`examples/` renamed to `case_study/`)
@@ -123,6 +124,19 @@ Resolved the architectural gap where operational multi-agent communication exist
 
 ---
 
+### I. Language Completeness (2026-12-16)
+The five gaps found when comparing Doxa with other languages were closed.
+- **Input and files** ([doxac/lib/builtin.doxa](doxac/lib/builtin.doxa)): `read_line`, `read_file`, `write_file`, `append_file`, `file_exists`, `io_error`, `program_args`, `getenv`, `halt`, `split`, `lines_of`, `trim`, `substring`, `string_index`.
+- **Higher-order pattern unification** ([doxac/runtime/term.cpp](doxac/runtime/term.cpp)): `T_LAM` (abstractions found by unification), `T_APP` (an unbound function applied), stamps on variables and `pi` constants for scope, raising and pruning. Equations outside the fragment are a run-time error, not delayed. [doxac/examples/miller_patterns.doxa](doxac/examples/miller_patterns.doxa) states Miller & Nadathur ch. 11 as in the book, with the same output as `miller.doxa`.
+- **Garbage collection** ([doxac/runtime/heap.cpp](doxac/runtime/heap.cpp)): conservative, non-moving mark-sweep; weak trail. Runtime code must keep term pointers on the C stack or in `KVec`, never in `malloc`ed memory.
+- **Last calls**: procedures with at most one solution return their last call (`k_tail`) to a loop (`k_run`). Loops that leave choice points still use stack: write `once`.
+- **Scheduling** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp)): program options `--quantum N` (preemption, still deterministic) and `--workers N` (parallel). Defaults are unchanged: one process at a time, FIFO.
+- **Proofs** ([proofs/](proofs/)): CPS scheme against SLD resolution, last calls, trail, scheduler against the $\pi$-calculus, pattern solutions. They concern hand-written models, not the C++ code.
+- **Bugs fixed on the way**: an abstraction whose body is a single outer variable did not capture it; a spawned process could see its parent undo bindings; bindings made in a branch of `|` were not undone when the parent backtracked; `%s` in `printf` was cut at 511 bytes.
+- **Behaviour change**: `pi` now enforces scope, so `sigma Y\ pi x\ (x = Y)` fails. No existing program or expected output changed.
+
+---
+
 ## 3. Standard Library Architecture (`doxac/lib/`)
 
 | Module | Formal Role & Key Types / Predicates |
@@ -151,9 +165,10 @@ Resolved the architectural gap where operational multi-agent communication exist
 | [update_all.sh](update_all.sh) | Builds doxac, runs every test suite, rebuilds stale PDFs (logs in `build_logs/`) |
 | [HANDOFF.md](HANDOFF.md) | This file $\to$ [HANDOFF.pdf](HANDOFF.pdf) |
 | `doxac/src/` & `doxac/runtime/` | C++17 + LLVM Doxa compiler (`doxac/build/doxac`) and runtime archive (`doxac/build/libdoxart.a`) |
-| `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`) and 36 automated test suites |
+| `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`, `miller_patterns`) and the automated tests |
 | `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.doxa`, `pierson.doxa`, `trains.doxa`, `diet.doxa`) |
 | `case_study/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
+| `proofs/` | Lean 4 proofs (`Cps`, `Trail`, `Pi`, `Pattern`) and `check.sh` |
 | `docs/` | Technical report (`Doxa-Technical-Report.md` $\to$ `.pdf`) |
 | `doxac/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
 | `dokumentation/` | Language manual and modal/argumentation notes (`klang.md`, `objections-modal.md`, `dizzyideas.md`) |
@@ -168,7 +183,7 @@ Resolved the architectural gap where operational multi-agent communication exist
 # 1. Build doxac (run `make clean && make` if the parent directory path ever moves)
 make -C doxac all
 
-# 2. Run all 36 compiler + standard-library tests
+# 2. Run all 73 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
@@ -196,6 +211,9 @@ sh case_study/run.sh
 # 8. All of the above at once: build doxac, run every suite (incl. conference.doxa),
 #    rebuild stale PDFs (--force: all PDFs; --docs / --tests: one part only)
 ./update_all.sh
+
+# 9. Check the proofs (needs Lean, through elan)
+sh proofs/check.sh
 ```
 
 ---
@@ -210,8 +228,8 @@ sh case_study/run.sh
 3. **Remaining Argumentation Objections & Deontic Extensions**:
    - All 30 objections are now in [atkinson/atkinson.doxa](atkinson/atkinson.doxa); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.doxa](atkinson/objections.doxa). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
    - Extend `doxac/lib/kelsen.doxa` beyond OS1 ($Op \equiv \neg P\neg p$) to the full OS deontic axiom system and FIPA ontology translation morphisms ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
-4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md) lines 40–44)**:
-   - Higher-order pattern unification, garbage collection in `doxac/runtime/term.cpp`, fair/parallel OS-thread scheduling in `doxac/runtime/sched.cpp`, and formal proofs of CPS compilation and $\pi$-calculus scheduling.
+4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md), "Later")**:
+   - Delay non-pattern equations; determinism of higher-order calls; extend the Lean models to `pi` and `=>`.
 5. **Communicating Hearing in *Pierson v. Post* (only if the user asks)**:
    - Fill the empty `ieq` field of `hearing_model` (e.g. via `comm_ihl_model` from what each judge observes after the hearing), keeping the `iedge` paths so the paper's decisions stay unchanged; and/or add a conference round in the $\pi$-calculus layer with a case-specific persuasion rule. Either may change results versus Atkinson & Bench-Capon — ask first.
    - Library gaps found: `comm_step` does not check that the sender knows `Prop`; nothing derives `comm_step`s from recorded $\pi$-calculus messages.

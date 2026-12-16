@@ -31,6 +31,7 @@ struct Env {
   std::map<std::string, TypeP> Vars;
   std::map<const Term *, Decision> Terms;
   std::map<const Goal *, PredDecl *> Calls;
+  std::map<const Term *, TypeP> Reps; // $typerep terms: the type they describe
 };
 
 using Envs = std::vector<Env>;
@@ -166,6 +167,83 @@ public:
 
   std::string show(const TypeP &T, const Env &E) { return resolve(T, E)->str(); }
 
+  // ---- descriptions of types -----------------------------------------------
+  //
+  // An argument of type typerep A describes the type A to the runtime, which
+  // checks with it the terms that it receives. If a call leaves out such an
+  // argument, when it is the last one, the compiler supplies it.
+
+  static bool wantsRep(const PredDecl *P) {
+    size_t N = P->arity() - (P->IsFunc ? 1 : 0);
+    return N && P->ArgTypes[N - 1]->K == Type::Con && P->ArgTypes[N - 1]->Name == "typerep";
+  }
+
+  static bool addRep(const std::vector<PredDecl *> &Ps, std::vector<TermP> &Args, int Line) {
+    if (Ps.empty() || !std::all_of(Ps.begin(), Ps.end(), wantsRep)) {
+      return false;
+    }
+    Args.push_back(Term::atom("$typerep", Line));
+    return true;
+  }
+
+  // The description: for each type (the first is T itself) i, r, s, or
+  // d<number of constructors>; and per constructor
+  // <length>:<name><arity>,<type>,<type>...;
+  // If some type has no description, Bad is that type
+  std::string describe(const TypeP &T, TypeP &Bad) {
+    std::vector<TypeP> Ts;
+    std::map<std::string, size_t> Ids;
+    std::function<std::string(const Type &)> Key = [&](const Type &X) {
+      std::string K = std::to_string(X.K) + X.Name + std::to_string(X.VarId) + "(";
+      for (auto &A : X.Args) {
+        K += Key(*A);
+      }
+      return K + ")";
+    };
+    auto Id = [&](const TypeP &X) {
+      auto R = Ids.insert({Key(*X), Ts.size()});
+      if (R.second) {
+        Ts.push_back(X);
+      }
+      return R.first->second;
+    };
+    Env None;
+    Id(T);
+    std::string Out;
+    for (size_t I = 0; I < Ts.size(); ++I) {
+      TypeP X = Ts[I];
+      TypeDef *D = X->K == Type::Con ? typeDefByName(X->Name) : nullptr;
+      if (X->K == Type::Con && (X->Name == "int" || X->Name == "real" || X->Name == "string")) {
+        Out += X->Name[0];
+      } else if (X->K == Type::Con && X->Name == "{}") {
+        Out += "d1;2:{}" + std::to_string(X->Args.size());
+        for (auto &A : X->Args) {
+          Out += "," + std::to_string(Id(resolve(A, None)));
+        }
+        Out += ";";
+      } else if (D && D->K == TypeDef::DU && !D->Ctors.empty() && Ts.size() < 1000) {
+        for (size_t P = 0; P < D->Params.size(); ++P) {
+          None.Sub[D->Params[P]] = X->Args[P];
+        }
+        Out += "d" + std::to_string(D->Ctors.size()) + ";";
+        for (auto &C : D->Ctors) {
+          Out += std::to_string(C->Name.size()) + ":" + C->Name + std::to_string(C->Args.size());
+          for (auto &A : C->Args) {
+            Out += "," + std::to_string(Id(resolve(A, None)));
+          }
+          Out += ";";
+        }
+        for (int P : D->Params) {
+          None.Sub.erase(P);
+        }
+      } else {
+        Bad = X;
+        return "";
+      }
+    }
+    return Out;
+  }
+
   // ---- terms ---------------------------------------------------------------
 
   Envs args(const std::vector<TermP> &As, size_t From, const std::vector<TypeP> &Ts, Envs In) {
@@ -173,6 +251,13 @@ public:
       In = term(As[From + I], Ts[I], std::move(In));
     }
     return In;
+  }
+
+  // In a goal such as p _, _ is a variable of the goal, not of the clause
+  static bool hasAnonymous(const TermP &T) {
+    std::vector<std::string> Vs;
+    termVars(T, Vs);
+    return std::any_of(Vs.begin(), Vs.end(), [](const std::string &V) { return V[0] == '_'; });
   }
 
   Envs term(const TermP &T, const TypeP &Expected, Envs In) {
@@ -210,6 +295,20 @@ public:
       break;
     }
 
+    // A goal as an argument of type o: an abstraction without parameters
+    if (T->Raw && T->R == Term::RNone && !In.empty()) {
+      TypeP X = deref(Expected, In[0]);
+      if (X->K == Type::Pred && X->Args.empty() && (isGoalForm(T->Raw) || hasAnonymous(T->Raw))) {
+        auto Lam = std::make_shared<Lambda>();
+        Lam->Line = T->Line;
+        Lam->Decided = true;
+        Lam->Body = bodyGoal(T->Raw, File);
+        T->Name = "$lambda";
+        T->Args.clear();
+        T->R = Term::RLambda;
+        T->Lam = Lam;
+      }
+    }
     if (T->R == Term::RLambda) {
       return lambda(T, Expected, std::move(In));
     }
@@ -219,7 +318,20 @@ public:
       return term(T->Lam->Params[1], Expected, std::move(In));
     }
 
+    if (S.ctors(T->Name, T->Args.size()).empty() && S.funcs(T->Name, T->Args.size()).empty()) {
+      addRep(S.funcs(T->Name, T->Args.size() + 1), T->Args, T->Line);
+    }
     size_t N = T->Args.size();
+    if (T->isAtom("$typerep")) {
+      for (auto &E : In) {
+        TypeP V = Type::var(freshTypeVarIdForCheck());
+        if (unify(Type::con("typerep", {V}), Expected, E)) {
+          E.Reps[T.get()] = V;
+          Out.push_back(std::move(E));
+        }
+      }
+      return Out;
+    }
     // Tuples {A, B, ...}
     if (T->Name == "{}" && N > 0) {
       for (auto &E0 : In) {
@@ -378,6 +490,9 @@ public:
            S.funcs(T->Name, T->Args.size()).empty();
   }
 
+  // x\ B where B may be a goal or a term
+  static bool isOpenLambda(const TermP &T) { return T->R == Term::RLambda && !T->Lam->Decided; }
+
   void decide(Lambda &L, const TypeP &Expected, Env &E) {
     if (L.Decided) {
       return;
@@ -446,6 +561,7 @@ public:
     switch (G->K) {
     case Goal::True:
     case Goal::Fail:
+    case Goal::NewVars:
       return In;
     case Goal::Conj:
     case Goal::ParConj:
@@ -463,6 +579,15 @@ public:
       Envs Out;
       for (auto &E : In) {
         TypeP T = Type::var(freshTypeVarIdForCheck());
+        // An equation between two abstractions is between functions:
+        // predicates cannot be compared
+        if (isOpenLambda(G->A) && isOpenLambda(G->B)) {
+          std::vector<TypeP> Ts;
+          for (size_t I = 0; I <= G->A->Lam->Params.size(); ++I) {
+            Ts.push_back(Type::var(freshTypeVarIdForCheck()));
+          }
+          T = Type::func(Ts);
+        }
         Envs R = term(G->A, T, {E});
         R = term(G->B, T, std::move(R));
         for (auto &X : R) {
@@ -473,6 +598,12 @@ public:
     }
     case Goal::Call: {
       std::vector<PredDecl *> Ps = S.preds(G->Name, G->Args.size());
+      if (Ps.empty()) {
+        std::vector<PredDecl *> Longer = S.preds(G->Name, G->Args.size() + 1);
+        if (addRep(Longer, G->Args, G->Line)) {
+          Ps = Longer;
+        }
+      }
       if (Ps.empty()) {
         if (!Reported) {
           std::string Msg = "undefined predicate " + G->Name + "/" + std::to_string(G->Args.size());
@@ -547,6 +678,8 @@ public:
             }
           }
           In = std::move(Next);
+        } else if (B.Msg) {
+          In = term(B.Msg, Type::con("int"), std::move(In));
         }
         In = goal(B.Body, std::move(In));
       }
@@ -648,6 +781,20 @@ public:
       T->R = D.second.R;
       T->Ct = D.second.C;
       T->Fn = D.second.P;
+    }
+    for (auto &D : E.Reps) {
+      Term *T = const_cast<Term *>(D.first);
+      TypeP X = resolve(D.second, E);
+      TypeP Bad;
+      T->K = Term::String;
+      T->Name = describe(X, Bad);
+      if (Bad) {
+        LogErrorAt(File, T->Line, Bad->K == Type::Var || Bad->Name[0] == '\''
+                                      ? "the type of a term to be sent or read is not known here; let the enclosing "
+                                        "predicate have a last argument of type typerep A, and pass it on"
+                                      : "terms of type " + X->str() + " cannot be sent or read: " + Bad->str() +
+                                            " has no constructors");
+      }
     }
     for (auto &D : E.Calls) {
       const_cast<Goal *>(D.first)->Pred = D.second;

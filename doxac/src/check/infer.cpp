@@ -146,9 +146,22 @@ public:
     }
   }
 
+  // The variables of a term outside its abstractions. Those captured by an
+  // abstraction are not bound by matching it with a ground one: the other
+  // abstraction may ignore them.
+  static void plainVars(const TermP &T, std::vector<std::string> &Out) {
+    if (T->K == Term::Var) {
+      Out.push_back(T->Name);
+    } else if (T->R != Term::RClosure) {
+      for (auto &A : T->Args) {
+        plainVars(A, Out);
+      }
+    }
+  }
+
   void makeGround(const TermP &T, GState &S) {
     std::vector<std::string> Vs;
-    termVars(T, Vs);
+    plainVars(T, Vs);
     for (auto &V : Vs) {
       groundVar(V, S);
     }
@@ -199,6 +212,7 @@ public:
   void walk(const GoalP &G, GState &S) {
     switch (G->K) {
     case Goal::True:
+    case Goal::NewVars:
       return;
     case Goal::Fail:
       S.Unreachable = true;
@@ -426,6 +440,7 @@ public:
   bool goalAMO(const GoalP &G) {
     switch (G->K) {
     case Goal::True:
+    case Goal::NewVars:
     case Goal::Fail:
     case Goal::Unify:
     case Goal::Not:

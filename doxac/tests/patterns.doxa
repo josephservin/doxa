@@ -1,0 +1,82 @@
+-- Higher-order pattern unification: abstractions are matched as well as
+-- applied (Miller & Nadathur, chapters 4, 5 and 7).
+module patterns.
+accumulate lists.
+
+kind tm  type.
+type app  tm -> tm -> tm.
+type abs  (tm -> tm) -> tm.
+type k, f  tm.
+
+kind ty ::= base | arr ty ty.
+
+-- Type inference for the simply typed lambda-calculus (Section 7.1)
+type typeof  tm -> ty -> o.
+typeof (app M N) B :- typeof M (arr A B), typeof N A.
+typeof (abs R) (arr A B) :- pi x\ (typeof x A => typeof (R x) B).
+
+-- Substitution by application, and a fully reduced normal form
+type red   tm -> tm -> o.
+red (app (abs R) N) (R N).
+type norm  tm -> tm -> o.
+type whn   tm -> tm -> o.
+whn (app M N) V :- whn M M1, (M1 = abs R -> whn (R N) V ; V = app M1 N).
+whn (abs R) (abs R).
+whn k k.
+whn f f.
+norm M V :- whn M W, nf W V.
+type nf    tm -> tm -> o.
+nf (abs R) (abs S) :- pi x\ (whn x x => (nf x x => norm (R x) (S x))).
+nf (app M N) (app P Q) :- nf M P, norm N Q.
+nf k k.
+nf f f.
+
+-- Abstracting a term: copy clauses (Section 5.5)
+type copy  tm -> tm -> o.
+copy (app M N) (app P Q) :- copy M P, copy N Q.
+copy (abs R) (abs S) :- pi x\ (copy x x => copy (R x) (S x)).
+copy k k.
+copy f f.
+
+-- Prenex normal forms are matched on binders that do not occur
+kind fm  type.
+type all, some  (tm -> fm) -> fm.
+type and, imp   fm -> fm -> fm.
+type p, q       tm -> fm.
+type tt         fm.
+type simp  fm -> fm -> o.
+simp (all x\ (and (P x) (Q x))) (and (all P) (all Q)).
+simp (all x\ (imp (P x) Q)) (imp (some P) Q).    -- x not free in Q
+simp (all x\ P) P.                               -- a vacuous quantifier
+
+type main o.
+main :-
+    print "types:\n",
+    typeof (abs x\ x) T1, print T1, nl,
+    typeof (abs x\ (abs y\ (abs z\ (app (app x z) (app y z))))) T2, print T2, nl,
+    print "omega has a type", (typeof (abs x\ (app x x)) _ -> print ": yes\n" ; print ": no\n"),
+    print "abstractions print and unify:\n",
+    I = (abs x\ x), print I, nl,
+    print (abs x\ (abs y\ (app y x))), nl,
+    print "alpha", ((abs x\ x) = (abs y\ y) -> print ": yes\n" ; print ": no\n"),
+    print "K = KI", ((abs x\ (abs y\ x)) = (abs x\ (abs y\ y)) -> print ": yes\n" ; print ": no\n"),
+    (abs x\ (app (F1 x) k)) = (abs y\ (app (app y y) k)), print (abs F1), nl,
+    (x\ y\ (G2 y)) = (x\ y\ (app y f)), print (abs G2), nl,
+    print "G may not use x", ((x\ y\ (G3 y)) = (x\ y\ (app y x)) -> print ": yes\n" ; print ": no\n"),
+    (x\ y\ (H x y)) = (x\ y\ (H y x)), H k k = k, print (H f f), nl,
+    print "occurs", ((x\ (L x)) = (x\ (app (L x) x)) -> print ": yes\n" ; print ": no\n"),
+    print "eta", ((abs x\ (M x)) = (abs M) -> print ": yes\n" ; print ": no\n"),
+    print "pi and sigma:\n",
+    print "pi x, sigma y, x = y", (pi x\ (sigma y\ (x = y)) -> print ": yes\n" ; print ": no\n"),
+    print "sigma y, pi x, x = y", (sigma y\ (pi x\ (x = y)) -> print ": yes\n" ; print ": no\n"),
+    pi x\ (N2 x = app x (app f x)), print (abs N2), nl,
+    print "reduction and copying:\n",
+    red (app (abs x\ (app x x)) k) R1, print R1, nl,
+    norm (app (app (abs x\ (abs y\ (app y x))) k) (abs z\ z)) V1, print V1, nl,
+    norm (abs y\ (app (abs x\ (abs y2\ (app x y2))) y)) V2, print V2, nl,
+    pi c\ (copy c k => copy (app c (abs x\ (app c x))) R2), print R2, nl,
+    print "matching under binders:\n",
+    solutions (F\ simp (all x\ (and (p x) (q k))) F) S1, print S1, nl,
+    solutions (F\ simp (all x\ (imp (p x) (q k))) F) S2, print S2, nl,
+    solutions (F\ simp (all x\ (imp (p x) (q x))) F) S3, print S3, nl,
+    solutions (F\ simp (all x\ (q k)) F) S4, print S4, nl.

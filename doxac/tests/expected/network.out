@@ -1,0 +1,14 @@
+10400
+receive_term: a term of another type at byte 0
+not a term
+<one>
+<two>
+too slow
+<three>
+failed "the process failed"
+send: the connection is closed
+pr (reply "sum" 3) (reply "sum" 3)
+cancelled
+accept: the listener is closed
+refused
+listen: no such port: 70000

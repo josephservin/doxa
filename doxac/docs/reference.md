@@ -78,6 +78,17 @@ doxac [options] main.doxa [-- program arguments]
   --run          compile, link and run
 ```
 
+Every compiled program accepts these options. Its other arguments, and those
+after `--`, are given by `program_args`:
+
+| Option | Effect |
+|---|---|
+| `--seed N` | choose at random among the enabled branches of a choice |
+| `--quantum N` | preempt a process after N allocations (§13.3) |
+| `--workers N` | run up to N processes in parallel (§13.3) |
+| `--heap-mb N` | limit the heap |
+| `--gc-stats` | report the collections at the end, on standard error |
+
 `doxac` searches for an accumulated module `m` as `m.doxa` in:
 
 1. the directory of the main file;
@@ -240,8 +251,33 @@ map (X\ Y\ Y is X * X) [1, 2, 3] L    -- L = [1, 4, 9]
 A variable in head position is a higher-order call: `P X Y` calls the
 predicate bound to `P`. The compiler lifts abstractions to predicates, and
 their closures capture the abstraction's free variables (§13.3).
-Abstractions can be applied, but not matched: unification does not look
-inside them (there is no higher-order pattern unification).
+
+An abstraction whose body is a term is a function, and unification looks
+inside it. Two functions are equal when they agree on a new constant, so
+bound names do not matter. An unbound function can be found by matching:
+
+```prolog
+(abs x\ (app (F x) k)) = (abs y\ (app (app y y) k))   -- F = x\ app x x
+simp (all x\ (imp (P x) Q)) (imp (some P) Q).         -- x is not free in Q
+typeof (abs R) (arr A B) :- pi x\ (typeof x A => typeof (R x) B).
+```
+
+This is Miller's *higher-order pattern* unification:
+
+- In an equation, an unbound function may be applied only to distinct
+  constants that `pi` (or the abstraction being matched) introduced after
+  it. The solution is then unique. Any other equation with an unbound
+  function in head position stops the program with the error `unification
+  outside the higher-order pattern fragment`; it is not delayed.
+- A variable cannot be bound to a term that contains a constant of a `pi`
+  inside the variable's scope: `sigma Y\ pi x\ (x = Y)` fails, and
+  `pi x\ sigma Y\ (x = Y)` succeeds.
+- Abstractions that are predicates cannot be inspected. Comparing two
+  different ones is an error.
+- A free variable of a function abstraction belongs to the clause. One that
+  occurs only inside predicate abstractions is local to each of them.
+- A function that only builds a term prints as `x1\ app x1 k`; one that
+  computes prints as `<<closure>>`.
 
 The formula after a nominal is always in parentheses: `@five(here(holding))`.
 `@a F` is an error ("write @a(F)"). `@(X, Y)` is the ordinary name `@` in
@@ -622,18 +658,38 @@ The compiler infers, for each predicate:
 
 - **Processes.** Each process is a thread with its own stack and trail.
   This applies to `main`, to each `spawn`, and to each branch of `P | Q`.
-- **Scheduling.** Scheduling is cooperative. Exactly one process runs at a
-  time, and control passes only when the running process blocks or ends.
-  Waiting processes are resumed in FIFO order.
-- **Determinism.** Execution is deterministic. With a seed, the runtime
-  picks at random among the enabled branches of a choice.
+- **Scheduling.** By default exactly one process runs at a time, and control
+  passes only when the running process blocks or ends. Waiting processes are
+  resumed in FIFO order.
+  - With `--quantum N`, a process is also preempted after N allocations, so
+    one that never communicates cannot starve the others. The enabled
+    branches of a choice take turns.
+  - With `--workers N`, up to N processes run in parallel on separate cores.
+    Spawned processes do, and so do the branches of `P | Q` when all the
+    variables they share are ground. Branches that share an unbound variable
+    never run at the same time.
+- **Determinism.** Execution is deterministic with one worker, also with a
+  quantum. With a seed, the runtime picks at random among the enabled
+  branches of a choice. With several workers the order of communications can
+  vary from run to run.
 - **Rendezvous.** Communication is synchronous. A sender and a receiver
   meet, the message is unified with the receiver's pattern, and both
   continue.
 - **Deadlock.** If every process is blocked, the program stops with
   `Doxa runtime error: deadlock: every process is blocked`.
 
-### 13.4 Agents
+### 13.4 Memory
+
+Terms that can no longer be reached are reclaimed by a garbage collector. A
+procedure with at most one solution (§13.2) makes its last call without using
+stack, so a server such as `server C :- C ? X, ..., server C` can run
+indefinitely in constant memory.
+
+A loop that leaves choice points keeps its data, because it may backtrack to
+them. Calls to unknown predicates count as such: write `once (map P L M)` in a
+long-running loop when only the first solution is needed.
+
+### 13.5 Agents
 
 An agent runs as a process that receives messages on its inbox (§10). The
 library `agents` provides the BDI cycle:
@@ -651,7 +707,7 @@ The modules are in `doxac/lib`, written in Doxa.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`); I/O (`print`, `write`, `nl`, `printf`, `flush`, `error`); `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -666,6 +722,26 @@ The manual has a chapter on each library:
 - [klang.md](../../dokumentation/klang.md) §6–11: the agent libraries;
 - [../../atkinson](../../atkinson): argument scheme AS1, the objections to it,
   value-based argumentation frameworks, and AATS with argument scheme AS2.
+
+### 14.0 Input, files and the environment
+
+| Goal | Meaning |
+|---|---|
+| `read_line L` | the next line of the standard input, without its end; fails at the end of the input |
+| `read_file Name Text` | the contents of a text file |
+| `write_file Name Text`, `append_file Name Text` | replace a file; add to it |
+| `file_exists Name` | succeeds if there is such a file |
+| `io_error Msg` | why the last of these operations failed |
+| `program_args As` | the arguments of the program |
+| `getenv Name V` | an environment variable; fails if it is not set |
+| `halt Status` | end the whole program |
+
+An operation that cannot be done fails, so a program can react:
+
+```prolog
+main :- (read_file "facts.txt" T -> forall (member L (lines_of T)) (print L, nl)
+        ; io_error E, print E, nl).
+```
 
 ### 14.1 Multi-agent IHL models and communication
 

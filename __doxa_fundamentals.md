@@ -2,7 +2,7 @@
 # ===================================================================
 # Findings notebook: Doxa Language Fundamentals — Kelsenian Normative
 # Systems, Birelational IHL, BDI Practical Reasoning, and Topos
-# Semantics in doxac (../TheLang).
+# Semantics in doxac (../doxalang).
 # Dated and append-only; correct with *(Amended YYYY-MM-DD: ...)* notes.
 # Build: pandoc __doxa_fundamentals.md -f markdown+tex_math_single_backslash \
 #          --citeproc --top-level-division=chapter \
@@ -337,7 +337,7 @@ As documented in `ANALYSIS.md` (lines 97--99), Doxa realizes the rigid-sort laye
 
 # Architecture of the Doxa Language Stack {short="Doxa Stack Architecture"}
 
-This chapter summarizes the full Doxa compiler, runtime, and standard-library stack in `../TheLang/doxac/` that operationalizes the findings above and underpins downstream applications such as the `doxa/` neuro-symbolic constitutional agent.
+This chapter summarizes the full Doxa compiler, runtime, and standard-library stack in `../doxalang/doxac/` that operationalizes the findings above and underpins downstream applications such as the `doxa/` neuro-symbolic constitutional agent.
 
 ## Compiler, Concurrency, and Standard Library Layers {serves="B K I T C" short="Compiler and Stdlib Stack"}
 
@@ -388,7 +388,7 @@ Eight notational slips in the published text of @VidalLopez2023 (`ANALYSIS.md`, 
 
 ## Verified Doxa library and test inventory — 2026-12-13 {serves="C" short="Doxa Library and Test Inventory"}
 
-All paths are relative to `../TheLang/doxac/`:
+All paths are relative to `../doxalang/doxac/`:
 
 - **Standard Library (`lib/`):** `builtin.doxa`, `lists.doxa`, `agents.doxa`, `karo.doxa`, `bratman.doxa`, `kelsen.doxa`, `hybrid.doxa`, `cl.doxa`, `ihl.doxa`.
 - **Verified Test Suites (`tests/`):** `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, and `multiagent_ihl_test.doxa` (all 35 `doxac` test suites pass via `sh doxac/tests/run.sh` against `tests/expected/*.out` and `tests/expected/*.err`).

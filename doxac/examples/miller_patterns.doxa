@@ -1,0 +1,105 @@
+-- The finite pi-calculus of D. Miller and G. Nadathur, "Programming with
+-- Higher-Order Logic" (2012), chapter 11, with the transition rules as the
+-- book states them: bound names are handled by pi, and abstractions are
+-- built and matched by higher-order pattern unification.
+--
+-- Compare miller.doxa, which computes the same traces without pattern
+-- unification, by explicit generic names and substitution.
+module miller_patterns.
+accumulate lists.
+
+kind name  type.
+type a, b, c  name.
+
+kind proc  type.
+type null    proc.
+type par     proc -> proc -> proc.                -- P | Q
+type plus    proc -> proc -> proc.                -- P + Q
+type in      name -> (name -> proc) -> proc.      -- x(y).P
+type out     name -> name -> proc -> proc.        -- x<y>.P
+type match   name -> name -> proc -> proc.        -- [x = y].P
+type taup    proc -> proc.                        -- tau.P
+type nu      (name -> proc) -> proc.              -- (y)P
+
+kind action  type.
+type silent  action.
+type up, dn  name -> name -> action.
+kind baction  type.
+type bup, bdn  name -> baction.
+
+-- Figure 11.2: one-step transitions, free (one) and bound (onep)
+type one   proc -> action -> proc -> o.
+type onep  proc -> baction -> (name -> proc) -> o.
+
+one (taup P) silent P.
+one (out X Y P) (up X Y) P.
+one (match X X P) A Q :- one P A Q.
+one (plus P Q) A R :- one P A R ; one Q A R.
+one (par P Q) A (par P1 Q) :- one P A P1.
+one (par P Q) A (par P Q1) :- one Q A Q1.
+one (nu P) A (nu Q) :- pi y\ (one (P y) A (Q y)).                         -- res
+one (par P Q) silent (nu y\ (par (M y) (N y))) :- onep P (bup X) M, onep Q (bdn X) N. -- close
+one (par P Q) silent (nu y\ (par (M y) (N y))) :- onep P (bdn X) M, onep Q (bup X) N.
+one (par P Q) silent (par P1 (M Y)) :- one P (up X Y) P1, onep Q (bdn X) M.           -- com
+one (par P Q) silent (par (M Y) Q1) :- onep P (bdn X) M, one Q (up X Y) Q1.
+
+onep (in X M) (bdn X) M.
+onep (match X X P) A M :- onep P A M.
+onep (plus P Q) A M :- onep P A M ; onep Q A M.
+onep (par P Q) A (y\ (par (M y) Q)) :- onep P A M.
+onep (par P Q) A (y\ (par P (N y))) :- onep Q A N.
+onep (nu P) A (y\ (nu x\ (Q x y))) :- pi x\ (onep (P x) A (y\ (Q x y))).  -- res
+onep (nu P) (bup X) Q :- pi y\ (one (P y) (up X y) (Q y)).                -- open
+
+-- Complete traces. The name bound by the N-th action is a constant of pi,
+-- which is written wN.
+type written  name -> string -> o.
+written a "a".
+written b "b".
+written c "c".
+
+type show_act  action -> string -> o.
+show_act silent "tau".
+show_act (up X Y) S :- written X Sx, written Y Sy, S = Sx ^ "<" ^ Sy ^ ">".
+show_act (dn X Y) S :- written X Sx, written Y Sy, S = Sx ^ "(" ^ Sy ^ ")".
+
+type moves  proc -> o.
+moves P :- one P _ _ ; onep P _ _.
+
+type trace  int -> proc -> list string -> o.
+trace D P Tr :-
+    (not (moves P) -> Tr = []
+    ; W = "w" ^ int_to_string D, D1 is D + 1,
+      (one P A Q, show_act A S, trace D1 Q Tr0, Tr = [S | Tr0]
+      ; onep P (bdn X) M, written X Sx, member Y [a, b], written Y Sy,
+        trace D1 (M Y) Tr0, Tr = [Sx ^ "(" ^ Sy ^ ")" | Tr0]
+      ; onep P (bdn X) M, written X Sx,
+        pi n\ (written n W => trace D1 (M n) Tr0), Tr = [Sx ^ "(" ^ W ^ ")" | Tr0]
+      ; onep P (bup X) M, written X Sx,
+        pi n\ (written n W => trace D1 (M n) Tr0), Tr = [Sx ^ "<(" ^ W ^ ")>" | Tr0])).
+
+-- Figure 11.1: the example processes
+type example  int -> proc -> o.
+example 1 (par (in b _\ null) (out b a null)).
+example 2 (plus (in b _\ (out b a null)) (out b a (in b _\ null))).
+example 3 (nu x\ (par (in x _\ null) (out x a null))).
+example 4 (nu x\ (out a x null)).
+example 5 (in a y\ (par (in y _\ null) (out b b null))).
+example 6 (in a y\ (plus (in y _\ (out b b null)) (out b b (in y _\ null)))).
+example 7 (nu y\ (out a y (par (in y _\ null) (out b b null)))).
+example 8 (nu y\ (out a y (plus (in y _\ (out b b null)) (out b b (in y _\ null))))).
+
+type traces  int -> list (list string) -> o.
+traces N Ts :- example N P, solutions (T\ trace 0 P T) Ts.
+
+type show_trace  list string -> o.
+show_trace T :- printf "    %s\n" [s (join " . " T)].
+
+type main o.
+main :-
+    forall (member N [1, 2, 3, 4, 5, 6, 7, 8])
+      (traces N Ts, length Ts L, printf "example %d: %d complete traces\n" [i N, i L],
+       forall (member T Ts) (show_trace T)),
+    print "Example 5 has a trace that example 6 lacks (Section 11.4):\n",
+    traces 5 T5, traces 6 T6,
+    forall (member S T5, not (member S T6)) (show_trace S).

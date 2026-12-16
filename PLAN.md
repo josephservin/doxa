@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (35), `make -C atkinson test` (3), `case_study/run.sh` (3) |
+| Tests | done: `doxac/tests/run.sh` (73), `make -C atkinson test` (4), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
@@ -33,6 +33,11 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
 | Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__doxa_fundamentals.md`, `HANDOFF.md` |
+| Higher-order pattern unification, with scoped `pi` constants | done (`doxac/runtime/term.cpp`; `doxac/tests/patterns.doxa`, `doxac/examples/miller_patterns.doxa`) |
+| Garbage collection and constant-stack last calls | done (`doxac/runtime/heap.cpp`, `doxac/src/codegen`; `doxac/tests/memory.doxa`) |
+| Preemption (`--quantum`) and parallel processes (`--workers`) | done (`doxac/runtime/sched.cpp`; `doxac/tests/fair.doxa`, `parallel.doxa`) |
+| Input, files, string splitting, program arguments | done (`builtin`; `doxac/tests/files.doxa`) |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (14 theorems) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Doxa is archived in
@@ -54,11 +59,10 @@ The previous version of Doxa is archived in
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.
-- Higher-order pattern unification, so that abstractions can be matched as
-  well as applied.
-- Garbage collection; fair scheduling options; true parallelism.
-- Proofs: the CPS translation against SLD resolution, and the scheduler's
-  steps against π-calculus reduction.
+- Delay equations outside the pattern fragment instead of reporting an error.
+- Determinism of higher-order calls, so that loops over `map` need no `once`.
+- Proofs: extend the models to `pi` and `=>`, and relate them to the
+  generated code.
 
 ## Testing
 - As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.

@@ -1,0 +1,26 @@
+-- json: JSON texts (RFC 8259) as terms.
+module json.
+
+kind json ::= jnull | jtrue | jfalse
+            | jint int
+            | jreal real
+            | jstr string
+            | jarr (list json)
+            | jobj (list (pair string json)).   -- in the order of the text
+
+-- string_to_json T J: fails if T is not JSON; io_error tells where
+foreign "k_json_read"    string_to_json (in, out) semidet : string -> json -> o.
+foreign "k_json_write"   json_to_string (in, out) : json -> string -> o.
+foreign "k_json_pretty"  json_to_text (in, out) : json -> string -> o.   -- indented
+
+-- member_json Name Object V
+type member_json  string -> json -> json -> o.
+member_json N (jobj Ms) V :- find_member N Ms V.
+
+type find_member  string -> list (pair string json) -> json -> o.
+find_member N (pr K X :: L) V :- (K = N -> V = X ; find_member N L V).
+
+-- at_json Path J V: follows member names, e.g. at_json ["user", "name"] J V
+type at_json  list string -> json -> json -> o.
+at_json nil J J.
+at_json (N :: Ns) J V :- member_json N J J1, at_json Ns J1 V.

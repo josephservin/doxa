@@ -1,0 +1,61 @@
+-- dates: the clock, and dates in the Gregorian calendar. A time is a number of
+-- milliseconds since 1970-01-01 00:00 UTC.
+module dates.
+
+kind date      ::= date int int int.                  -- year, month, day
+kind datetime  ::= datetime date int int int.         -- date, hour, minute, second
+
+foreign "k_time_now"        now (out) : int -> o.
+-- stopwatch T: microseconds from some fixed moment; only for differences
+foreign "k_time_clock"      stopwatch (out) : int -> o.
+-- local_offset T M: at the time T, local time is M minutes ahead of UTC
+foreign "k_time_offset"     local_offset (in, out) : int -> int -> o.
+foreign "k_days_from_date"  days_of (in, in, in, out) semidet : int -> int -> int -> int -> o.
+foreign "k_date_from_days"  of_days (in, out, out, out) : int -> int -> int -> int -> o.
+
+-- date_to_days D N: N days since 1970-01-01; fails if there is no such date
+type date_to_days  date -> int -> o.
+date_to_days (date Y M D) N :- days_of Y M D N, of_days N Y1 M1 D1, Y1 = Y, M1 = M, D1 = D.
+type days_to_date  int -> date -> o.
+days_to_date N (date Y M D) :- of_days N Y M D.
+
+type valid_date  date -> o.
+valid_date D :- date_to_days D _.
+type add_days  int -> date -> date -> o.
+add_days K D1 D2 :- date_to_days D1 N, N2 is N + K, days_to_date N2 D2.
+-- days_between D1 D2 N: D2 is N days after D1
+type days_between  date -> date -> int -> o.
+days_between D1 D2 N :- date_to_days D1 N1, date_to_days D2 N2, N is N2 - N1.
+-- weekday D W: 1 is Monday, 7 is Sunday
+type weekday  date -> int -> o.
+weekday D W :- date_to_days D N, W is (N + 3) mod 7 + 1.
+
+type time_to_datetime  int -> datetime -> o.       -- in UTC
+time_to_datetime T (datetime D H M S) :-
+    R is T mod 86400000, N is (T - R) div 86400000, days_to_date N D,
+    H is R div 3600000, M is R div 60000 mod 60, S is R div 1000 mod 60.
+type datetime_to_time  datetime -> int -> o.
+datetime_to_time (datetime D H M S) T :-
+    H >= 0, H < 24, M >= 0, M < 60, S >= 0, S < 60,
+    date_to_days D N, T is (((N * 24 + H) * 60 + M) * 60 + S) * 1000.
+type time_to_local  int -> datetime -> o.
+time_to_local T D :- local_offset T M, T1 is T + M * 60000, time_to_datetime T1 D.
+
+-- ISO 8601: 2026-12-16, and 2026-12-16T09:30:00
+type date_to_string  date -> string -> o.
+date_to_string (date Y M D) S :- S is format "%04d-%02d-%02d" [i Y, i M, i D].
+type string_to_date  string -> date -> o.
+string_to_date S (date Y M D) :-
+    [A, B, C] is split "-" S, two B, two C, 4 is size A,
+    string_to_int A Y, string_to_int B M, string_to_int C D, valid_date (date Y M D).
+type datetime_to_string  datetime -> string -> o.
+datetime_to_string (datetime D H M S) T :-
+    date_to_string D A, T is A ^ format "T%02d:%02d:%02d" [i H, i M, i S].
+type string_to_datetime  string -> datetime -> o.
+string_to_datetime T (datetime D H M S) :-
+    [A, B] is split "T" T, string_to_date A D, [X, Y, Z] is split ":" B, two X, two Y, two Z,
+    string_to_int X H, string_to_int Y M, string_to_int Z S,
+    H >= 0, H < 24, M >= 0, M < 60, S >= 0, S < 60.
+
+type two  string -> o.
+two S :- N is size S, N = 2.

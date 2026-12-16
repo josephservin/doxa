@@ -3,11 +3,14 @@
 # compare its output with tests/expected/<name>.out; compile (and, for
 # run-time errors, run) every program in tests/errors/ and compare the
 # diagnostics with tests/expected/<name>.err.
+# Some programs are then run again with runtime options (the collector at
+# every opportunity, preemption, parallel workers): the output must not change.
 # Usage: tests/run.sh [--update]
 cd "$(dirname "$0")/.." || exit 2
 KC=build/doxac
 OUT=build/tests
 mkdir -p "$OUT"
+limit() { perl -e 'alarm 120; exec @ARGV' "$@"; } # a program that hangs is an error
 pass=0; fail=0
 check() { # name actual expected
   if [ "$UPDATE" = 1 ]; then cp "$2" "$3"; fi
@@ -22,15 +25,39 @@ for f in tests/*.k tests/*.doxa examples/*.k examples/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}
   if $KC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
-    "$OUT/$n" > "$OUT/$n.out" 2>&1
+    case $n in
+    fair) args="--quantum 1000" ;;   # starves without preemption
+    memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector
+    *) args= ;;
+    esac
+    limit "$OUT/$n" $args > "$OUT/$n.out" 2>&1 < /dev/null
   fi
   check "$n" "$OUT/$n.out" "tests/expected/$n.out"
 done
+again() { # name options...
+  n=$1; shift
+  tag=$(echo "$n $*" | tr -d ' ')
+  limit "$OUT/$n" "$@" > "$OUT/$tag.out" 2>&1 < /dev/null
+  case $tag in
+  procs*workers*) # tau may run before or after the sender: both are right
+    sed 's/^got 7$/tau/' "$OUT/$tag.out" > "$OUT/$tag.o" && mv "$OUT/$tag.o" "$OUT/$tag.out" ;;
+  esac
+  UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
+}
+for n in patterns procs court logic parallel files miller_patterns faults data network; do
+  again "$n" --gc-stress
+  again "$n" --quantum 50
+  again "$n" --workers 8
+  again "$n" --workers 8 --quantum 100 --gc-stress
+done
+again memory --workers 4 --quantum 1000 --heap-mb 128
+again fair --workers 3
+again many --workers 4
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}
   if $KC "$f" -o "$OUT/$n" > "$OUT/$n.err" 2>&1; then
-    "$OUT/$n" > "$OUT/$n.err" 2>&1
+    limit "$OUT/$n" > "$OUT/$n.err" 2>&1
     echo "exit status $?" >> "$OUT/$n.err"
   fi
   sed -e "s|^.*/tests/errors/||" -e "s|^tests/errors/||" "$OUT/$n.err" > "$OUT/$n.err2"

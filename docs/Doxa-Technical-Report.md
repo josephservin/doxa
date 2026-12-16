@@ -15,7 +15,7 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 ---
 
-*TheLang project, December 2026. Language reference:
+*Doxa project, December 2026. Language reference:
 [../doxac/docs/reference.md](../doxac/docs/reference.md). Grammar:
 [../doxagrammar.md](../doxagrammar.md). Manual:
 [../dokumentation/klang.md](../dokumentation/klang.md).*
@@ -46,7 +46,8 @@ covers:
   - Atkinson and Bench-Capon's theory of practical reasoning;
   - *Pierson v. Post* as a multi-agent hearing.
 
-All 41 automated checks pass.
+All 80 automated checks pass, and 14 theorems about models of the compilation
+scheme, the scheduler and unification are checked by Lean (§9.1).
 
 ---
 
@@ -162,9 +163,8 @@ controls.
 (§5.4). Only `foreign` primitives declare them.
 
 **Abstractions.** `X\ t` is λX.t. Abstractions are values: they are passed
-to and called by higher-order predicates. Unification treats them as opaque
-closures. Doxa implements λProlog's higher-order *programming*, but not
-higher-order *pattern unification* (§9).
+to and called by higher-order predicates. Abstractions over terms are also
+*matched*, by Miller's higher-order pattern unification (§6.1).
 
 ### 3.2 Processes are goals
 
@@ -415,7 +415,7 @@ For the agent paradigm of the brief, the π-calculus layer is the part that
 cannot be dropped: without it there are no agents. The λProlog layer is the
 part that makes the agents' reasoning, and so Atkinson's theory,
 expressible. Doxa implements λProlog's higher-order *programming* but not its
-full higher-order unification (§3.1, §9), and it implements the π-calculus
+full higher-order unification (it has the pattern fragment, §6.1), and it implements the π-calculus
 reduction rules of §3.2 in the runtime and not as a library.
 
 ---
@@ -556,6 +556,7 @@ Procedures are compiled in **continuation-passing style**:
 ```
 i64 @proc(ptr args, ptr cont)    -- calls cont once per solution
 i32 @proc$d(ptr args)            -- direct entry, at most one solution: 1 = success
+i64 @proc$t(ptr args)            -- its body: 0, 1, or 2 = a last call to perform
 ```
 
 **Clauses and continuations.**
@@ -570,6 +571,13 @@ i32 @proc$d(ptr args)            -- direct entry, at most one solution: 1 = succ
   failure block.
 - Procedures inferred to have at most one solution get a direct entry and
   leave no choice point.
+
+**Last calls.** A clause passes the address of its frame to the code it
+calls, so LLVM cannot turn its last call into a jump. Instead, the body of a
+procedure with at most one solution *returns* its last call (status 2,
+`k_tail`), and the direct entry performs it in a loop (`k_run`) after the
+frame is gone. The status travels like a barrier, so this also works from
+inside a conditional or a choice. Recursive servers run in constant stack.
 
 **Backtracking.**
 
@@ -595,20 +603,18 @@ default) and emitted for the host target. The driver links it with
 - **Terms** are heap cells:
   - variables, integers, reals, strings and atoms;
   - structures;
-  - closures (a code pointer, a direct entry, an arity and captured terms).
+  - closures (a code pointer, a direct entry, an arity and captured terms);
+  - abstractions found by unification, and applications of unbound functions
+    (§6.1).
 
-  Unification binds variables and records them on the trail. Allocation is
-  a bump allocator, with no garbage collection.
+  Unification binds variables and records them on the trail.
 - **Processes** are threads, each with its own C stack and trail, so a
   process can backtrack internally while others are suspended. This covers
   `main`, every `spawn` and every branch of `|`.
-- **Scheduling** is cooperative:
-  - exactly one process runs at a time;
-  - control passes only when the running process blocks or ends;
-  - waiting processes resume in FIFO order.
-
-  Execution is therefore deterministic. A seed makes the choice among
-  enabled branches of a `+` random.
+- **Scheduling** (§6.3) is cooperative by default: one process runs at a
+  time, until it blocks or ends, in FIFO order. Execution is then
+  deterministic. Preemption and parallel execution are options of the
+  compiled program.
 - **Channels** are rendezvous points. `k_select` offers several prefixes
   at once and commits to one. A plain send or receive is the one-branch
   case.
@@ -619,13 +625,68 @@ default) and emitted for the host target. The driver links it with
   - If every process is blocked, it reports `deadlock` and exits with
     status 1.
 
+### 6.1 Higher-order pattern unification
+
+The equation $F\,c_1 \dots c_n = t$, with $F$ unbound and the $c_i$ distinct
+constants that $F$ may not contain, has the unique solution
+$F = \lambda c_1 \dots c_n.\,t$, provided every other constant of $t$ is
+visible to $F$ (Miller's pattern fragment).
+
+- **Scope.** Constants of `pi` carry increasing stamps, and a variable
+  remembers the newest stamp at its creation. It may contain only constants
+  that are not newer. Binding an older variable to a term also restricts the
+  newer variables in the term; a variable that could see some of the $c_i$
+  becomes $H\,c_i\dots$ with $H$ older (*raising*), and $G\,d$ loses an
+  argument $d$ that $F$ may not contain (*pruning*).
+- **Fast path.** While no constant was created after a variable, binding it
+  needs no scope check and costs what it did before.
+- **Representation.** A compiled abstraction is a closure, inspected by
+  applying it to new constants. A solution is a cell with its own parameters
+  and body. Parameters occur nowhere else, so substitution cannot capture.
+- **Outside the fragment** the program stops with an error. Teyjus and ELPI
+  delay such equations instead.
+
+`doxac/examples/miller_patterns.doxa` states the π-calculus of Miller and
+Nadathur's chapter 11 with the rules of the book. Its traces equal those of
+`miller.doxa`, which has to manage generic names and substitution by itself.
+
+### 6.2 The garbage collector
+
+Continuations live in frames on the C stack, so the collector scans the stacks
+conservatively: a word that looks like a pointer keeps its object alive, and
+objects do not move. Heap cells are traced exactly. The heap is divided into
+64 KB blocks of one object size, whose mark bitmaps are also the allocation
+bitmaps.
+
+The trail does not keep variables alive. An entry whose variable is reachable
+from nowhere else is dropped; positions on the trail only grow, so the marks
+held by compiled code stay valid.
+
+On a sequential benchmark (Fibonacci and all permutations of 8 elements) the
+time is the same as with the former bump allocator, 0.18 s, and the memory
+falls from 496 MB to 65 MB.
+
+### 6.3 Preemption and parallelism
+
+A process runs while it holds one of the worker slots.
+
+- `--quantum N` preempts a process after N allocations. Allocations are
+  deterministic, so the execution still is.
+- `--workers N` gives out N slots. Processes that may share logic variables
+  form a group, and one process of a group runs at a time, so bindings need no
+  locks. A spawned process gets a copy of its terms and its own group; a
+  branch of `P | Q` gets its own group if the variables it shares are ground.
+
+On a program with eight independent processes, 8 workers took 0.15 s instead
+of 0.52 s (Apple silicon, 16 cores).
+
 ## 7. The standard library
 
 The library is written in Doxa (`doxac/lib`, about 1,750 lines).
 
 | Module | Lines | Contents |
 |---|---|---|
-| `builtin` | 118 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
+| `builtin` | 148 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
 | `lists` | 85 | list predicates, higher-order `map`/`filter`/`foldl`, `phrase` |
 | `agents` | 277 | ⟨W, A, D, V⟩, satisfaction, `perform`, `adopt`, planning, the BDI cycle, `serve_agent` |
 | `karo` | 144 | KARO logic |
@@ -831,25 +892,30 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 35 passed, 0 failed |
-| Atkinson | `make -C atkinson test` | 3 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 73 passed, 0 failed |
+| Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
+| Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
 
 **Compiler and library tests.**
 
-- 25 programs are compared with their expected output. They cover:
+- 32 programs are compared with their expected output. They cover:
   - syntax, kinds, standard notation, comments;
   - logic: `pi`, `sigma`, `=>`, higher order;
   - processes;
   - every library;
   - agent, system and model blocks;
-  - Miller & Nadathur ch. 11;
+  - Miller & Nadathur ch. 11, without and with pattern unification;
+  - pattern unification, memory, files, fairness and parallelism;
   - the `doxac/examples` programs.
-- 10 negative tests check the diagnostics:
+- 11 negative tests check the diagnostics:
   - bad kind, type error, undeclared name, undeclared function, undefined
     predicate;
   - block errors, nominal without parentheses;
-  - failure, instantiation error, deadlock.
+  - failure, instantiation error, deadlock, an equation that is not a
+    pattern.
+- 30 runs repeat some of the programs with the collector at every opportunity,
+  with preemption and with parallel workers. The output must not change.
 
 **The Pierson suite** checks three things:
 
@@ -857,13 +923,32 @@ possible scenario, not implemented.
 - that no comparison with the paper or the court record differs;
 - the final rulings against `atkinson/pierson.doxa`.
 
+### 9.1 Proofs
+
+The directory [../proofs](../proofs) contains theorems checked by Lean 4. They
+use only Lean's standard axioms.
+
+| File | Theorem |
+|---|---|
+| `Cps.lean` | When the search for a goal is finite, the compiled code calls its continuation on exactly the answers of depth-first search, in order, until it is cut (`cps_correct`). For programs without conditionals these are exactly the answers derivable by SLD resolution (`ans_sound`, `ans_complete`). |
+| `Cps.lean` | Performing last calls in a loop gives the same answer (`dir_correct`). |
+| `Trail.lean` | Undoing the trail restores the bindings (`undo_restores`), and restores every live variable after the collector has dropped the entries of dead ones (`undo_live`). |
+| `Pi.lean` | Every step of the scheduler is a π-calculus reduction or only makes a process wait, under any scheduling policy (`step_sound`). When no process is ready, no reduction is possible (`deadlock`); otherwise the scheduler can go on (`progress`). |
+| `Pattern.lean` | The solution of a pattern equation is correct, unique and well scoped (`solution`, `unique`, `body_scope`), and failure for scope means there is none (`no_solution`). |
+
+The theorems are about models written by hand. That the C++ code and the
+generated LLVM code follow the models is supported by inspection and by the
+tests, not by proof. The models leave out `pi` and `=>` as goals, nested
+binders in pattern equations, and the collector's marking of the heap.
+
 ## 10. Limitations and further work
 
 | Limitation | Consequence | Direction |
 |---|---|---|
-| No higher-order pattern unification | abstractions are applied, never matched | implement Miller's pattern fragment |
-| No garbage collection | long-running agent systems grow without bound | a copying or mark-sweep collector over the bump allocator |
-| Cooperative, single-core scheduling | deterministic but unfair; no parallelism | fair scheduling options; OS-thread parallelism for independent processes |
+| Equations outside the pattern fragment are errors | some λProlog programs that rely on delaying them do not run | suspend such equations until they become patterns |
+| The collector is conservative | a number that looks like a pointer may keep garbage alive | stack maps from LLVM |
+| Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
+| Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
@@ -871,7 +956,7 @@ possible scenario, not implemented.
 | Judges in *Pierson* share arguments, not beliefs | hearing an argument never changes what a judge believes | belief revision from testimony, e.g. `comm_step` refinement in the hearing |
 | `comm_step` does not check the sender | a model may let an agent communicate what it does not know | require $K_{\mathit{sender}}\,p$ before the step |
 | π-calculus messages and `comm_step`s are separate | the IHL model of a conversation is written by hand | record the messages and build the steps from the record |
-| Proofs | the compilation is tested, not proved | the CPS translation against SLD/uniform proofs; the scheduler against π-calculus reduction |
+| The proofs are about models | the step from model to code is not verified | extend the models to `pi` and `=>`; relate them to the generated LLVM code |
 
 ## References
 
