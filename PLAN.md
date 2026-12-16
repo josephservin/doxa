@@ -8,14 +8,14 @@ Doxa is a logic programming language for agents, based on the π-calculus:
 - agent blocks for Atkinson-style agents;
 - compiled with LLVM, following the Kaleidoscope tutorial.
 
-The grammar is in [kgrammar.md](kgrammar.md).
+The grammar is in [doxagrammar.md](doxagrammar.md).
 
 ## Status
 
 | Item | State |
 |---|---|
 | Analysis of *LanguageInLaw.pdf* | done: [ANALYSIS.md](ANALYSIS.md) |
-| Grammar (λProlog + π-calculus + agents) | done: [kgrammar.md](kgrammar.md) |
+| Grammar (λProlog + π-calculus + agents) | done: [doxagrammar.md](doxagrammar.md) |
 | Lexer and term reader for the grammar | done (`doxac/src/lexer`, `doxac/src/reader`) |
 | Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`doxac/src/front`) |
 | Name resolution and type checking for kinds and types | done (`doxac/src/check`) |
@@ -31,7 +31,7 @@ The grammar is in [kgrammar.md](kgrammar.md).
 | Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
-| Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [kgrammar.md](kgrammar.md) §7.3, [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) §7, reference §14.1, report §3.5/§8.3 |
+| Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
 | Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__k_fundamentals.md`, `HANDOFF.md` |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 

@@ -27,7 +27,7 @@ layers:
 `doxac` compiles a Doxa program through LLVM to a native executable.
 
 This reference describes the language that `doxac` accepts. The complete EBNF
-and the full operator table are in [../../kgrammar.md](../../kgrammar.md).
+and the full operator table are in [../../doxagrammar.md](../../doxagrammar.md).
 The manual, [../../dokumentation/klang.md](../../dokumentation/klang.md),
 explains the concepts and the libraries with longer examples.
 
@@ -392,7 +392,7 @@ Blocks add their own operators: `receives`, `uses`, `pre`, `post`, `when`,
 `promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `under`, `sees`,
 `and`, `or`, `implies`, `box`, `dia` and others. These operators exist only
 inside the blocks, so they do not reserve names in the rest of the program.
-Their priorities are in [kgrammar.md §6](../../kgrammar.md).
+Their priorities are in [doxagrammar.md §6](../../doxagrammar.md).
 
 ## 10. Agent and template blocks
 

@@ -28,7 +28,7 @@ Doxa is a logic programming language for agents. It combines
   reasoning (beliefs, actions, desires, values, preferences).
 
 Doxa programs are compiled to native code by `doxac`, a compiler built with LLVM.
-The complete grammar is in [kgrammar.md](../kgrammar.md).
+The complete grammar is in [doxagrammar.md](../doxagrammar.md).
 
 ## Contents
 

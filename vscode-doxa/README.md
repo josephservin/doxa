@@ -1,7 +1,7 @@
 # Doxa Language for VS Code
 
 Support for Doxa, a logic programming language for agents based on λProlog and
-the π-calculus (see `../kgrammar.md` and `../dokumentation/`).
+the π-calculus (see `../doxagrammar.md` and `../dokumentation/`).
 
 ## Features
 

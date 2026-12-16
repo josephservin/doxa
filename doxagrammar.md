@@ -804,3 +804,65 @@ on(run(Reply), K, K1) :-
 
 See [dokumentation/klang.md](dokumentation/klang.md), chapters 6–11.
 
+---
+
+## 10. Example
+
+This program is `doxac/tests/court.doxa`:
+
+```prolog
+module court.
+accumulate lists.
+
+kind fact ::= pursuit | possession | ownership | plaintiff | defendant.
+
+kind command ::= decide (channel string)        -- decide the case, reply with the finding
+               | ask fact (channel real)        -- how certain is the agent of a fact?
+               | act (channel event).           -- one step of the agent's intentions
+
+agent tompkins : fact receives command {
+    believe pursuit, not possession.
+    unknown ownership.
+    action find_for_defendant post defendant, not plaintiff.
+    action find_for_plaintiff pre ownership post plaintiff, not defendant.
+    desire clear_law when not ownership, defendant.
+    desire settled when plaintiff ; defendant.
+    clear_law promotes less_litigation.
+    prefer less_litigation.
+    intend settled.
+
+    on(decide(Reply), K, K1) :-
+        perform("find_for_defendant", K, K1),
+        Reply ! "find_for_defendant".
+    on(ask(P, Reply), K, K) :- world(K, W), cert(W, P, C), Reply ! C.
+    on(act(Reply), K, K1) :- deliberate(K, K0), execute(K0, K1, E), Reply ! E.
+}
+
+type main o.
+main :-
+    tompkins(K), print(K), nl,
+    nu inbox\ nu reply\ nu r2\ nu r3\ (
+        tompkins_start(inbox),
+        inbox ! decide(reply), reply ? Decision, print(Decision), nl,
+        inbox ! ask(defendant, r2), r2 ? C, print(C), nl,
+        inbox ! act(r3), r3 ? E, print(E), nl
+    ).
+```
+
+It prints the agent's knowledge base, then `find_for_defendant`, then `1.0`
+(after the decision the agent believes `defendant`), then
+`succeeded "settled"`: the agent's intention `settled` (plaintiff *or*
+defendant) has been achieved. Larger programs: `atkinson/diet.doxa`,
+`atkinson/pierson.doxa` (four judges as agent processes), `atkinson/trains.doxa`,
+`doxac/examples/bdi.doxa` (desires, intentions, planning and replanning),
+`doxac/examples/clauses.doxa` and `doxac/examples/fibonacci.doxa`.
+
+---
+
+## 11. What Doxa adds to λProlog and to the π-calculus
+
+| | Added by Doxa |
+|---|---|
+| To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
+| To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; agents |
+| Not included | higher-order unification (abstractions are functions that can be applied but not matched); the cut (`!` is output; use `once` or if-then-else) |

@@ -35,7 +35,7 @@ header-includes:
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__k_fundamentals.md` $\to$ `__k_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
-- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `kgrammar` 18, `KLANGUAGEGRAMMAR` 12, `ANALYSIS` 5, `HANDOFF` 7, `__k_fundamentals` 19).
+- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `doxagrammar` 19, `ANALYSIS` 5, `HANDOFF` 7, `__k_fundamentals` 19).
 
 ---
 
@@ -89,11 +89,10 @@ Resolved the architectural gap where operational multi-agent communication exist
 - [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what Doxa can do, 9.4 how a judge reaches other worlds in the IHL model).
 - Technical report §3.5 / §8.2 / new §8.3 / §10 and manual [dokumentation/klang.md](dokumentation/klang.md) (§11 subsection "Agents and communication", Examples 4 and 5) updated with the court record, the resolution in words and the IHL communication explanation.
 - Language reference [doxac/docs/reference.md](doxac/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; notes (sender unchecked, propositions only, channels not turned into steps, `intend` keyword in agent blocks); the `conference.doxa` example.
-- Grammar [kgrammar.md](kgrammar.md): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.doxa` example. The `ihl` library entry in §9 points to it.
-- [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md): new subsection at the end of §7, "Agents in a model of intuitionistic hybrid logic: communication" — the multi-agent terms, the agent formulas, communication via `comm_ihl_model`, its limits, and the `conference.doxa` example.
-- Made LaTeX-compatible (YAML header, STIX fonts, `fvextra` line breaking, math outside code, backslash-before-pipe fix) and built to PDF: the technical report, reference, manual, `kgrammar.md`, `KLANGUAGEGRAMMAR.md`, `ANALYSIS.md`, the case document, and later `HANDOFF.md` itself (`HANDOFF.pdf`; its title stays the first heading, not in the YAML header).
+- Grammar [doxagrammar.md](doxagrammar.md) (formerly two files, `kgrammar.md` and `KLANGUAGEGRAMMAR.md`, merged into one): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.doxa` example. The `ihl` library entry in §9 points to it.
+- Made LaTeX-compatible (YAML header, STIX fonts, `fvextra` line breaking, math outside code, backslash-before-pipe fix) and built to PDF: the technical report, reference, manual, `doxagrammar.md`, `ANALYSIS.md`, the case document, and later `HANDOFF.md` itself (`HANDOFF.pdf`; its title stays the first heading, not in the YAML header).
 - Fixed in `HANDOFF.md`: three lines where earlier edits had turned `$\to$` into a tab and `$\approx$` into a bell character (Python string escapes); the other edited documents were checked and are clean. When inserting LaTeX with Python, use raw strings (`r"""..."""`).
-- Constraint kept: the Mercury mentions in the language documents (`KLANGUAGEGRAMMAR.md`, `kgrammar.md`, `doxac/tests/standard.doxa`, `klang.md`) stay.
+- Constraint kept: the Mercury mentions in the language documents (`doxagrammar.md`, `doxac/tests/standard.doxa`, `klang.md`) stay.
 
 ### F. One Script to Update Everything: [update_all.sh](update_all.sh)
 - Steps: (1) `make -C doxac all`; (2) `doxac/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `conference`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
@@ -147,10 +146,9 @@ Resolved the architectural gap where operational multi-agent communication exist
 |---|---|
 | [PLAN.md](PLAN.md) | High-level Doxa compiler status and roadmap |
 | [ANALYSIS.md](ANALYSIS.md) | Element-by-element audit of *Towards a Formal Language in Law* (`LanguageInLaw.pdf`) |
-| [kgrammar.md](kgrammar.md) | Formal EBNF grammar and specification of Doxa (including `agent`, `system`, `model`, and `@a(F)`) |
+| [doxagrammar.md](doxagrammar.md) | The Doxa grammar and formal specification, with a worked example (including `agent`, `system`, `model`, and `@a(F)`) $\to$ `.pdf` |
 | [__k_fundamentals.md](__k_fundamentals.md) | Formal findings notebook $\to$ [__k_fundamentals.pdf](__k_fundamentals.pdf) ([refs.bib](refs.bib), [findings_links.lua](findings_links.lua)) |
 | [update_all.sh](update_all.sh) | Builds doxac, runs every test suite, rebuilds stale PDFs (logs in `build_logs/`) |
-| [KLANGUAGEGRAMMAR.md](KLANGUAGEGRAMMAR.md) | Shorter grammar of Doxa (λProlog + π-calculus + agents) $\to$ `.pdf` |
 | [HANDOFF.md](HANDOFF.md) | This file $\to$ [HANDOFF.pdf](HANDOFF.pdf) |
 | `doxac/src/` & `doxac/runtime/` | C++17 + LLVM Doxa compiler (`doxac/build/doxac`) and runtime archive (`doxac/build/libdoxart.a`) |
 | `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`) and 36 automated test suites |
@@ -193,7 +191,7 @@ sh case_study/run.sh
 (cd case_study && pandoc __pierson_post_case.md --pdf-engine=xelatex -o __pierson_post_case.pdf)
 (cd doxac/docs && pandoc -f markdown+gfm_auto_identifiers reference.md --pdf-engine=xelatex -o reference.pdf)
 (cd dokumentation && pandoc -f markdown+gfm_auto_identifiers klang.md --pdf-engine=xelatex -o klang.pdf)
-# likewise kgrammar.md, KLANGUAGEGRAMMAR.md, ANALYSIS.md at the top level
+# likewise doxagrammar.md, ANALYSIS.md at the top level
 
 # 8. All of the above at once: build doxac, run every suite (incl. conference.doxa),
 #    rebuild stale PDFs (--force: all PDFs; --docs / --tests: one part only)
@@ -206,7 +204,7 @@ sh case_study/run.sh
 
 1. **Syntactic Sugar in `doxac/src/front/front.cpp` for Coupled Multi-Agent Blocks**:
    - Currently `mkstate`, `joint_kelsen_model`, `comm_ihl_model`, and the indexed formulas (`ibox_ag`, `idia_ag`, `ibox_act`, `idia_act`, `iknow`, `iep_dia`) are used directly as Doxa library constructors/predicates.
-   - Optionally extend `model` blocks (e.g., `a sees b by ag:act in s0`, `knows ag : F`) and `system` blocks (auto-generating `<sys>_joint_model(Ks, SharedW0, F, Horizon, M)`) in `front.cpp` and document them in [kgrammar.md](kgrammar.md) and [dokumentation/klang.md](dokumentation/klang.md).
+   - Optionally extend `model` blocks (e.g., `a sees b by ag:act in s0`, `knows ag : F`) and `system` blocks (auto-generating `<sys>_joint_model(Ks, SharedW0, F, Horizon, M)`) in `front.cpp` and document them in [doxagrammar.md](doxagrammar.md) and [dokumentation/klang.md](dokumentation/klang.md).
 2. **Multi-Agent Coupling in Temporal Timelines ([doxac/lib/hybrid.doxa](doxac/lib/hybrid.doxa) & [doxac/lib/cl.doxa](doxac/lib/cl.doxa))**:
    - Notice `hybrid.doxa` currently advances single-agent timelines (`run_timeline(K, Names, Acts, H)`) independently across `list (history P)`. Applying the same shared-world + communicative-step pattern would let multi-agent `history P` timelines synchronize shared environmental effects and inter-agent messages across named moments `@t`.
 3. **Remaining Argumentation Objections & Deontic Extensions**:

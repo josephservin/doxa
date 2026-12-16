@@ -110,8 +110,7 @@ if [ $do_docs = 1 ]; then
     pdf case_study    __pierson_post_case.md
     pdf doxac/docs       reference.md          $GFM
     pdf dokumentation klang.md              $GFM
-    pdf .             kgrammar.md           $GFM
-    pdf .             KLANGUAGEGRAMMAR.md   $GFM
+    pdf .             doxagrammar.md        $GFM
     pdf .             ANALYSIS.md           $GFM
     pdf .             HANDOFF.md            $GFM
     pdf .             __k_fundamentals.md   -f markdown+tex_math_single_backslash \

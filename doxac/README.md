@@ -10,7 +10,7 @@ Doxa is a logic programming language for agents, based on the π-calculus:
 - agent blocks: knowledge (beliefs, actions, desires, values, preferences)
   plus message handlers.
 
-The grammar is in [../kgrammar.md](../kgrammar.md).
+The grammar is in [../doxagrammar.md](../doxagrammar.md).
 
 `doxac` compiles Doxa to native code with **LLVM**. Its structure follows the LLVM
 Kaleidoscope tutorial: a lexer, a parser that builds an AST, `codegen()`

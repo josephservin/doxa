@@ -48,7 +48,7 @@ workstreams:
   - tag: L
     name: L
     description: "Literature audit and comparison with Towards a Formal Language in Law"
-index-note: "the Doxa language reference (kgrammar.md) and ANALYSIS.md"
+index-note: "the Doxa language reference (doxagrammar.md) and ANALYSIS.md"
 
 header-includes:
   - \usepackage{microtype}
@@ -139,7 +139,7 @@ Every `[checked]` claim below records what was compiled with `doxac/build/doxac`
 `\begin{claim}[checked]`{=latex} The Doxa compiler (`doxac/src/`) and standard library (`doxac/lib/*.doxa`) implement the complete semantic and operational stack proposed in *Towards a Formal Language in Law* [@VidalLopez2023], filling all eight engineering gaps identified in `ANALYSIS.md` (concrete syntax, BDI reasoning cycle, Goal/Intention operators, action preconditions/effects, norm conflict resolution, $\pi$-calculus communication, decidable hereditary Harrop execution, and finite IHL/Heyting model checking).
 `\end{claim}`{=latex}
 
-**Method** (`ANALYSIS.md`, `kgrammar.md`, `doxac/lib/*.doxa`, `doxac/tests/*.doxa`). Audited all 15 formal elements of @VidalLopez2023 against `doxac/lib/` modules and verified live compilation and execution of `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, and `model_test.doxa`.
+**Method** (`ANALYSIS.md`, `doxagrammar.md`, `doxac/lib/*.doxa`, `doxac/tests/*.doxa`). Audited all 15 formal elements of @VidalLopez2023 against `doxac/lib/` modules and verified live compilation and execution of `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, and `model_test.doxa`.
 
 ```{=latex}
 {\small
@@ -234,7 +234,7 @@ In @VidalLopez2023 (p. 82), a Kelsenian normative system is defined as a birelat
 
 **Birelational forcing (`ihl.doxa`, lines 95--130) and the singleton operator $Q$.** `isat(M, S, D, A)` evaluates all IHL connectives directly over `ihl(Order, States, Noms)`: intuitionistic implication `iimp(A, B)` quantifies over all `later(M, S, T)` ($s \le t$); `ibox(A)` quantifies over all $t \ge s$ and $e$ with $d \prec_t e$; `idia(A)` witnesses $d \prec_s e$; `iat(A, B)` jumps to `assign(M, A, E)`. Crucially, where @VidalLopez2023 (p. 81) writes $Qp = \Diamond p \land \forall q(\Box(p \to q) \lor \Box(p \to \neg q))$ with second-order quantification over propositions $q$, `ihl.doxa` evaluates `isingle(P)` semantically via `forall(later(M, S, T), one_class(M, T, P))`—checking that $\{d \in W_t \mid d \in \nu_t(p)\}$ is a single non-empty ${\sim_t}$-equivalence class at every $t \ge s$.
 
-**Compiler lowering (`system` and `agent` blocks).** As specified in `kgrammar.md` (§§7--7.2), `doxac` compiles `system s : T { ... }` into `s(O)` and `s_model(Ks, F, M)` (`kelsen_model(O, Ks, F, M)`), and compiles `agent a : T { ... }` into `a(K)`, `a_order(O)` (merging own norms and `obeys` systems via `merge_orders`), and `a_model(F, M)`. Furthermore, `ihl_problems(M, Ps)` (`ihl.doxa`, lines 135--168) exhaustively checks all seven @BraunerDePaiva2006 model conditions: monotonicity of $W_s$, $\prec_s$, $\nu_s$, and $\sim_s$ along $\le$, $\sim_s$-congruence on $\prec_s$ and $\nu_s$, and nominal membership in every $W_s$.
+**Compiler lowering (`system` and `agent` blocks).** As specified in `doxagrammar.md` (§§7--7.2), `doxac` compiles `system s : T { ... }` into `s(O)` and `s_model(Ks, F, M)` (`kelsen_model(O, Ks, F, M)`), and compiles `agent a : T { ... }` into `a(K)`, `a_order(O)` (merging own norms and `obeys` systems via `merge_orders`), and `a_model(F, M)`. Furthermore, `ihl_problems(M, Ps)` (`ihl.doxa`, lines 135--168) exhaustively checks all seven @BraunerDePaiva2006 model conditions: monotonicity of $W_s$, $\prec_s$, $\nu_s$, and $\sim_s$ along $\le$, $\sim_s$-congruence on $\prec_s$ and $\nu_s$, and nominal membership in every $W_s$.
 
 **Method & Result** (`doxac/tests/ihl_test.doxa`, `doxac/tests/model_test.doxa`, `doxac/tests/norms_test.doxa`). All three suites pass with 0 unexpected failures: `trial` reports `0` problems, `lem` fails at $s_0$ and holds at $s_1$, `dne` fails at $s_0$ while `dni` is `ihl_valid`, `q_possession` holds at $s_1$ (`q_pursuit` fails because `pursuit` holds on two non-equivalent worlds), `q_actual` (`single possession implies @actual(possession)`) is `ihl_valid`, and `bad` reports the exact 3 monotonicity violations.
 

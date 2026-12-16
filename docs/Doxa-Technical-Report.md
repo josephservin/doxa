@@ -17,7 +17,7 @@ header-includes:
 
 *TheLang project, December 2026. Language reference:
 [../doxac/docs/reference.md](../doxac/docs/reference.md). Grammar:
-[../kgrammar.md](../kgrammar.md). Manual:
+[../doxagrammar.md](../doxagrammar.md). Manual:
 [../dokumentation/klang.md](../dokumentation/klang.md).*
 
 ---
