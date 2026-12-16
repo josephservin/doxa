@@ -32,7 +32,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/klang.md](dokumentation/klang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
-| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__k_fundamentals.md`, `HANDOFF.md` |
+| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__doxa_fundamentals.md`, `HANDOFF.md` |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Doxa is archived in

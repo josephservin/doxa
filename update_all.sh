@@ -113,7 +113,7 @@ if [ $do_docs = 1 ]; then
     pdf .             doxagrammar.md        $GFM
     pdf .             ANALYSIS.md           $GFM
     pdf .             HANDOFF.md            $GFM
-    pdf .             __k_fundamentals.md   -f markdown+tex_math_single_backslash \
+    pdf .             __doxa_fundamentals.md   -f markdown+tex_math_single_backslash \
                         --citeproc --top-level-division=chapter \
                         --lua-filter=findings_links.lua
   fi

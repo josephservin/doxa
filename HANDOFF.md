@@ -34,8 +34,8 @@ header-includes:
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
-- **Findings Notebook (`__k_fundamentals.md` $\to$ `__k_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
-- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `doxagrammar` 19, `ANALYSIS` 5, `HANDOFF` 7, `__k_fundamentals` 19).
+- **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
+- **All at once** (last full run, 2026-12-13): `./update_all.sh --force` $\to$ **`14 ok, 0 failed`** in about 42 s: the doxac build, the 3 suites, `conference.doxa`, and all **9 PDFs** (technical report 15 pp., case document 23, reference 15, manual 43, `doxagrammar` 19, `ANALYSIS` 5, `HANDOFF` 7, `__doxa_fundamentals` 19).
 
 ---
 
@@ -64,12 +64,12 @@ Resolved the architectural gap where operational multi-agent communication exist
    - Joint 2-step *Pierson v. Post* model (`{post, pierson, court}`): `0` `ihl_problems`, strategic interference (`<pierson:interfere> [post] not possession` = `yes`), two-agent causal-deontic composition (`<pierson:interfere> <court:find_for_defendant> not_ownership` = `yes`, `<pierson:interfere> <court:find_for_plaintiff> ownership` = `no`, `<post:capture> <court:find_for_plaintiff> ownership` = `yes`), normative protection at `no_interference`, and two-step `dia (dia decided)` = `yes`.
    - Communicative refinement (`pre_trial <= testimony`): `0` `ihl_problems`, `K_court malice` transitions from `no` to `yes` after `comm_step("testimony", "post", "court", "malice")`, `E_court not_malice` drops from `yes` to `no`, `persistent(MC, iknow("court", iprop("malice")))` = `yes`, and `bad_epistemic` catches forgotten distinctions.
 
-4. **Documented Full Theory & Proof in [__k_fundamentals.md](__k_fundamentals.md) (Section F5)**:
-   - Recorded the full two-layer ($\pi$-calculus vs. IHL) analysis, critique of baseline 1-agent islands, formal Definition, checked Covariant–Contravariant Duality Theorem, and *Pierson v. Post* verification results, and rebuilt [__k_fundamentals.pdf](__k_fundamentals.pdf).
+4. **Documented Full Theory & Proof in [__doxa_fundamentals.md](__doxa_fundamentals.md) (Section F5)**:
+   - Recorded the full two-layer ($\pi$-calculus vs. IHL) analysis, critique of baseline 1-agent islands, formal Definition, checked Covariant–Contravariant Duality Theorem, and *Pierson v. Post* verification results, and rebuilt [__doxa_fundamentals.pdf](__doxa_fundamentals.pdf).
 
 ### B. Compiler Path Refresh & Scope Cleanup
 - Relinked `doxac/build/doxac` so `DOXAC_LIB_DIR` and `DOXAC_RUNTIME_LIB` point to the active workspace path (`/Users/schneider/nahmaschine/οντολογια/TheLang/doxac/...`).
-- Removed out-of-scope presheaf-automata library/test files and bibliography entries, keeping `doxac/lib/`, [refs.bib](refs.bib), and [__k_fundamentals.md](__k_fundamentals.md) aligned with [ANALYSIS.md](ANALYSIS.md).
+- Removed out-of-scope presheaf-automata library/test files and bibliography entries, keeping `doxac/lib/`, [refs.bib](refs.bib), and [__doxa_fundamentals.md](__doxa_fundamentals.md) aligned with [ANALYSIS.md](ANALYSIS.md).
 
 ### C. *Pierson v. Post* Case Study (`examples/` renamed to `case_study/`)
 [case_study/pierson_post.doxa](case_study/pierson_post.doxa) follows Atkinson & Bench-Capon 2005 and the multi-agent model of `LanguageInLaw.pdf` (the Vidal 2024/Mercury paper is deliberately not used). Four agents (L, T, B, A) argue at three levels; the program reproduces all 12 decisions of the paper.
@@ -147,7 +147,7 @@ Resolved the architectural gap where operational multi-agent communication exist
 | [PLAN.md](PLAN.md) | High-level Doxa compiler status and roadmap |
 | [ANALYSIS.md](ANALYSIS.md) | Element-by-element audit of *Towards a Formal Language in Law* (`LanguageInLaw.pdf`) |
 | [doxagrammar.md](doxagrammar.md) | The Doxa grammar and formal specification, with a worked example (including `agent`, `system`, `model`, and `@a(F)`) $\to$ `.pdf` |
-| [__k_fundamentals.md](__k_fundamentals.md) | Formal findings notebook $\to$ [__k_fundamentals.pdf](__k_fundamentals.pdf) ([refs.bib](refs.bib), [findings_links.lua](findings_links.lua)) |
+| [__doxa_fundamentals.md](__doxa_fundamentals.md) | Formal findings notebook $\to$ [__doxa_fundamentals.pdf](__doxa_fundamentals.pdf) ([refs.bib](refs.bib), [findings_links.lua](findings_links.lua)) |
 | [update_all.sh](update_all.sh) | Builds doxac, runs every test suite, rebuilds stale PDFs (logs in `build_logs/`) |
 | [HANDOFF.md](HANDOFF.md) | This file $\to$ [HANDOFF.pdf](HANDOFF.pdf) |
 | `doxac/src/` & `doxac/runtime/` | C++17 + LLVM Doxa compiler (`doxac/build/doxac`) and runtime archive (`doxac/build/libdoxart.a`) |
@@ -175,10 +175,10 @@ sh doxac/tests/run.sh
 make -C atkinson test
 
 # 4. Rebuild the formal findings PDF
-pandoc __k_fundamentals.md -f markdown+tex_math_single_backslash \
+pandoc __doxa_fundamentals.md -f markdown+tex_math_single_backslash \
   --citeproc --top-level-division=chapter \
   --lua-filter=findings_links.lua --pdf-engine=xelatex \
-  -o __k_fundamentals.pdf
+  -o __doxa_fundamentals.pdf
 
 # 5. Run the Pierson v. Post case study (3 checks)
 sh case_study/run.sh

@@ -4,10 +4,10 @@
 # Systems, Birelational IHL, BDI Practical Reasoning, and Topos
 # Semantics in doxac (../TheLang).
 # Dated and append-only; correct with *(Amended YYYY-MM-DD: ...)* notes.
-# Build: pandoc __k_fundamentals.md -f markdown+tex_math_single_backslash \
+# Build: pandoc __doxa_fundamentals.md -f markdown+tex_math_single_backslash \
 #          --citeproc --top-level-division=chapter \
 #          --lua-filter=findings_links.lua --pdf-engine=xelatex \
-#          -o __k_fundamentals.pdf
+#          -o __doxa_fundamentals.pdf
 # ===================================================================
 title: "Findings on Doxa Language Fundamentals: Kelsenian Normative Systems, Birelational IHL Models, BDI Agents, and Topos Semantics"
 author: "Joseph Servin"
