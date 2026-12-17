@@ -1,0 +1,209 @@
+-- The deontic system OS (module kelsen): the laws of O and P, checked in every
+-- legal order of one or two norms over two propositions, against a definition
+-- by truth tables; and what they mean for norms, on a hunter.
+module deontic_test.
+accumulate lists, kelsen.
+
+kind fact ::= p | q | hunting | licence | night | at string.
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-62s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+
+func l  fact -> formula fact.
+l(A) = lit(A, 1.0).
+func n  fact -> formula fact.
+n(A) = lit(A, -1.0).
+
+-- ---------------------------------------------------------------------------
+-- Truth tables. A world is the list of the propositions true in it
+
+func all_worlds  list (list fact).
+all_worlds = [[], [p], [q], [p, q]].
+
+type holds  list fact -> formula fact -> o.
+holds(W, lit(A, T)) :- if (T > 0.0) then memb(A, W) else not(memb(A, W)).
+holds(W, neg(F)) :- not(holds(W, F)).
+holds(W, all_of(Fs)) :- all(F\ holds(W, F), Fs).
+holds(W, any_of(Fs)) :- some(F\ holds(W, F), Fs).
+
+func table  formula fact -> list (list fact).
+table(F) = Ws :- filter(W\ holds(W, F), all_worlds, Ws).
+type within_table, same_table  list (list fact) -> list (list fact) -> o.
+within_table(As, Bs) :- all(A\ memb(A, Bs), As).
+same_table(As, Bs) :- within_table(As, Bs), within_table(Bs, As).
+
+-- The formulas tried: the literals, their conjunctions and disjunctions, a
+-- tautology, a contradiction, a negation and a threshold
+func literals  list (formula fact).
+literals = [l(p), n(p), l(q), n(q)].
+func formulas  list (formula fact).
+formulas = Fs :-
+    findall(F\ sigma A\ sigma B\
+        (member(A, literals), member(B, literals), (F = all_of([A, B]) ; F = any_of([A, B]))), F2),
+    append(literals, F2, F3),
+    append(F3, [all_of([]), any_of([]), neg(all_of([l(q), n(p)])), lit(p, 0.5)], Fs).
+
+-- The norms tried, and the orders: one norm, or two with or without precedence
+func targets  list (formula fact).
+targets = [l(p), n(q), all_of([l(p), l(q)]), any_of([l(q), l(p)]), neg(all_of([l(q), l(p)]))].
+type some_norm  string -> norm fact -> o.
+some_norm(Id, norm(Id, "s", [], M, to_be(F), all_of([]))) :-
+    member(M, [obliged, permitted, forbidden]), member(F, targets).
+type some_order  lorder fact -> o.
+some_order(lorder([X], [], [pr("b", "x")], [pr("b", "s")])) :- some_norm("x", X).
+some_order(lorder([X, Y], Ps, [pr("b", "x"), pr("b", "y")], [pr("b", "s")])) :-
+    some_norm("x", X), some_norm("y", Y), member(Ps, [[], [pr("x", "y")]]).
+
+-- The worlds forbidden by an order. A norm forbids a set of worlds; what a norm
+-- above it permits, if it is a part of that set, is taken away; and the norm falls
+-- when a norm above it forbids all the other worlds
+type forbids  norm fact -> list (list fact) -> o.
+forbids(norm(_, _, _, forbidden, to_be(F), _), table(F)).
+forbids(norm(_, _, _, obliged, to_be(F), _), table(neg(F))).
+type left_by  list (norm fact) -> norm fact -> list (list fact) -> o.   -- by the norms above
+left_by([], X, Ws) :- forbids(X, Ws).
+left_by([Y], X, Ws) :-
+    forbids(X, Ws0),
+    ( Y = norm(_, _, _, permitted, to_be(E), _) ->
+        Es = table(E),
+        (if (within_table(Es, Ws0)) then filter(W\ not(memb(W, Es)), Ws0, Ws) else Ws = Ws0)
+    ; forbids(Y, Ws1), append(Ws0, Ws1, Both),
+      (if (within_table(all_worlds, Both)) then Ws = [] else Ws = Ws0) ).
+type worlds_forbidden  lorder fact -> list (list fact) -> o.
+worlds_forbidden(lorder([X], _, _, _), Ws) :- (left_by([], X, Ws) ; permits_only(X), Ws = []).
+worlds_forbidden(lorder([X, Y], Ps, _, _), Ws) :-
+    (left_by([], X, W1) ; permits_only(X), W1 = []),
+    ( (if (Ps = []) then left_by([], Y, W2) else left_by([X], Y, W2)) ; permits_only(Y), W2 = [] ),
+    append(W1, W2, Ws).
+type permits_only  norm fact -> o.
+permits_only(norm(_, _, _, permitted, _, _)).
+
+-- ---------------------------------------------------------------------------
+-- The laws, for the order O
+
+type ob, pe, fo  lorder fact -> formula fact -> o.
+ob(O, F) :- is_obliged(O, "a", [], to_be(F)).
+pe(O, F) :- is_permitted(O, "a", [], to_be(F)).
+fo(O, F) :- is_forbidden(O, "a", [], to_be(F)).
+type iff, implies  o -> o -> o.
+iff(A, B) :- if (A) then B else not(B).
+implies(A, B) :- if (A) then B else true.
+
+func laws  list string.
+laws = ["the status is that of the truth tables",
+        "OS1  Op <-> not P not p",
+        "OS2  Pp or P not p, if the order is coherent",
+        "     and only then",
+        "OS3  P(p or q) <-> Pp or Pq",
+        "OS4  equivalent states have the same status",
+        "KD1  O(p -> q) -> (Op -> Oq)",
+        "KD4  Fp <-> not Pp",
+        "O(p or not p), just when some state is forbidden",
+        "a conflict is found just when it is not coherent"].
+type law  string -> lorder fact -> o.
+law("the status is that of the truth tables", O) :-
+    once(worlds_forbidden(O, Ws)),
+    all(F\ iff(fo(O, F), (not(Ws = []), within_table(table(F), Ws))), formulas).
+law("OS1  Op <-> not P not p", O) :- all(F\ iff(ob(O, F), not(pe(O, neg(F)))), formulas).
+law("OS2  Pp or P not p, if the order is coherent", O) :-
+    implies(coherent(O, "a", []), all(F\ (pe(O, F) ; pe(O, neg(F))), formulas)).
+law("     and only then", O) :-
+    implies(not(coherent(O, "a", [])), some(F\ (not(pe(O, F)), not(pe(O, neg(F)))), formulas)).
+law("OS3  P(p or q) <-> Pp or Pq", O) :-
+    all(F\ all(G\ iff(pe(O, any_of([F, G])), (pe(O, F) ; pe(O, G))), literals), formulas).
+law("OS4  equivalent states have the same status", O) :-
+    all(F\ all(G\ implies(same_table(table(F), table(G)), iff(pe(O, F), pe(O, G))), targets), formulas).
+law("KD1  O(p -> q) -> (Op -> Oq)", O) :-
+    all(F\ all(G\ implies((ob(O, any_of([neg(F), G])), ob(O, F)), ob(O, G)), literals), formulas).
+law("KD4  Fp <-> not Pp", O) :- all(F\ iff(fo(O, F), not(pe(O, F))), formulas).
+law("O(p or not p), just when some state is forbidden", O) :-
+    once(worlds_forbidden(O, Ws)), iff(ob(O, any_of([l(p), n(p)])), not(Ws = [])).
+law("a conflict is found just when it is not coherent", O) :-
+    iff(coherent(O, "a", []), not(conflicting(O, "a", [], _))).
+
+-- ---------------------------------------------------------------------------
+-- A hunter
+
+system game_law : fact {
+    basic crown.
+    norm no_hunting forbids hunting under crown.
+    norm licensed permits (licence, hunting) under crown.
+    precedence licensed > no_hunting.
+    norm curfew forbids at(Place) when night under crown.
+}
+system three : fact {
+    basic agreement.
+    norm first obliges p under agreement.
+    norm second obliges q under agreement.
+    norm third obliges not (p, q) under agreement.
+    norm fourth forbids hunting under agreement.      -- has no part in the conflict
+}
+template hunter : fact {
+    believe not hunting.
+    action hunt post hunting.
+    obeys game_law.
+}
+agent ann : fact uses hunter { believe licence, night. }
+agent bob : fact uses hunter { believe not licence. }
+agent cem : fact uses hunter { unknown licence. }
+
+-- an order of norms "1", "2", ... about states, with no precedence
+type flat_order  list (pair deontic (formula fact)) -> lorder fact -> o.
+type flat_norms  int -> list (pair deontic (formula fact)) -> list (norm fact) -> list (pair string string) -> o.
+flat_order(Xs, lorder(Ns, [], Ls, [pr("b", "s")])) :- flat_norms(1, Xs, Ns, Ls).
+flat_norms(_, [], [], []).
+flat_norms(I, [pr(M, F) | Xs], [norm(Id, "s", [], M, to_be(F), all_of([])) | Ns], [pr("b", Id) | Ls]) :-
+    Id = int_to_string(I), flat_norms(I + 1, Xs, Ns, Ls).
+
+type hunter_can  string -> agent fact -> o.
+hunter_can(Who, K) :-
+    game_law(O), perform("hunt", K, K1), world(K1, W1),
+    yes_no(Who ^ " may hunt", complies(O, K, "hunt")),
+    violations(O, Who, W1, Vs), printf("  %-62s %s\n", [s("... violations after hunting"), s(term_to_string(Vs))]).
+
+type main o.
+main :-
+    findall(O\ some_order(O), Os), length(Os, N0), length(formulas, NF),
+    printf("1. The laws of OS and KD, in %d legal orders, for %d formulas\n", [i(N0), i(NF)]),
+    forall(member(L, laws),
+        (filter(O\ law(L, O), Os, Good), length(Good, N1), printf("  %-52s %d\n", [s(L), i(N1)]))),
+    filter(O\ coherent(O, "a", []), Os, Co), length(Co, N2), printf("  %d of the orders are coherent\n", [i(N2)]),
+
+    print("2. An exception: hunting is forbidden, with a licence it is permitted\n"),
+    game_law(G), cem(Kc), world(Kc, W),
+    yes_no("F hunting", is_forbidden(G, "cem", W, to_be(l(hunting)))),
+    yes_no("F (hunting, licence)", is_forbidden(G, "cem", W, to_be(all_of([l(hunting), l(licence)])))),
+    yes_no("F (hunting, not licence)", is_forbidden(G, "cem", W, to_be(all_of([n(licence), l(hunting)])))),
+    yes_no("O (licence or not hunting)", is_obliged(G, "cem", W, to_be(any_of([l(licence), n(hunting)])))),
+    yes_no("an antinomy", antinomy(G, "cem", W, _, _)),
+    ann(Ka), bob(Kb), hunter_can("ann", Ka), hunter_can("bob", Kb), hunter_can("cem", Kc),
+
+    print("3. A norm with variables: at night, every place is forbidden\n"),
+    world(Ka, WA), Rome = l(at("rome")), Paris = l(at("paris")),
+    yes_no("F at rome", is_forbidden(G, "ann", WA, to_be(Rome))),
+    yes_no("F (at rome ; at paris)", is_forbidden(G, "ann", WA, to_be(any_of([Rome, Paris])))),
+    yes_no("F (at rome ; licence)", is_forbidden(G, "ann", WA, to_be(any_of([Rome, l(licence)])))),
+    yes_no("F at rome, by day", is_forbidden(G, "bob", W, to_be(Rome))),
+
+    print("4. Three norms that cannot all be complied with, though any two can\n"),
+    three(Th),
+    yes_no("an antinomy of two norms", antinomy(Th, "a", [], _, _)),
+    yes_no("coherent", coherent(Th, "a", [])),
+    solutions(C\ conflicting(Th, "a", [], C), Cs), print("  in conflict: "), print(Cs), nl,
+
+    print("5. Norms about the impossible\n"),
+    Never = all_of([l(p), n(p)]),
+    flat_order([pr(forbidden, Never)], I1),
+    yes_no("to forbid it obliges to nothing: O(p or not p)", is_obliged(I1, "a", [], to_be(any_of([l(p), n(p)])))),
+    flat_order([pr(forbidden, l(p)), pr(permitted, Never)], I2),
+    yes_no("to permit it contradicts no prohibition: an antinomy", antinomy(I2, "a", [], _, _)),
+    flat_order([pr(obliged, l(p)), pr(obliged, Never)], I3),
+    yes_no("to oblige to it is incoherent by itself: an antinomy", antinomy(I3, "a", [], _, _)),
+    solutions(C\ conflicting(I3, "a", [], C), C3), print("  in conflict: "), print(C3), nl,
+
+    print("6. What OS does not say\n"),
+    O5 = lorder([norm("post", "s", [], obliged, to_be(l(p)), all_of([])),
+                 norm("choice", "s", [], permitted, to_be(any_of([l(q), l(licence)])), all_of([]))],
+                [], [pr("b", "post"), pr("b", "choice")], [pr("b", "s")]),
+    yes_no("Op, so O(p or q)  (Ross's paradox)", is_obliged(O5, "a", [], to_be(any_of([l(p), l(q)])))).
+

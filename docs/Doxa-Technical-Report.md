@@ -79,7 +79,7 @@ The brief (CLAUDE.md) asked for these:
   $\mathcal{K}$ = $\langle (N, <), \{D, \emptyset, R^n_{a,g}, \nu\} \rangle$;
 - Cohen and Levesque's Poss, After and Bel;
 - Bratman's properties of intention;
-- the deontic law OS1: Op ≡ ¬P¬p;
+- the deontic law OS1: Op ≡ ¬P¬p (and, through the paper it cites, the system OS);
 - *Pierson v. Post* as a motivating example.
 
 A programming language needs four things the chapter does not give:
@@ -107,7 +107,7 @@ These came from other sources:
   - the hybrid operators;
   - IHL models;
   - the Kelsenian system and $\mathcal{K}$;
-  - O and P with OS1;
+  - O and P with the laws of OS;
   - Cohen–Levesque;
   - Bratman;
   - time through nominals;
@@ -282,8 +282,26 @@ The order has three properties:
   `precedence`, closed reflexively and transitively. `prevailing` resolves
   conflicts (antinomies).
 
-`is_obliged`, `is_permitted` and `is_forbidden` implement O, P and F, and
-satisfy OS1.
+`is_obliged`, `is_permitted` and `is_forbidden` implement O, P and F with the
+laws of von Wright's system OS (OS0–OS4; Mascardi, Martelli & Sterling 2003, §5.1).
+Let $G_1, \dots, G_n$ be the states forbidden by the prevailing norms about states,
+where O φ counts as the prohibition of ¬φ. Then
+
+- F φ holds when n > 0 and $\varphi \models G_1 \vee \dots \vee G_n$; P φ is ¬F φ, and
+  O φ is F ¬φ.
+
+OS1 holds by definition, OS4 because $\models$ does not depend on the wording, and OS3
+because φ ∨ ψ entails a formula just when φ and ψ do. OS2 says that not both φ and ¬φ
+entail $\bigvee G_i$, which is the case just when $\bigvee G_i$ is not a tautology, i.e. when
+all the norms can be complied with (`coherent`). The condition n > 0 keeps
+O(φ ∨ ¬φ) from being a law, which von Wright rejected; it is the only difference
+from the standard system KD. With n > 0 the laws leave no choice: if P ⊥ held, OS3 and OS4
+would give P φ for every φ.
+
+A permission of E that strictly precedes the prohibition of G, with $E \models G$,
+replaces G by $G \wedge \neg E$: an exception. `deontic_test` checks the laws, and the agreement
+with a separate definition by truth tables, in all 465 legal orders of one or two
+norms built from five states over two propositions.
 
 **The chapter's model $\mathcal{K}$ = $\langle (N, <), \{D, \emptyset, R^n_{a,g}, \nu\} \rangle$** is built as an
 IHL model by `kelsen_model` and by the generated `s_model` and `a_model`:
@@ -985,7 +1003,7 @@ libraries).
 | `bratman` | 256 | Bratman's intentions |
 | `cl` | 105 | Cohen and Levesque |
 | `hybrid` | 77 | nominals and time |
-| `kelsen` | 377 | legal orders, O/P/F, OS1, $\mathcal{K}$, joint models |
+| `kelsen` | 541 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
 | `ihl` | 377 | IHL model checking, multi-agent models, communication |
 | `conversation` | 58 | the steps of a model from the messages agents received |
 
@@ -1185,7 +1203,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 160 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 161 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -1299,7 +1317,8 @@ cancellation.
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
-| Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
+| The laws of OS are for states, not actions | no disjunction of actions, and no duty to refrain as such | formulas of actions as targets |
+| The model $\mathcal{K}$ does not use precedence | an exception made by precedence is seen by `complies`, not by `kelsen_model` | transitions allowed by the prevailing norms |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |
@@ -1327,6 +1346,8 @@ cancellation.
 - Dung, P. M. (1995). On the acceptability of arguments and its fundamental
   role in nonmonotonic reasoning, logic programming and n-person games.
 - Kelsen, H. (1967). *Pure Theory of Law*.
+- Mascardi, V., Martelli, M., Sterling, L. (2003). Logic-based specification
+  languages for intelligent software agents. arXiv:cs/0311024.
 - Meyer, J.-J. Ch., Broersen, J., Herzig, A. (2015). BDI logics. In
   *Handbook of Epistemic Logic*.
 - Miller, D., Nadathur, G. (2012). *Programming with Higher-Order Logic*.

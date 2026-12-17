@@ -815,7 +815,7 @@ See the [language reference](doxac/docs/reference.md), §8 and §14.2–14.4.
 
 - `karo`: the KARO logic (B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, possible intention, commit, uncommit).
 - `bratman`: Bratman's intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects`.
-- `kelsen`: norms and deontic operators: `valid`, `precedes`, `prevailing`, `antinomy`, `is_obliged`, `is_permitted`, `is_forbidden`, `complies`, `lawful_actions`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model` (the system as an IHL model, frames `cumulative` and `separate`).
+- `kelsen`: norms and deontic operators: `valid`, `precedes`, `prevailing`, `antinomy`, `conflicting`, `coherent`, `is_obliged`, `is_permitted`, `is_forbidden`, `complies`, `lawful_actions`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model` (the system as an IHL model, frames `cumulative` and `separate`).
 - `hybrid`: nominals, @ and time over timelines: `hsat`, `at_moment`, `bel_at`, `well_named`.
 - `cl`: Cohen and Levesque's AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record`.
 - `ihl`: intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.

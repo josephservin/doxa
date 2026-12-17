@@ -24,12 +24,13 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (160), `make -C atkinson test` (4), `case_study/run.sh` (3) |
+| Tests | done: `doxac/tests/run.sh` (161), `make -C atkinson test` (4), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
 | Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
 | Communication between agents: a sender must know what it says (`comm_ihl_model`, `comm_problems`); the steps of the model come from the messages that agents received (module `conversation`) | done (`doxac/lib/ihl.doxa`, `doxac/lib/conversation.doxa`; `doxac/tests/comm_test.doxa`, `conversation_test.doxa`) |
+| The deontic system OS (OS0–OS4, von Wright; from Mascardi, Martelli & Sterling 2003): O, P, F by the meaning of a state, exceptions, conflicts of several norms | done (`doxac/lib/kelsen.doxa`; `doxac/tests/deontic_test.doxa`) |
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/doxalang.md](dokumentation/doxalang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
@@ -60,8 +61,12 @@ The previous version of Doxa is archived in
     blocks);
   - Kelsenian norms (a precedence preorder, conflict resolution): done
     (`kelsen`, system blocks);
-  - deontic O/P: OS1 done (`kelsen`); the rest of the system OS remains;
-  - ontologies as modules of kinds and types (FIPA): remains.
+  - deontic O/P: the system OS done (`kelsen`), for states of affairs; actions
+    have no opposite and no disjunction yet (no O(a or b), no duty to refrain);
+  - the model K (`kelsen_model`) looks at each norm and those it derives from, so
+    it does not know precedence or exceptions, as `complies` does;
+  - ontologies (FIPA): an ontology is a `kind`, and each agent is typed by its
+    own; translating between ontologies remains (see "To decide").
 - Communication between agents:
   - block syntax for multi-agent models (e.g. `a sees b by ag:act in s`);
   - what the agents know at the start (`Obs`) is still written by hand; it
@@ -77,6 +82,44 @@ The previous version of Doxa is archived in
 - `--profile` of compiled programs: the option is accepted but does nothing yet.
 - Proofs: extend the models to `pi`, `=>` and cancellation, and relate them to the
   generated code.
+
+## To decide
+
+### FIPA: ontologies and messages
+
+*Status: a proposal under consideration; nothing is implemented.*
+
+*LanguageInLaw.pdf* (pp. 85–88) requires ontologies as specified by FIPA, the
+Foundation for Intelligent Physical Agents. It names "strongly translatable"
+ontologies, with a French and an English ontology of fruit as the example, but
+does not define a translation. At present, agents with different kinds cannot
+understand each other's propositions. FIPA's messages (FIPA-ACL) are not in the
+chapter; [ANALYSIS.md](ANALYSIS.md) lists them as a gap.
+
+Proposed steps, in this order:
+
+1. **Declared translations** between two kinds, e.g. `citron` ↦ `lemon`. Doxa
+   checks that every concept is translated and that no two become the same, and,
+   on finite examples, that the conclusions still hold.
+2. **Translation on receipt:** an agent understands a message written in the
+   vocabulary of another, building on the module `conversation`.
+3. **A small set of message types** (`inform`, `request`, `agree`, `refuse`) with
+   their conditions.
+
+Use in law: a Roman-law agent and a common-law agent argue the same case, each
+in its own terms.
+
+Open questions:
+
+- Must a translation cover every concept, or may it be partial? What happens to
+  a message with a concept that has no translation?
+- Must the sender of an `inform` know what it says, as `comm_step` requires now,
+  or only believe it? Belief would allow for agents that are honestly mistaken.
+  (To check against the FIPA specification, SC00037.)
+- Similarity between concepts (Wu-Palmer, Appendix B of the
+  [manual](dokumentation/doxalang.md)) is another way to match vocabularies. A score
+  does not say whether a legal conclusion still holds after the translation; it
+  could at most suggest translations for a person to confirm.
 
 ## Testing
 - As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.

@@ -1,0 +1,40 @@
+1. The laws of OS and KD, in 465 legal orders, for 40 formulas
+  the status is that of the truth tables               465
+  OS1  Op <-> not P not p                              465
+  OS2  Pp or P not p, if the order is coherent         465
+       and only then                                   465
+  OS3  P(p or q) <-> Pp or Pq                          465
+  OS4  equivalent states have the same status          465
+  KD1  O(p -> q) -> (Op -> Oq)                         465
+  KD4  Fp <-> not Pp                                   465
+  O(p or not p), just when some state is forbidden     465
+  a conflict is found just when it is not coherent     465
+  435 of the orders are coherent
+2. An exception: hunting is forbidden, with a licence it is permitted
+  F hunting                                                      no
+  F (hunting, licence)                                           no
+  F (hunting, not licence)                                       yes
+  O (licence or not hunting)                                     yes
+  an antinomy                                                    no
+  ann may hunt                                                   yes
+  ... violations after hunting                                   []
+  bob may hunt                                                   no
+  ... violations after hunting                                   ["no_hunting"]
+  cem may hunt                                                   no
+  ... violations after hunting                                   ["no_hunting"]
+3. A norm with variables: at night, every place is forbidden
+  F at rome                                                      yes
+  F (at rome ; at paris)                                         yes
+  F (at rome ; licence)                                          no
+  F at rome, by day                                              no
+4. Three norms that cannot all be complied with, though any two can
+  an antinomy of two norms                                       no
+  coherent                                                       no
+  in conflict: [["first", "second", "third"]]
+5. Norms about the impossible
+  to forbid it obliges to nothing: O(p or not p)                 no
+  to permit it contradicts no prohibition: an antinomy           no
+  to oblige to it is incoherent by itself: an antinomy           no
+  in conflict: [["2"]]
+6. What OS does not say
+  Op, so O(p or q)  (Ross's paradox)                             yes

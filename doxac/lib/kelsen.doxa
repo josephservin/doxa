@@ -8,8 +8,14 @@
 --         precedence;
 --   (III) there are normative connections between norms of different
 --         normative systems (or of organisations within one system);
--- and the deontic operators of the OS system: O (obligation), P
--- (permission), with (OS1) Op ≡ ¬P¬p, and F (forbidden) = O¬.
+-- and the deontic operators of the system OS: O (obligation), P
+-- (permission), and F (forbidden) = O¬. The chapter quotes one law of OS,
+-- (OS1); the others are from the paper it cites (Mascardi, Martelli & Sterling
+-- 2003, §5.1, after von Wright 1951):
+--   (OS0) the tautologies        (OS1) Op ≡ ¬P¬p         (OS2) Pp ∨ P¬p
+--   (OS3) P(p ∨ q) ≡ Pp ∨ Pq     (OS4) from p ≡ q, infer Pp ≡ Pq
+-- They hold for states of affairs (to_be), (OS2) when the prevailing norms can
+-- all be complied with (coherent). See "Deontic status".
 --
 -- A legal order is
 --
@@ -86,6 +92,86 @@ type strictly_precedes  lorder P -> string -> string -> o.
 strictly_precedes(O, A, B) :- precedes(O, A, B), not(precedes(O, B, A)).
 
 -- ---------------------------------------------------------------------------
+-- The logic of states of affairs (OS0)
+--
+-- What the law obliges, permits or forbids is compared by its meaning, not by
+-- how it is written. A state is a propositional formula whose atoms are true or
+-- false: p >= 0.5 and p mean the same here, for the law speaks of
+-- what is the case, not of how certain an agent is of it. The content
+-- of a check is not known (and two checks cannot be compared): nothing follows
+-- from it. A norm with variables, as in  forbids at(X),  stands for all its
+-- instances.
+
+-- satisfiable(Fs): the formulas Fs can all be true together
+type satisfiable  list (formula P) -> o.
+type sat          list (formula P) -> list (pair P real) -> o.   -- extending the values given
+type assign_atom  P -> real -> list (pair P real) -> list (pair P real) -> o.
+satisfiable(Fs) :- once(sat(Fs, [])).
+sat([], _).
+sat([lit(P, T) | Fs], M) :- V = (if (T > 0.0) then 1.0 else 0.0), assign_atom(P, V, M, M1), sat(Fs, M1).
+sat([all_of(Gs) | Fs], M) :- append(Gs, Fs, Fs1), sat(Fs1, M).
+sat([any_of(Gs) | Fs], M) :- member(G, Gs), sat([G | Fs], M).
+sat([check(_) | Fs], M) :- sat(Fs, M).
+sat([neg(lit(P, T)) | Fs], M) :- V = (if (T > 0.0) then 0.0 else 1.0), assign_atom(P, V, M, M1), sat(Fs, M1).
+sat([neg(all_of(Gs)) | Fs], M) :- member(G, Gs), sat([neg(G) | Fs], M).
+sat([neg(any_of(Gs)) | Fs], M) :- map(G\ N\ N = neg(G), Gs, Ns), append(Ns, Fs, Fs1), sat(Fs1, M).
+sat([neg(neg(G)) | Fs], M) :- sat([G | Fs], M).
+sat([neg(check(_)) | Fs], M) :- sat(Fs, M).
+assign_atom(P, V, M, M1) :-
+    if (value_of_atom(P, M, V0)) then (V0 = V, M1 = M) else M1 = [pr(P, V) | M].
+type value_of_atom  P -> list (pair P real) -> real -> o.
+value_of_atom(P, [pr(Q, V0) | M], V) :- if (identical(P, Q)) then V = V0 else value_of_atom(P, M, V).
+
+-- identical(A, B): the same term (nothing is bound); closed_term(A): no variables
+foreign "doxa_std_le" std_le (in, in) semidet : A -> A -> o.
+type identical    A -> A -> o.
+type closed_term  A -> o.
+identical(A, B) :- std_le(A, B), std_le(B, A).
+closed_term(A) :- findall(X\ X = A, [B]), identical(A, B).
+
+type literals_of  formula P -> list P -> o.
+type literals_in  list (formula P) -> list P -> o.
+literals_of(lit(P, _), [P]).
+literals_of(neg(F), Ps) :- literals_of(F, Ps).
+literals_of(all_of(Fs), Ps) :- literals_in(Fs, Ps).
+literals_of(any_of(Fs), Ps) :- literals_in(Fs, Ps).
+literals_of(check(_), []).
+literals_in([], []).
+literals_in([F | Fs], Ps) :- literals_of(F, P1), literals_in(Fs, P2), append(P1, P2, Ps).
+
+-- instances_of(Gs, Ps, Hs): the formulas Gs, those with variables replaced by
+-- their instances for the propositions Ps
+type instances_of  list (formula P) -> list P -> list (formula P) -> o.
+type instantiate   list P -> list P -> o.
+instances_of(Gs, Ps, Hs) :-
+    if (closed_term(Gs)) then Hs = Gs
+    else findall(H\ sigma Qs\ (member(H, Gs), literals_of(H, Qs), instantiate(Qs, Ps)), Hs).
+instantiate([], _).
+instantiate([Q | Qs], Ps) :- (if (closed_term(Q)) then true else (member(Q, Ps) ; true)), instantiate(Qs, Ps).
+
+-- entails(Fs, Gs): when all of Fs are true, so is one of Gs
+-- (entails([], Gs): one of Gs is always true)
+type entails  list (formula P) -> list (formula P) -> o.
+entails(Fs, Gs) :-
+    literals_in(Fs, P1), literals_in(Gs, P2), append(P1, P2, Ps),
+    instances_of(Gs, Ps, Hs), map(H\ N\ N = neg(H), Hs, Ns), append(Fs, Ns, All),
+    not(satisfiable(All)).
+
+-- equivalent(F, G): F and G are true in the same cases
+type equivalent  formula P -> formula P -> o.
+equivalent(F, G) :- entails([F], [G]), entails([G], [F]).
+
+-- unifiable_states(F, G): F and G can be made the same formula. (Checks are left
+-- out: to compare two different ones is an error.)
+type unifiable_states  formula P -> formula P -> o.
+type without_check     formula P -> o.
+unifiable_states(F, G) :- without_check(F), without_check(G), not(not(F = G)).
+without_check(lit(_, _)).
+without_check(neg(F)) :- without_check(F).
+without_check(all_of(Fs)) :- all(without_check, Fs).
+without_check(any_of(Fs)) :- all(without_check, Fs).
+
+-- ---------------------------------------------------------------------------
 -- Applicable and prevailing norms
 
 -- An obligation to be is a prohibition of its opposite: O φ = F ¬φ
@@ -101,54 +187,132 @@ applicable(O, Ag, W, X) :-
     norms_of(O, Ns), member(X, Ns), X = norm(Id, _, Addr, _, _, C),
     valid(O, Id), (Addr = [] ; memb(Ag, Addr)), true_in(W, C).
 
--- Two norms are opposed when one forbids what the other obliges or permits,
--- or when they forbid a state and its opposite
-type opposed  norm P -> norm P -> o.
+-- Two norms are opposed when they cannot both be complied with, or one permits
+-- what the other forbids:
+--   an action is forbidden by one, and obliged or permitted by the other;
+--   a state is permitted by one, and every way to reach it forbidden by the other;
+--   whatever is the case, one of two states forbidden by them is (as when one
+--   obliges p and the other not p)
+type opposed         norm P -> norm P -> o.
+type opposed_status  deontic -> target P -> deontic -> target P -> o.
 opposed(norm(_, _, _, M1, T1, _), norm(_, _, _, M2, T2, _)) :-
     normal(M1, T1, N1, U1), normal(M2, T2, N2, U2),
-    ( N1 = forbidden, (N2 = obliged ; N2 = permitted), U1 = U2
-    ; N2 = forbidden, (N1 = obliged ; N1 = permitted), U1 = U2
-    ; N1 = forbidden, N2 = forbidden, U1 = to_be(F), U2 = to_be(G), G = dual(F) ).
+    once((opposed_status(N1, U1, N2, U2) ; opposed_status(N2, U2, N1, U1))).
+opposed_status(forbidden, to_do(A), M, to_do(A)) :- (M = obliged ; M = permitted).
+opposed_status(forbidden, to_be(G), permitted, to_be(E)) :- excepts(E, G).
+opposed_status(forbidden, to_be(F), forbidden, to_be(G)) :-
+    once((unifiable_states(G, dual(F)) ; entails([], [F, G]))),
+    not(entails([], [F])), not(entails([], [G])).
+
+-- excepts(E, G): to permit E is an exception to the prohibition of G (E is a
+-- way for G to be the case). covers(E, G): the exception leaves nothing of G
+type excepts, covers  formula P -> formula P -> o.
+excepts(E, G) :- unifiable_states(E, G).
+excepts(E, G) :-
+    literals_of(G, Ps), instances_of([E], Ps, Es),
+    some(E1\ (satisfiable([E1]), entails([E1], [G])), Es).
+covers(E, G) :- entails([G], [E]).
+covers(E, G) :- unifiable_states(E, G), (not(closed_term(E)) ; closed_term(G)).
+
+-- defeats(X, Y): the norm X, opposed to Y and above it, leaves nothing of Y. (A
+-- permission may leave a part of a prohibition: see exceptions)
+type defeats  norm P -> norm P -> o.
+defeats(X, Y) :-
+    opposed(X, Y), X = norm(_, _, _, M1, T1, _), Y = norm(_, _, _, M2, T2, _),
+    normal(M2, T2, N2, U2),
+    (if ((M1 = permitted, T1 = to_be(E), N2 = forbidden, U2 = to_be(G))) then once(covers(E, G)) else true).
 
 -- prevailing(O, Ag, W, X): X applies and no opposed applicable norm strictly
--- precedes it (lex superior)
+-- precedes it (lex superior) and leaves nothing of it
 type prevailing  lorder P -> string -> list (belief P) -> norm P -> o.
 prevailing(O, Ag, W, X) :-
     applicable(O, Ag, W, X), X = norm(Id, _, _, _, _, _),
     not(sigma Y\ sigma J\ (applicable(O, Ag, W, Y), Y = norm(J, _, _, _, _, _),
-                           opposed(Y, X), strictly_precedes(O, J, Id))).
+                           strictly_precedes(O, J, Id), defeats(Y, X))).
 
 -- antinomy(O, Ag, W, I, J): the prevailing norms I and J are opposed: a
 -- conflict precedence does not resolve
 type antinomy  lorder P -> string -> list (belief P) -> string -> string -> o.
 antinomy(O, Ag, W, I, J) :-
-    prevailing(O, Ag, W, X), prevailing(O, Ag, W, Y), opposed(X, Y),
-    X = norm(I, _, _, _, _, _), Y = norm(J, _, _, _, _, _), I < J.
+    prevailing(O, Ag, W, X), prevailing(O, Ag, W, Y),
+    X = norm(I, _, _, _, _, _), Y = norm(J, _, _, _, _, _), I < J, opposed(X, Y),
+    not(strictly_precedes(O, I, J)), not(strictly_precedes(O, J, I)).
 
 -- ---------------------------------------------------------------------------
--- Deontic status, for the agent Ag in the beliefs W
+-- The states of affairs forbidden to an agent
 
-type is_forbidden, is_obliged, is_permitted  lorder P -> string -> list (belief P) -> target P -> o.
-is_forbidden(O, Ag, W, T) :-
-    once((prevailing(O, Ag, W, norm(_, _, _, M, T0, _)), normal(M, T0, forbidden, T))).
-is_obliged(O, Ag, W, to_do(A)) :-
-    once(prevailing(O, Ag, W, norm(_, _, _, obliged, to_do(A), _))).
-is_obliged(O, Ag, W, to_be(F)) :- is_forbidden(O, Ag, W, to_be(dual(F))).
--- (OS1) permission is the absence of a prohibition
-is_permitted(O, Ag, W, T) :- not(is_forbidden(O, Ag, W, T)).
+-- ban(Id, G, Es): the prevailing norm Id forbids the state G, except in the cases
+-- Es, which norms that precede it permit
+kind ban P ::= ban string (formula P) (list (formula P)).
+
+type ban_on  lorder P -> string -> list (belief P) -> ban P -> o.
+ban_on(O, Ag, W, ban(I, G, Es)) :-
+    prevailing(O, Ag, W, norm(I, _, _, M, T0, _)), normal(M, T0, forbidden, to_be(G)),
+    findall(E\ sigma J\ (applicable(O, Ag, W, norm(J, _, _, permitted, to_be(E), _)),
+                         strictly_precedes(O, J, I), once(excepts(E, G))),
+            Es).
+
+func banned_state  ban P -> formula P.
+banned_state(ban(_, G, Es)) = (if (Es = []) then G else all_of([G | Ns])) :- map(E\ N\ N = neg(E), Es, Ns).
+
+-- infringed(W, B): the forbidden state is known to hold, and no exception is
+-- known to. Whoever relies on an exception must know that it holds
+type infringed  list (belief P) -> ban P -> o.
+infringed(W, ban(_, G, Es)) :- true_in(W, G), not(some(E\ true_in(W, E), Es)).
+
+-- all of them, as formulas; a prohibition of nothing possible is none
+type banned_states  lorder P -> string -> list (belief P) -> list (formula P) -> o.
+banned_states(O, Ag, W, Gs) :-
+    findall(G\ sigma B\ (ban_on(O, Ag, W, B), G = banned_state(B), satisfiable([G])), Gs).
 
 -- The states of affairs forbidden to Ag (enumerated)
 type forbidden_state  lorder P -> string -> list (belief P) -> formula P -> o.
-forbidden_state(O, Ag, W, F) :-
-    prevailing(O, Ag, W, norm(_, _, _, M, T0, _)), normal(M, T0, forbidden, to_be(F)).
+forbidden_state(O, Ag, W, F) :- ban_on(O, Ag, W, B), F = banned_state(B).
+
+-- ---------------------------------------------------------------------------
+-- Deontic status, for the agent Ag in the beliefs W
+--
+-- A state is forbidden when every way for it to be the case is a forbidden
+-- state, permitted when it is not forbidden (OS1), and obligatory when
+-- its opposite is forbidden. (OS3) and (OS4) follow: p ∨ q is forbidden
+-- just when p is and q is. When no prohibition of a state prevails,
+-- nothing is obligatory, not even p ∨ ¬p: von Wright did not accept O(p ∨ ¬p)
+-- as a law. Once one prevails, O(p ∨ ¬p) follows from the laws.
+--
+-- Actions have no opposite and no disjunction: the status of an action is that
+-- given by the norms about it.
+
+type is_forbidden, is_obliged, is_permitted  lorder P -> string -> list (belief P) -> target P -> o.
+is_forbidden(O, Ag, W, T) :-
+    if ((closed_term(T), T = to_be(F))) then
+        (banned_states(O, Ag, W, Gs), not(Gs = []), entails([F], Gs))
+    else once((prevailing(O, Ag, W, norm(_, _, _, M, T0, _)), normal(M, T0, forbidden, T))).
+is_obliged(O, Ag, W, to_do(A)) :-
+    once(prevailing(O, Ag, W, norm(_, _, _, obliged, to_do(A), _))).
+is_obliged(O, Ag, W, to_be(F)) :- is_forbidden(O, Ag, W, to_be(dual(F))).
+is_permitted(O, Ag, W, T) :- not(is_forbidden(O, Ag, W, T)).
+
+-- coherent(O, Ag, W): some state of affairs is not forbidden, so Ag can comply
+-- with all the norms about states. Then, and only then, (OS2) holds
+type coherent  lorder P -> string -> list (belief P) -> o.
+coherent(O, Ag, W) :- banned_states(O, Ag, W, Gs), not(entails([], Gs)).
+
+-- conflicting(O, Ag, W, Ids): the prevailing norms Ids cannot all be complied
+-- with, but any of them can be when one is left out. An antinomy is a conflict
+-- of two norms; there are conflicts of three that contain none
+type conflicting  lorder P -> string -> list (belief P) -> list string -> o.
+conflicting(O, Ag, W, Ids) :-
+    findall(B\ ban_on(O, Ag, W, B), Bs), unavoidable(Bs),
+    sublist(Bs, Cs), unavoidable(Cs),
+    not(sigma C\ sigma Ds\ (select(C, Cs, Ds), unavoidable(Ds))),
+    map(B\ I\ sigma G\ sigma Es\ B = ban(I, G, Es), Cs, Ids).
+type unavoidable  list (ban P) -> o.
+unavoidable(Bs) :- map(B\ G\ G = banned_state(B), Bs, Gs), entails([], Gs).
 
 -- violations(O, Ag, W, Ids): the prevailing norms whose forbidden state holds
 type violations  lorder P -> string -> list (belief P) -> list string -> o.
 violations(O, Ag, W, Ids) :-
-    solutions(I\ sigma M\ sigma T0\ sigma F\
-                  (prevailing(O, Ag, W, norm(I, _, _, M, T0, _)),
-                   normal(M, T0, forbidden, to_be(F)), true_in(W, F)),
-              Ids).
+    solutions(I\ sigma G\ sigma Es\ (ban_on(O, Ag, W, ban(I, G, Es)), infringed(W, ban(I, G, Es))), Ids).
 
 -- ---------------------------------------------------------------------------
 -- Norms and the agent's actions (R^n_{a,g})
@@ -157,9 +321,9 @@ violations(O, Ag, W, Ids) :-
 -- forbidden to it, and does not bring about a forbidden state
 type complies  lorder P -> agent P -> string -> o.
 complies(O, K, A) :-
-    agent_name(K, Ag), world(K, W), has_action(K, A, Act),
+    agent_name(K, Ag), world(K, W), has_action(K, A, Act), after(W, Act, W1),
     not(is_forbidden(O, Ag, W, to_do(A))),
-    not(sigma F\ (forbidden_state(O, Ag, W, F), brings_about(W, Act, F))).
+    not(sigma B\ (ban_on(O, Ag, W, B), infringed(W1, B), not(infringed(W, B)))).
 
 -- fulfils(O, K, A): the action A brings about a state the agent is obliged to
 type fulfils  lorder P -> agent P -> string -> o.

@@ -886,8 +886,9 @@ three principles from Braga, Haeusler & Santos (2017):
 | (II) norms are ordered by a reflexive and transitive precedence | `precedes`: the reflexive and transitive closure of the given pairs `pr(Higher, Lower)` |
 | (III) there are normative connections between norms of different systems | `connections`: the links of validity whose two norms belong to different systems |
 
-It adds the deontic operators of the OS system: O (obligation) and P
-(permission), with **(OS1) Op ≡ ¬P¬p**, and F (prohibition) = O¬.
+It adds the deontic operators of the system OS: O (obligation) and P
+(permission), and F (prohibition) = O¬. The chapter quotes one of its laws,
+(OS1); they are all listed under "The laws of O and P" below.
 
 ### A legal order
 
@@ -915,8 +916,10 @@ lorder(Norms, Precedence, Links, BasicNorms)
 | `connections(O, Cs)` | `Cs` are the links between norms of different systems |
 | `precedes(O, A, B)`, `strictly_precedes(O, A, B)` | `A` ranks at least as high as `B` (strictly higher) |
 | `applicable(O, Ag, W, X)` | the norm `X` is valid, addressed to the agent `Ag`, and its condition holds in the beliefs `W` |
-| `prevailing(O, Ag, W, X)` | `X` applies, and no opposed applicable norm strictly precedes it (*lex superior*) |
+| `prevailing(O, Ag, W, X)` | `X` applies, and no opposed applicable norm that strictly precedes it leaves nothing of it (*lex superior*) |
 | `antinomy(O, Ag, W, I, J)` | the prevailing norms `I` and `J` are opposed: precedence does not resolve the conflict |
+| `conflicting(O, Ag, W, Ids)` | the prevailing norms `Ids` (one, two or more) cannot all be complied with, though they could if any one were left out |
+| `coherent(O, Ag, W)` | all the prevailing norms about states can be complied with |
 | `is_obliged`, `is_forbidden`, `is_permitted` `(O, Ag, W, T)` | the deontic status of the target `T` for `Ag` |
 | `violations(O, Ag, W, Ids)` | the prevailing norms whose forbidden state holds |
 | `complies(O, K, A)` | the agent `K` may do its action `A`: it is not forbidden, and it does not bring about a forbidden state |
@@ -924,11 +927,64 @@ lorder(Norms, Precedence, Links, BasicNorms)
 | `lawful_actions(O, K, As)` | the actions of `K` that comply |
 
 Two norms are **opposed** when one forbids what the other obliges or
-permits, or when one obliges a state and the other its opposite. An
-obligation to be is treated as the prohibition of its opposite (Oφ = F¬φ).
-**Permission is the absence of prohibition** (OS1). A norm that explicitly
-permits something, and that strictly precedes a norm forbidding it, makes
-an exception to that norm.
+permits, or when they cannot both be complied with, as when one obliges a
+state and the other its opposite. An obligation to be is treated as the
+prohibition of its opposite (Oφ = F¬φ).
+
+### The laws of O and P
+
+The system OS is the first deontic logic, von Wright's "old system" of 1951. The chapter
+cites it from Mascardi, Martelli & Sterling (2003, §5.1):
+
+| Law | In words |
+|---|---|
+| (OS0) the tautologies of propositional logic | |
+| (OS1) Op ≡ ¬P¬p | obliged means not permitted to do otherwise |
+| (OS2) Pp ∨ P¬p | of a state and its opposite, at least one is permitted |
+| (OS3) P(p ∨ q) ≡ Pp ∨ Pq | an alternative is permitted when one of its members is |
+| (OS4) from p ≡ q infer Pp ≡ Pq | the status depends on the meaning, not on the wording |
+
+In `kelsen`, each prevailing norm about states forbids some state. **A state is
+forbidden when every way for it to be the case is a forbidden state**; it is
+permitted when it is not forbidden, and obligatory when its opposite is
+forbidden. So, if `p, q` is forbidden, so is `q, p`; if `r ; p` is
+forbidden, so are `r` and `p`.
+
+- **OS1, OS3 and OS4** then hold in every legal order.
+- **OS2** holds just when the prevailing norms can all be complied with
+  (`coherent`). A legal order can be incoherent; the library then says so
+  instead of hiding it. `conflicting` names the norms. Three norms can be in
+  conflict though no two are: O p, O q and O ¬(p ∧ q).
+- **O(p ∨ ¬p)** is not a law of OS: von Wright did not accept that something is obligatory
+  even where there are no norms. Here it fails when no prohibition of a state
+  prevails, and holds otherwise, as the laws then require. It is the only
+  difference from the standard system KD.
+
+**Exceptions.** A permission that strictly precedes a prohibition takes away
+from it only what it permits:
+
+```prolog
+system game_law : fact {
+    basic crown.
+    norm no_hunting forbids hunting under crown.
+    norm licensed permits (licence, hunting) under crown.
+    precedence licensed > no_hunting.
+}
+```
+
+Hunting without a licence is still forbidden, and so `licence ; not hunting`
+is obligatory. Whoever relies on an exception must know that it holds: an agent
+that does not know whether it has a licence may not hunt (`complies`), and if it
+does, `violations` reports `no_hunting`.
+
+**What to keep in mind.** These are known properties of OS, not of the library:
+
+- From O p follows O(p ∨ q) (Ross's paradox): who must post a letter
+  must "post it or burn it".
+- P(p ∨ q) does not give a free choice: it says that one of them is permitted,
+  not that both are.
+- P p says that p is permitted in some way. With the norms above, hunting is
+  permitted, since it is with a licence.
 
 The chapter's relations $R^n_{a,g}$, the transitions a norm allows the agents
 `g`, are the actions that `complies` accepts.
@@ -1136,9 +1192,17 @@ The test also shows:
 - **Actions are unlabelled in the model.** $\prec_i$ ⊆ D × a × D carries the action
   a, but IHL's ≺ is a plain relation. The action is recorded in the name of
   the world it leads to (`"court:find_for_defendant"`).
-- **Only OS1 is from the chapter.** The rest of the OS system is not
-  axiomatised. Axiom D (O p → P p) holds exactly when there is no antinomy,
-  as the test shows.
+- **The laws of O and P.** The chapter quotes only OS1; the others come from the
+  paper it cites. They are about states. An action has no opposite and no
+  disjunction in `target`, so its status is that given by the norms about it.
+- **True or false.** For the laws, a proposition is true or false, so a norm about
+  `p >= 0.5` is a norm about p. The certainties matter for `applicable`,
+  `complies` and `violations`, which look at what an agent believes.
+- **Checks.** The content of a `check` or `some` in a norm is not known to the
+  logic, and nothing is derived from it; `complies` and `violations` evaluate it.
+- **The model $\mathcal{K}$ knows no precedence.** `kelsen_model` takes each norm with
+  the norms it derives from, so an exception made by precedence is seen by
+  `complies`, not by the model.
 - **Obligations to act** are checked when asked (`is_obliged`). There is no
   record of past actions, so an unfulfilled obligation to act is not
   reported as a violation; violations are about states.
