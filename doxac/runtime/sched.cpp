@@ -699,6 +699,9 @@ static std::map<std::pair<Clock::time_point, uint64_t>, std::pair<Proc *, int>> 
 static std::map<uint64_t, FdWait> FdWaits;
 static uint64_t WaitCounter = 0;
 static int WakePipe[2];
+static std::vector<int> Polled;      // what the poller is waiting for now
+static uint64_t PollRounds = 0;      // how often it has returned
+static std::condition_variable PollCv;
 
 static void poller() {
   std::vector<pollfd> fds;
@@ -708,7 +711,9 @@ static void poller() {
   for (;;) {
     fds.assign(1, {WakePipe[0], POLLIN, 0});
     ids.assign(1, 0);
+    Polled.clear();
     for (auto &W : FdWaits) {
+      Polled.push_back(W.second.fd);
       fds.push_back({W.second.fd, (short)(W.second.write ? POLLOUT : POLLIN), 0});
       ids.push_back(W.first);
     }
@@ -725,6 +730,9 @@ static void poller() {
       }
     }
     L.lock();
+    Polled.clear();
+    ++PollRounds;
+    PollCv.notify_all();
     for (size_t i = 1; n > 0 && i < fds.size(); ++i) {
       auto It = fds[i].revents ? FdWaits.find(ids[i]) : FdWaits.end();
       if (It != FdWaits.end()) {
@@ -808,17 +816,32 @@ bool waitFd(int fd, bool write, std::atomic<bool> *closed) {
   return !P->cancelled;
 }
 
-void wakeFd(int fd) {
+// Close fd, which no process will use any more; those that wait for it are
+// woken. The poller must have let go of it: on macOS close() may otherwise wait
+// for poll() to return, which can be never.
+void closeFd(int fd) {
   std::vector<Proc *> woken;
-  std::lock_guard<std::mutex> L(PollMu);
-  for (auto &W : FdWaits) {
-    if (W.second.fd == fd && claim(W.second.proc)) {
-      woken.push_back(W.second.proc);
+  std::unique_lock<std::mutex> L(PollMu);
+  for (auto It = FdWaits.begin(); It != FdWaits.end();) {
+    if (It->second.fd != fd) {
+      ++It;
+      continue;
     }
+    if (claim(It->second.proc)) {
+      woken.push_back(It->second.proc);
+    }
+    It = FdWaits.erase(It);
   }
   for (Proc *P : woken) {
     makeReady(P);
   }
+  if (std::find(Polled.begin(), Polled.end(), fd) != Polled.end()) {
+    uint64_t round = PollRounds;
+    wakePoller();
+    PollCv.wait(L, [&] { return PollRounds != round; });
+  }
+  L.unlock();
+  close(fd);
 }
 
 // ---------------------------------------------------------------------------

@@ -322,8 +322,7 @@ static void closeConn(Conn *C) {
     was = C->closed.exchange(true);
   }
   if (!was) {
-    wakeFd(C->fd); // processes that wait for it find it closed
-    close(C->fd);
+    closeFd(C->fd); // processes that wait for it find it closed
   }
 }
 

@@ -199,9 +199,9 @@ struct NoPreempt {                       // no preemption in this scope
 void blockingCall(const std::function<void()> &f);
 // Suspend the process until fd is ready; others run meanwhile. Returns false
 // if the process has been cancelled; it must then go to a safepoint. closed:
-// do not wait if it is set; whoever sets it calls wakeFd before closing fd.
+// do not wait if it is set; whoever sets it closes fd with closeFd.
 bool waitFd(int fd, bool write, std::atomic<bool> *closed);
-void wakeFd(int fd);
+void closeFd(int fd);
 void gcRoot(void *p); // a heap object that is never collected
 
 KTerm *newHandle(HandleKind kind, int64_t id, void *object);
