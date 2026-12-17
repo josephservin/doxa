@@ -1,5 +1,5 @@
 #!/bin/sh
-# update_all.sh — bring every generated file of TheLang up to date at once.
+# update_all.sh — bring every generated file of Doxa up to date at once.
 #
 #   ./update_all.sh            build doxac, run every test suite, and rebuild the
 #                              PDFs whose Markdown source is newer than the PDF
@@ -64,6 +64,14 @@ if [ $do_tests = 1 ]; then
   suite "atkinson"             atkinson  make -C atkinson test
   suite "pierson v. post"      case_study sh case_study/run.sh
 
+  if [ -x "$HOME/.elan/bin/lake" ] || command -v lake > /dev/null; then
+    logf="$LOG/proofs.log"
+    if sh proofs/check.sh > "$logf" 2>&1; then pass "proofs (Lean): $(tail -1 "$logf")"
+    else fail "proofs (Lean)" "$logf"; fi
+  else
+    echo "  skipped  proofs (Lean is not installed)"
+  fi
+
   # the judges' conference: an exploratory program with no expected file;
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
@@ -109,7 +117,7 @@ if [ $do_docs = 1 ]; then
     pdf docs          Doxa-Technical-Report.md
     pdf case_study    __pierson_post_case.md
     pdf doxac/docs       reference.md          $GFM
-    pdf dokumentation klang.md              $GFM
+    pdf dokumentation doxalang.md              $GFM
     pdf .             doxagrammar.md        $GFM
     pdf .             ANALYSIS.md           $GFM
     pdf .             HANDOFF.md            $GFM

@@ -2,7 +2,7 @@
 //
 //   source --lexer--> tokens --reader--> terms --front end--> declarations,
 //   clauses, goals --resolve/typecheck/flatten/infer--> HLDS
-//   --codegen--> LLVM IR --optimizer--> object file --link + K runtime-->
+//   --codegen--> LLVM IR --optimizer--> object file --link + Doxa runtime-->
 //   native executable
 //
 // The structure follows the LLVM Kaleidoscope tutorial (lexer, parser, AST
@@ -27,18 +27,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
 
-#ifndef DOXAC_RUNTIME_LIB
-#define DOXAC_RUNTIME_LIB "build/libdoxart.a"
-#endif
-#ifndef DOXAC_LIB_DIR
-#define DOXAC_LIB_DIR "lib"
-#endif
 #ifndef DOXAC_CXX
 #define DOXAC_CXX "clang++"
+#endif
+#ifndef DOXAC_DSYMUTIL
+#define DOXAC_DSYMUTIL "dsymutil"
 #endif
 #ifndef DOXAC_MACOS_MIN
 #define DOXAC_MACOS_MIN ""
@@ -49,8 +47,8 @@ using namespace llvm;
 struct Options {
   std::string Input, Output;
   std::vector<std::string> Includes;
-  bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false;
-  int OptLevel = 2;
+  bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
+  int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;
 };
 
@@ -65,6 +63,7 @@ static void usage() {
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
           "  -O0 | -O2      optimization level (default -O2)\n"
+          "  -g             for debug/doxa-lldb and the option --trace (implies -O0)\n"
           "  --run          compile, link and run\n");
 }
 
@@ -83,6 +82,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Check = true;
     } else if (A == "--dump") {
       O.Dump = true;
+    } else if (A == "-g") {
+      O.Debug = true;
     } else if (A == "-O0") {
       O.OptLevel = 0;
     } else if (A == "-O2") {
@@ -103,6 +104,9 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       return false;
     }
   }
+  if (O.OptLevel < 0) {
+    O.OptLevel = O.Debug ? 0 : 2;
+  }
   return !O.Input.empty();
 }
 
@@ -116,8 +120,36 @@ static std::string dirOf(const std::string &P) {
   return S == std::string::npos ? "." : P.substr(0, S);
 }
 
+// Where the runtime and the standard library are, relative to doxac itself, so
+// that the toolchain can be moved: <prefix>/bin/doxac if it is installed,
+// build/doxac in the source directory
+struct Toolchain {
+  std::string Runtime, Lib;
+};
+
+static Toolchain findToolchain(const char *Argv0) {
+  std::string Bin = dirOf(sys::fs::getMainExecutable(Argv0, (void *)(intptr_t)&findToolchain));
+  std::string Prefix = dirOf(Bin);
+  if (exists(Prefix + "/share/doxa/lib")) {
+    return {Prefix + "/lib/libdoxart.a", Prefix + "/share/doxa/lib"};
+  }
+  return {Bin + "/libdoxart.a", Prefix + "/lib"};
+}
+
+// The command that was used to build doxac, if what it names is still there (it
+// may be another computer), or else the one in PATH
+static std::string commandOr(const std::string &Command, const char *Other) {
+  std::istringstream Words(Command);
+  for (std::string W; Words >> W;) {
+    if (W[0] == '/' && !exists(W)) {
+      return Other;
+    }
+  }
+  return Command;
+}
+
 // Load the main module and, transitively, every imported module
-static bool loadProgram(const Options &O, Program &Prog) {
+static bool loadProgram(const Options &O, const std::string &LibDir, Program &Prog) {
   std::unique_ptr<::Module> Main = readModule(O.Input, false);
   if (!Main) {
     if (!ErrorCount) {
@@ -127,7 +159,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
   }
   std::vector<std::string> Dirs{dirOf(O.Input)};
   Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
-  Dirs.push_back(DOXAC_LIB_DIR);
+  Dirs.push_back(LibDir);
 
   std::deque<std::pair<std::string, ::Module *>> Queue;
   Prog.Main = Main.get();
@@ -149,7 +181,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
         std::string P = Dirs[I] + "/" + Name + Ext;
         if (exists(P)) {
           Found = P;
-          IsLib = Dirs[I] == DOXAC_LIB_DIR;
+          IsLib = Dirs[I] == LibDir;
           break;
         }
       }
@@ -216,8 +248,15 @@ int main(int argc, char **argv) {
     return 2;
   }
 
+  Toolchain Tools = findToolchain(argv[0]);
+  for (const std::string &P : {Tools.Runtime, Tools.Lib}) {
+    if (!exists(P)) {
+      fprintf(stderr, "doxac: the installation is incomplete: %s is missing\n", P.c_str());
+      return 1;
+    }
+  }
   Program Prog;
-  if (!loadProgram(O, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
+  if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
       !flattenProgram(Prog) || !inferProgram(Prog)) {
     return 1;
   }
@@ -247,11 +286,14 @@ int main(int argc, char **argv) {
   }
   TargetOptions TOpts;
   std::unique_ptr<TargetMachine> TM(T->createTargetMachine(TT, "generic", "", TOpts, Reloc::PIC_));
+  if (O.OptLevel == 0) {
+    TM->setOptLevel(CodeGenOptLevel::None); // keep the instructions in the order of the source
+  }
 
   TheModule = std::make_unique<llvm::Module>(Prog.Main->Name, TheContext);
   TheModule->setTargetTriple(TT);
   TheModule->setDataLayout(TM->createDataLayout());
-  if (!generateProgram(Prog)) {
+  if (!generateProgram(Prog, O.Debug)) {
     return 1;
   }
   if (verifyModule(*TheModule, &errs())) {
@@ -298,11 +340,20 @@ int main(int argc, char **argv) {
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = std::string(DOXAC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
-                     quote(DOXAC_RUNTIME_LIB) + " -o " + quote(O.Output);
+  std::string Link = commandOr(DOXAC_CXX, "c++") + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
+                     quote(Tools.Runtime) + " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
     return 1;
+  }
+  if (O.Debug && TT.isOSDarwin()) {
+    // The linker leaves debug information in the object files: collect it, and
+    // that of the runtime, in <out>.dSYM, where the debugger finds it
+    std::string Collect = commandOr(DOXAC_DSYMUTIL, "dsymutil") + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
+    if (std::system(Collect.c_str()) != 0) {
+      fprintf(stderr, "doxac: dsymutil failed: %s\n", Collect.c_str());
+      return 1;
+    }
   }
   std::remove(Obj.c_str());
   if (O.Run) {

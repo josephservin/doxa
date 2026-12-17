@@ -257,7 +257,7 @@ Token Lexer::gettok() {
   if (C == '%') {
     // the comment character of Prolog and lambdaProlog: report it once and
     // skip the line
-    LogErrorAt(File, T.Line, "comments start with -- in K, not %");
+    LogErrorAt(File, T.Line, "comments start with -- in Doxa, not %");
     while (peek() != EOF && peek() != '\n') {
       get();
     }

@@ -1,4 +1,4 @@
--- Pierson v. Post (Supreme Court of New York, 1805), reconstructed in K after
+-- Pierson v. Post (Supreme Court of New York, 1805), reconstructed in Doxa after
 -- K. Atkinson & T. Bench-Capon, "Legal case-based reasoning as practical
 -- reasoning", Artificial Intelligence and Law 13 (2005) 93-131.
 --
@@ -18,7 +18,7 @@
 -- Expected outcome (paper, section 4): livingston and trollope find for the
 -- plaintiff, tompkins and banks for the defendant.
 --
--- The hearing is a system of processes (the pi-calculus layer of K): a
+-- The hearing is a system of processes (the pi-calculus layer of Doxa): a
 -- framework server holds the shared argumentation framework, each judge is an
 -- agent process serving its inbox, and the court coordinates them over
 -- channels.

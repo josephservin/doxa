@@ -1,0 +1,26 @@
+-- Without any option, a process that only computes gives way to the others: it
+-- can be stopped, and it does not starve them.
+module preempt.
+import processes.
+
+type spin  int -> o.
+spin N :- M is N + 1, spin M.
+
+type walk  list int -> int -> o.
+walk L N :- rev L [] M, K is N + 1, walk M K.
+type rev  list int -> list int -> list int -> o.
+rev [] R R.
+rev (X :: L) A R :- rev L (X :: A) R.
+
+type count  int -> channel int -> o.
+count N C :- (N > 2000000 -> C ! N ; M is N + 1, count M C).
+
+type forever o.
+forever :- walk [1, 2, 3] 0.
+
+main :-
+  (within 20 (spin 0) -> print "??" ; print "stopped"), nl,
+  (within 20 forever -> print "??" ; print "stopped"), nl,
+  start (spin 0) P, after 10, cancel P, await P O, print O, nl,
+  nu c\ (spawn (spin 0), spawn forever, spawn (count 0 c), c ? N, print N, nl),
+  halt 0.

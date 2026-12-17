@@ -1,5 +1,5 @@
 -- Standard (Prolog/Mercury) notation: name(args) heads and calls, function
--- equations, DCG rules. It can be mixed with K's notation.
+-- equations, DCG rules. It can be mixed with Doxa's notation.
 module standard.
 accumulate lists.
 

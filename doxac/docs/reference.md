@@ -1,6 +1,6 @@
 ---
 title: "The Doxa Language Reference"
-date: "2026-12-13"
+date: "2026-12-16"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
 monofont: DejaVu Sans Mono
@@ -28,7 +28,7 @@ layers:
 
 This reference describes the language that `doxac` accepts. The complete EBNF
 and the full operator table are in [../../doxagrammar.md](../../doxagrammar.md).
-The manual, [../../dokumentation/klang.md](../../dokumentation/klang.md),
+The manual, [../../dokumentation/doxalang.md](../../dokumentation/doxalang.md),
 explains the concepts and the libraries with longer examples.
 
 ## Contents
@@ -75,17 +75,38 @@ doxac [options] main.doxa [-- program arguments]
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
   -O0 | -O2      optimization level (default -O2)
+  -g             for the debugger and the tracer (§13.6, §13.7); implies -O0
   --run          compile, link and run
 ```
+
+Every compiled program accepts these options. Its other arguments, and those
+after `--`, are given by `program_args`:
+
+| Option | Effect |
+|---|---|
+| `--seed N` | choose at random among the enabled branches of a choice |
+| `--quantum N` | preempt a process after N steps; default 1000000, 0: never (§13.3) |
+| `--workers N` | run up to N processes in parallel (§13.3) |
+| `--heap-mb N` | limit the heap |
+| `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
+| `--gc-stats` | report the collections at the end, on standard error |
+| `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
+| `--report-blocked` | at the end, report the processes that are still blocked, and whether they wait to send or to receive |
 
 `doxac` searches for an accumulated module `m` as `m.doxa` in:
 
 1. the directory of the main file;
 2. the directories given with `-I`;
-3. the standard library, `doxac/lib`.
+3. the standard library: `doxac/lib`, or `share/doxa/lib` of an installed `doxac`
+   (`make install`, see `doxac/README.md`).
 
-The executable exits with status 0 if `main` succeeds. It exits with
-status 1 on these errors: `main` fails, a runtime error, or a deadlock.
+The program ends when `main` has succeeded and no other process can continue;
+processes that still wait for a message then are dropped. The exit status is:
+
+- 0 if `main` succeeded;
+- 1 if `main` failed or made an error, on a deadlock, or if another process
+  failed and nobody could learn of it (§8.2);
+- `N` after `halt N`.
 
 ## 2. Lexical structure
 
@@ -165,7 +186,7 @@ that type-checks (§15).
 | `type p T1 -> … -> o.` | a predicate (or process) | `type append list A -> list A -> list A -> o.` |
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
-| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "k_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
 
@@ -240,8 +261,56 @@ map (X\ Y\ Y is X * X) [1, 2, 3] L    -- L = [1, 4, 9]
 A variable in head position is a higher-order call: `P X Y` calls the
 predicate bound to `P`. The compiler lifts abstractions to predicates, and
 their closures capture the abstraction's free variables (§13.3).
-Abstractions can be applied, but not matched: unification does not look
-inside them (there is no higher-order pattern unification).
+
+An abstraction whose body is a term is a function, and unification looks
+inside it. Two functions are equal when they agree on a new constant, so
+bound names do not matter. An unbound function can be found by matching:
+
+```prolog
+(abs x\ (app (F x) k)) = (abs y\ (app (app y y) k))   -- F = x\ app x x
+simp (all x\ (imp (P x) Q)) (imp (some P) Q).         -- x is not free in Q
+typeof (abs R) (arr A B) :- pi x\ (typeof x A => typeof (R x) B).
+```
+
+This is Miller's *higher-order pattern* unification:
+
+- In an equation, an unbound function may be applied only to distinct
+  constants that `pi` (or the abstraction being matched) introduced after
+  it. The solution is then unique. Any other equation with an unbound
+  function in head position is *delayed*: it succeeds for now, and is tried
+  again when one of its variables is bound (see below).
+- A variable cannot be bound to a term that contains a constant of a `pi`
+  inside the variable's scope: `sigma Y\ pi x\ (x = Y)` fails, and
+  `pi x\ sigma Y\ (x = Y)` succeeds.
+- Abstractions that are predicates cannot be inspected. Comparing two
+  different ones is an error.
+- A free variable of a function abstraction belongs to the clause. One that
+  occurs only inside predicate abstractions is local to each of them.
+- A function that only builds a term prints as `x1\ app x1 k`; one that
+  computes prints as `<<closure>>`.
+
+**Delayed equations.** An equation such as `F a = g a` has several solutions, so
+it waits until something else decides it:
+
+```prolog
+F a = g a, F = (x\ g x)      -- succeeds
+F a = g a, F = (x\ b)        -- fails, at the second equation
+pi x\ (F X = f x a, X = x)   -- X is now a constant of pi: F = x1\ f x1 a
+```
+
+Backtracking forgets a delayed equation. It is an error, not a wrong answer, if
+an equation is still open where its result matters:
+
+| Where | Why |
+|---|---|
+| at the end of `main`, or of a process | the equation may have no solution |
+| at the end of the condition of `if` or `->` with an alternative, or of `not` | the condition would count as true |
+| in a solution of `findall` or `solutions` | the solution would lose the equation |
+| where a clause is chosen by an argument that depends on the equation | the other clauses would not be tried |
+
+`once G` keeps open equations: they are decided later. An equation between two
+applications of unbound functions, `F a = G b`, always has a solution, so the
+first two rows do not apply to it.
 
 The formula after a nominal is always in parentheses: `@five(here(holding))`.
 `@a F` is an error ("write @a(F)"). `@(X, Y)` is the ordinary name `@` in
@@ -306,6 +375,10 @@ proved:
 pi x\ (parent bob x => ancestor ada x)
 ```
 
+The assumed clauses are tried before those of the program, the newest first. They
+are indexed, so a goal finds its clauses fast even among thousands, if the argument
+that tells them apart is bound in the goal and in the clauses.
+
 The goals `=` and `not` are not values. To pass them to a higher-order
 predicate, wrap them in a predicate:
 
@@ -339,9 +412,22 @@ Every branch of a choice starts with a guard:
 
 - `X ? Y`;
 - `X ! V`;
-- `tau`.
+- `tau`;
+- `after N`, which can fire once N milliseconds have passed.
+
+`after N` is also a goal of its own: it waits N milliseconds, while the other
+processes go on. In a choice it is a timeout:
+
+```prolog
+(c ? X, print X, nl) + (after 50, print "no message\n")
+```
 
 `new_channel(C)` creates a channel outside a `nu`.
+
+A message must be ground. The goal of `spawn` may contain no unbound variable
+that also occurs outside it: the new process gets a copy of the goal, and cannot
+bind variables of the process that starts it. Sending the result on a channel is
+the way to get it back.
 
 ```prolog
 type server channel (pair int (channel int)) -> o.
@@ -359,6 +445,60 @@ does not:
 - a later failure does not undo them.
 
 A process can still backtrack between its communications.
+
+### 8.1 Buffered and closed channels
+
+The module `processes` adds two operations on channels:
+
+| Goal | Meaning |
+|---|---|
+| `buffered N C` | `C` is a new channel that holds up to `N` messages nobody has received yet; a sender waits only when it is full |
+| `close C` | no more messages will be sent on `C` |
+
+Messages that are already in the buffer can still be received after `close`.
+Once the channel is closed and empty, `C ? X` fails, so a loop can end. Sending
+on a closed channel is an error. A `+` in which every branch receives on such
+a channel fails as well.
+
+### 8.2 Watching, cancelling and failing processes
+
+| Goal (module `processes`) | Meaning |
+|---|---|
+| `start P Pid` | as `spawn P`, with a handle `Pid : process` |
+| `await Pid O` | wait until the process has ended; `O` is its outcome |
+| `watch Pid C` | the outcome will be sent on the channel `C`, for use in a choice |
+| `cancel Pid` | end the process, and the processes that it has started |
+| `within Ms G` | `G`, unless it takes more than `Ms` milliseconds: then everything it has started is cancelled, and the goal fails |
+| `supervise N G O` | run `G`; when it fails, run it again, up to `N` more times; `O` is the last outcome |
+| `each C P` | `P X` for every `X` received on `C`, until `C` is closed |
+
+An outcome is `finished`, `failed Why` or `cancelled`. A process may be
+watched several times, also when it has already ended.
+
+**Failure.** A process that fails, or makes an error, ends alone; the others go
+on. What happens next depends on who can learn of it:
+
+| The process | Its failure |
+|---|---|
+| started by `start`, and awaited or watched | is given to whoever watches it, and is not reported |
+| started by `start`, not watched | is reported when `Pid` is no longer in use, at the latest when the program ends |
+| started by `spawn` | is reported at once |
+| a branch of `P \| Q` | makes `P \| Q` fail at once; the other branches are cancelled. An error in a branch is an error of the process that runs `P \| Q` |
+
+A report is a line on the standard error output, and it makes the exit status
+of the program 1:
+
+```
+Doxa runtime error in process 2: the process failed
+```
+
+**Limits.**
+
+- `within` and `supervise` run `G` as a process of its own, so, as with `spawn`,
+  `G` cannot bind variables of the clause around it.
+- Cancelling takes effect when the process next communicates, waits or makes a
+  step, also while it only computes. With one worker the other process must first
+  get its turn, which takes a few milliseconds (§13.3).
 
 ## 9. Operators
 
@@ -605,8 +745,10 @@ The compiler infers, for each predicate:
   its arguments that are ground at the call. Procedures are created on
   demand, starting from `main`. Closures, and predicates that `=>` can
   extend, use the generic procedure, in which no argument is assumed ground.
-- **Groundness.** Which arguments are ground on success. This is a least
-  fixpoint.
+- **Groundness.** Which arguments are ground on success. This is a greatest
+  fixpoint, so a recursive predicate such as `append` is found to bind its result.
+  The results of `findall` count as ground only if the goal binds its solutions
+  completely.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
   - its clauses are mutually exclusive on a ground input;
@@ -616,24 +758,79 @@ The compiler infers, for each predicate:
   that leave no choice point. The analysis is conservative, so it never
   loses a solution.
 
-`doxac --dump` prints the inferred procedures.
+`doxac --dump` prints the inferred procedures. With `--check` it
+writes no executable.
+
+**Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
+argument apart without building a term. A predicate on lists or trees is fastest,
+and needs no stack for its last call, when:
+
+- it has at most one solution (see above), which needs an argument that is bound
+  at the call and has another constructor in each clause, or an if-then-else;
+- the recursive call is the last goal, as in
+  `app (X :: L) M (X :: N) :- app L M N`.
+
+**No occurs check.** As in most Prolog systems, `X = (1 :: X)` is not rejected. It
+makes a cyclic term, and printing or comparing that does not end.
+
+**Numbers.** Values of type `int` and `real` are kept as machine numbers where
+the compiler knows that they are bound, which makes arithmetic and counting
+loops many times faster. This changes no result: integers have 64 bits and wrap
+around when they overflow, and an unbound variable in an expression is an
+instantiation error. A predicate gains most when:
+
+- its numbers are arguments of their own, not inside a list or another term;
+- it has at most one solution (see above);
+- its conditions do not call predicates that may have several solutions.
 
 ### 13.3 Processes and scheduling
 
-- **Processes.** Each process is a thread with its own stack and trail.
+- **Processes.** Each process is a coroutine with its own stack and trail,
+  not a thread of the operating system, so a program can have many thousands.
   This applies to `main`, to each `spawn`, and to each branch of `P | Q`.
-- **Scheduling.** Scheduling is cooperative. Exactly one process runs at a
-  time, and control passes only when the running process blocks or ends.
-  Waiting processes are resumed in FIFO order.
-- **Determinism.** Execution is deterministic. With a seed, the runtime
-  picks at random among the enabled branches of a choice.
+- **Scheduling.** By default exactly one process runs at a time. Control
+  passes when the running process blocks or ends, or when it has made 1,000,000
+  steps (allocations and calls; a few milliseconds) and another one is ready. So a
+  process that never communicates cannot starve the others. Waiting processes are
+  resumed in FIFO order.
+  - `--quantum N` sets the number of steps, and the enabled branches of a choice
+    then take turns. With `--quantum 0` a process runs until it blocks or ends.
+  - With `--workers N`, up to N processes run in parallel on separate cores.
+    Spawned processes do, and so do the branches of `P | Q` when all the
+    variables they share are ground. Branches that share an unbound variable
+    never run at the same time.
+- **Determinism.** Execution is deterministic with one worker, whatever the
+  quantum, unless it depends on the clock or the network. With a seed, the runtime picks at random among the enabled
+  branches of a choice. With several workers the order of communications can
+  vary from run to run.
 - **Rendezvous.** Communication is synchronous. A sender and a receiver
   meet, the message is unified with the receiver's pattern, and both
-  continue.
-- **Deadlock.** If every process is blocked, the program stops with
-  `Doxa runtime error: deadlock: every process is blocked`.
+  continue. A channel with a buffer (§8.1) lets the sender go on at once
+  while there is room.
+- **Waiting.** A process that waits for a time (`after`) or for the network
+  (§14.4) does not hold up the others.
+- **Deadlock.** If `main` has not ended and every process is blocked, the
+  program stops with
+  `Doxa runtime error: deadlock: every process is blocked`. A process that
+  waits for a time or for the network is not blocked.
 
-### 13.4 Agents
+### 13.4 Memory
+
+Terms that can no longer be reached are reclaimed by a garbage collector. A
+procedure with at most one solution (§13.2) makes its last call without using
+stack, so a server such as `server C :- C ? X, ..., server C` can run
+indefinitely in constant memory.
+
+A loop that leaves choice points keeps its data, because it may backtrack to
+them. Calls to unknown predicates count as such: write `once (map P L M)` in a
+long-running loop when only the first solution is needed.
+
+A collection stops every process. With `--workers N`, the workers share its
+work. With 8 workers or more, collections are rarer, so a program uses more
+memory: in one test with 16 workers, 248 MB instead of 76 MB. `--heap-mb`
+limits this.
+
+### 13.5 Agents
 
 An agent runs as a process that receives messages on its inbox (§10). The
 library `agents` provides the BDI cycle:
@@ -645,14 +842,116 @@ deliberate(K, K1)      -- with no intention: commit to the best option
 pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
 ```
 
+### 13.6 The debugger
+
+`doxac -g` adds source lines, predicates and variables to the executable (on
+macOS, to `<out>.dSYM` next to it). The debugger is LLDB with the commands of
+`doxac/debug/doxa_lldb.py`:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+doxac/debug/doxa-lldb prog            # program arguments may follow
+```
+
+After `make install`, the two commands are `doxac` and `doxa-lldb`.
+
+| Command | Effect |
+|---|---|
+| `b path/3`, `b prog.doxa:12` | a breakpoint on every clause of a predicate; on a line |
+| `run`, `continue`, `kill`, `quit` | as in LLDB |
+| `doxa step` | go on to the next goal, of whatever clause or process. With `-a`, goals of the library count too |
+| `doxa next` | go on to the next goal of this clause, or of the clause that called it |
+| `doxa finish` | go on until this clause is done |
+| `doxa where` | the clauses being proved, from the innermost outwards |
+| `doxa vars` | the variables of the clause, with their types |
+| `p X` | one variable |
+| `doxa processes` | every process, what it waits for, and where |
+
+A run-time error stops the program at the goal that made it.
+
+Use these commands instead of `next`, `finish` and `bt` of LLDB, which follow
+the C stack: in compiled Doxa the rest of a clause runs inside the predicate it
+has called. Note also:
+
+- A step is a line. Goals on one line are passed together, unless they call a
+  predicate of the program.
+- After a failure the program returns to an earlier choice. `next` and `finish`
+  stop there if its clause is still being proved.
+- A last call leaves no trace (§13.4), so `doxa where` does not show the clause
+  that made it.
+- `<<process 1>>` is the number of a handle; `doxa processes` shows the numbers
+  that error messages use.
+- With `--workers`, several processes move during one step. Debug with one
+  worker if the error allows it.
+- On macOS, LLDB needs the permission to run programs: `sudo DevToolsSecurity
+  -enable`, if it asks.
+
+### 13.7 The tracer
+
+A program compiled with `-g` can report what its predicates do. This needs no
+debugger:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+./prog --trace
+```
+
+| Option | Predicates that are reported |
+|---|---|
+| `--trace` | those of the program, without the library |
+| `--trace=path,halve/2` | only these, of the program or of the library; may be combined with `--trace` |
+| `--trace-all` | all, including built-in ones |
+
+Every line has the number of a call, an event, and the call with the values its
+arguments have at that moment. Indentation shows which call made it:
+
+```
+     4 call     path "b" "d" _10
+     5 call       road "b" _13
+     5 exit       road "b" "c"
+     6 call       path "c" "d" _12
+     7 call         road "c" _15
+     7 fail         road "c" _15
+     6 fail       path "c" "d" _12
+     5 redo       road "b" "c"
+     5 exit       road "b" "d"
+```
+
+| Event | Meaning |
+|---|---|
+| `call` | the predicate is called |
+| `exit` | it has succeeded |
+| `redo` | something later has failed, and it is asked for another solution |
+| `fail` | it has no (more) solutions |
+
+- The trace goes to standard error, and the output of the program to standard
+  output: `./prog --trace 2> trace.txt` separates them.
+- Processes other than `main` are named at the beginning of the line.
+- A call without `exit` or `fail` was not finished: a solution was enough (as in
+  the condition of `->`), or the process ended, or an error occurred. The last
+  `call` before a run-time error is usually the one that made it.
+- A predicate that is inferred to have at most one solution has no `redo`.
+- A last call ends together with its caller, so a predicate that calls itself for
+  ever never reports `exit`. The tracer remembers these calls, and the memory of
+  such a program grows while it is traced.
+- The goals `=`, `!`, `?`, `->` and lambda abstractions are not reported, and
+  lines are cut after 500 characters.
+- A trace is long and slow. Name the predicates that matter, with `--trace=…`.
+
 ## 14. Standard library
 
-The modules are in `doxac/lib`, written in Doxa.
+The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
+`arrays`, `json`, `dates` and `net` rest on primitives of the runtime
+(`foreign`).
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`); I/O (`print`, `write`, `nl`, `printf`, `flush`, `error`); `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
+| `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
+| `maps`, `arrays` | persistent maps and arrays (§14.2) |
+| `json`, `dates` | JSON texts, the clock and the calendar (§14.3) |
+| `net` | TCP connections, and terms sent between programs (§14.4) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
@@ -663,9 +962,30 @@ The modules are in `doxac/lib`, written in Doxa.
 
 The manual has a chapter on each library:
 
-- [klang.md](../../dokumentation/klang.md) §6–11: the agent libraries;
+- [doxalang.md](../../dokumentation/doxalang.md) §6–11: the agent libraries;
+- the same, §12–14: processes, the network, and data;
 - [../../atkinson](../../atkinson): argument scheme AS1, the objections to it,
   value-based argumentation frameworks, and AATS with argument scheme AS2.
+
+### 14.0 Input, files and the environment
+
+| Goal | Meaning |
+|---|---|
+| `read_line L` | the next line of the standard input, without its end; fails at the end of the input |
+| `read_file Name Text` | the contents of a text file |
+| `write_file Name Text`, `append_file Name Text` | replace a file; add to it |
+| `file_exists Name` | succeeds if there is such a file |
+| `io_error Msg` | why the last of these operations failed |
+| `program_args As` | the arguments of the program |
+| `getenv Name V` | an environment variable; fails if it is not set |
+| `halt Status` | end the whole program |
+
+An operation that cannot be done fails, so a program can react:
+
+```prolog
+main :- (read_file "facts.txt" T -> forall (member L (lines_of T)) (print L, nl)
+        ; io_error E, print E, nl).
+```
 
 ### 14.1 Multi-agent IHL models and communication
 
@@ -751,6 +1071,138 @@ comm_ihl_model "before" ["w_malice", "w_innocent"] []
 `iknow "livingston" (iprop "malice")` fails at `before` (Livingston cannot
 tell the two worlds apart) and holds at `conference`; `ihl_problems M []`.
 
+### 14.2 Maps and arrays
+
+Both are *persistent*: an operation makes a new map or array and leaves the old
+one as it was, so backtracking needs no undoing.
+
+A `map K V` (module `maps`) goes from ground keys to values. An operation on
+one key takes logarithmic time. Maps with the same entries are equal.
+
+| Goal or function | Meaning |
+|---|---|
+| `empty_map M` | the map without entries |
+| `put_map K V M M2` | `M2` is `M` with the value `V` for `K` |
+| `get_map K M V` | the value of `K`; fails if there is none |
+| `remove_map K M M2` | `M2` is `M` without `K` |
+| `map_size M` | the number of entries (a function) |
+| `map_to_list M L`, `map_keys M Ks`, `map_values M Vs` | pairs `pr K V`, keys, values, in the order of the keys |
+| `list_to_map L M` | from a list of pairs; the last value of a key counts |
+| `update_map K P D M M2` | the value `V` of `K` (`D` if there is none) becomes `W`, where `P V W` |
+
+An `array A` (module `arrays`) finds its elements by position, from 0. It is a
+tree whose nodes have 32 children; `set_array` copies one path of it.
+
+| Goal or function | Meaning |
+|---|---|
+| `list_to_array L A`, `array_to_list A L` | conversions |
+| `new_array N X A` | `N` times `X` |
+| `array_size A` | the number of elements (a function) |
+| `get_array I A X` | element `I`; fails if there is none |
+| `set_array I X A A2` | `A2` is `A` with `X` at `I`; fails if there is no element `I` |
+| `push_array X A A2` | `A2` is `A` with `X` after the last element |
+
+### 14.3 JSON and dates
+
+```prolog
+kind json ::= jnull | jtrue | jfalse | jint int | jreal real | jstr string
+            | jarr (list json) | jobj (list (pair string json)).
+```
+
+| Goal (module `json`) | Meaning |
+|---|---|
+| `string_to_json T J` | reads a JSON text (RFC 8259); fails if it is not one, and `io_error` tells where |
+| `json_to_string J T`, `json_to_text J T` | writes it on one line; indented |
+| `member_json N J V` | the member `N` of an object |
+| `at_json Path J V` | follows member names: `at_json ["user", "name"] J V` |
+
+The members of an object keep the order of the text. An integer that does not
+fit in 64 bits is read as a `jreal`.
+
+A *time* in the module `dates` is a number of milliseconds since 1970-01-01
+00:00 UTC. The calendar is the Gregorian one.
+
+```prolog
+kind date      ::= date int int int.            -- year, month, day
+kind datetime  ::= datetime date int int int.   -- date, hour, minute, second
+```
+
+| Goal | Meaning |
+|---|---|
+| `now T`, `stopwatch T` | the time; microseconds since some fixed moment, for measuring |
+| `local_offset T M` | at the time `T`, local time is `M` minutes ahead of UTC |
+| `date_to_days D N`, `days_to_date N D` | days since 1970-01-01; the first fails if there is no such date |
+| `valid_date D`, `weekday D W` | a test; 1 is Monday, 7 is Sunday |
+| `add_days K D D2`, `days_between D1 D2 N` | `D2` is `K` days after `D`; `D2` is `N` days after `D1` |
+| `time_to_datetime T D`, `time_to_local T D` | in UTC; in local time |
+| `datetime_to_time D T` | from UTC |
+| `date_to_string`, `string_to_date` | `2026-12-16` |
+| `datetime_to_string`, `string_to_datetime` | `2026-12-16T09:30:00` |
+
+### 14.4 The network
+
+The module `net` has TCP connections. A process that waits for the network does
+not hold up the others. An operation that cannot be done fails, and `io_error`
+tells why.
+
+| Goal or function | Meaning |
+|---|---|
+| `listen Host Port L` | accept connections; `""` is every address of the machine, port 0 a free one. Use `"127.0.0.1"` for programs on the same machine |
+| `port_of L` | the port (a function) |
+| `accept L S` | the next connection |
+| `connect Host Port S` | connect to a listener |
+| `connect_tls Host Port S` | the same, encrypted: see below |
+| `connect_tls_with Ca Host Port S`, `listen_tls Host Port Cert Key L` | with certificates of one's own |
+| `send_text S T` | send a text |
+| `receive_line S L`, `receive_text S N T` | the next line, which fails at the end of the connection; `N` bytes, or fewer at the end |
+| `send_term S X`, `receive_term S X` | send and receive a term |
+| `close_socket S`, `close_listener L` | sockets are not collected: close them. A process that waits for one that is closed fails |
+| `serve_socket L P` | runs `P S` as a process for every connection `S`; `P` must close it |
+| `encode_term X T`, `decode_term T X` | the same encoding as a string, for example for files |
+
+**Types.** The receiver checks that a term has the type it expects, and
+`receive_term` fails if it has not. Terms made of `int`, `real`, `string` and
+kinds with constructors can be sent. Channels, goals and functions cannot; the
+compiler rejects them.
+
+The type must be known where the term is sent or received. A polymorphic
+predicate takes it as a last argument of type `typerep A`, which the compiler
+supplies in calls:
+
+```prolog
+type send_all  list socket -> A -> typerep A -> o.
+send_all nil _ _.
+send_all (S :: L) X R :- send_term S X R, send_all L X R.
+
+send_all [S1, S2] (ask 1 [2])       -- the last argument is left out
+```
+
+**Encrypted connections.** `connect` and `listen` neither encrypt nor
+authenticate: with them, listen on `"127.0.0.1"` unless other machines have to
+connect. For everything else there is TLS (version 1.2 or newer). Only opening is
+different; the operations on the socket and the listener are the same:
+
+```prolog
+connect_tls "example.com" 443 S, send_text S "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n"
+
+listen_tls "" 4433 "server.pem" "server.key" L, serve_socket L answer
+connect_tls_with "server.pem" "my.server" 4433 S
+```
+
+- `connect_tls` succeeds only if the server proves with a certificate that it is
+  `Host` (a name or an address). The certificate must be vouched for by an
+  authority that the system trusts, or, with `connect_tls_with`, by a certificate
+  in the file `Ca`. There is no way to switch this off.
+- `listen_tls` takes the certificate of the server, with those that vouch for it,
+  and its key, as files in PEM format. The server does not ask clients for a
+  certificate: if it must know who they are, the program has to find out.
+- The handshake of a server takes place when the connection is first used, in the
+  process that uses it, so a slow client does not hold up the others.
+- A connection that breaks off is an error (`io_error`), not the end of the input.
+- TLS uses the OpenSSL library (version 3; on Linux also 1.1) of the computer on
+  which the program runs. It is loaded at the first use, so other programs do not need it. If it
+  is not found, set `DOXA_LIBSSL` to the file name of `libssl`.
+
 ## 15. Diagnostics
 
 `doxac` reports errors with the file and the line. The main classes:
@@ -766,7 +1218,15 @@ tell the two worlds apart) and holds at `conference`; `ihl_problems M []`.
 At run time:
 
 - **instantiation error**: arithmetic on an unbound variable;
+- **an equation outside the higher-order pattern fragment** that is still open where
+  its result matters (§5);
+- **an error in a process**: a message or a goal for a new process that is not
+  ground, or sending on a closed channel (§8);
 - **failure of `main`**;
+- **failure of a process** that nobody watches (§8.2);
 - **deadlock**.
+
+An error in `main` ends the program. An error in another process ends that
+process only (§8.2).
 
 The negative tests in `doxac/tests/errors/` show one example of each.

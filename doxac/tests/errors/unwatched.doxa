@@ -1,0 +1,5 @@
+-- Failures that nobody watches are reported, and the exit status is 1
+module unwatched.
+accumulate processes.
+type main o.
+main :- start fail _, (after 20), print "main ends", nl.

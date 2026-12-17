@@ -1,8 +1,8 @@
-// The operator table of K. Priorities follow the Prolog convention (a lower
+// The operator table of Doxa. Priorities follow the Prolog convention (a lower
 // number binds tighter); application by juxtaposition binds tightest of all.
 // The logical operators are those of lambdaProlog (Miller & Nadathur,
 // "Programming with Higher-Order Logic", ch. 2); the process operators come
-// from the pi-calculus; the agent-block keywords are K's own.
+// from the pi-calculus; the agent-block keywords are Doxa's own.
 #include "reader/reader.h"
 
 #include <map>

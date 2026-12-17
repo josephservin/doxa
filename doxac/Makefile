@@ -11,22 +11,21 @@ CXX         := $(LLVM_BIN)/clang++$(if $(SDK_PATH), -isysroot $(SDK_PATH))
 MACOS_MIN   := $(shell xcrun --show-sdk-version 2>/dev/null)
 
 BUILD  := build
-ROOT   := $(abspath .)
 PREFIX ?= $(HOME)/.local
 
 DOXAC_SOURCES = $(shell find src -name '*.cpp')
 DOXAC_HEADERS = $(shell find src -name '*.h')
 DOXAC_OBJ     = $(patsubst src/%.cpp,$(BUILD)/src/%.o,$(DOXAC_SOURCES))
 DOXAC_CXXFLAGS = $(shell $(LLVM_CONFIG) --cxxflags) -Isrc -g -O1 -Wall -Wno-unused-parameter \
-              -DDOXAC_RUNTIME_LIB='"$(ROOT)/$(BUILD)/libdoxart.a"' -DDOXAC_LIB_DIR='"$(ROOT)/lib"' \
-              -DDOXAC_CXX='"$(CXX)"' -DDOXAC_MACOS_MIN='"$(MACOS_MIN)"'
+              -DDOXAC_CXX='"$(CXX)"' -DDOXAC_DSYMUTIL='"$(LLVM_BIN)/dsymutil"' -DDOXAC_MACOS_MIN='"$(MACOS_MIN)"'
 DOXAC_LDFLAGS  = $(shell $(LLVM_CONFIG) --ldflags --system-libs --libs core native passes target)
 
 RT_SOURCES  = $(wildcard runtime/*.cpp)
 RT_OBJ      = $(patsubst %.cpp,$(BUILD)/%.o,$(RT_SOURCES))
-RT_CXXFLAGS = -std=c++17 -O2 -g -Wall
+# frame pointers: the debugger follows them to where a process waits
+RT_CXXFLAGS = -std=c++17 -O2 -g -Wall -fno-omit-frame-pointer
 
-.PHONY: all clean test install
+.PHONY: all clean test test-debugger test-install install
 
 all: $(BUILD)/doxac $(BUILD)/libdoxart.a
 
@@ -45,15 +44,23 @@ $(BUILD)/src/%.o: src/%.cpp $(DOXAC_HEADERS)
 	$(CXX) $(DOXAC_CXXFLAGS) -c $< -o $@
 
 test: all
-	./tests/run.sh
+	sh tests/run.sh
+
+test-debugger: all
+	./tests/debugger.sh
+
+test-install: all
+	./tests/install.sh
 
 install: all
-	@mkdir -p "$(PREFIX)/bin" "$(PREFIX)/lib" "$(PREFIX)/include/doxa" "$(PREFIX)/share/doxa/lib"
+	@mkdir -p "$(PREFIX)/bin" "$(PREFIX)/lib" "$(PREFIX)/include/doxa" "$(PREFIX)/share/doxa/lib" "$(PREFIX)/share/doxa/debug"
+	install -m 755 debug/doxa-lldb "$(PREFIX)/bin/doxa-lldb"
+	install -m 644 debug/doxa_lldb.py "$(PREFIX)/share/doxa/debug/"
 	install -m 755 "$(BUILD)/doxac" "$(PREFIX)/bin/doxac"
 	install -m 644 "$(BUILD)/libdoxart.a" "$(PREFIX)/lib/libdoxart.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/doxa/"
 	install -m 644 lib/*.doxa "$(PREFIX)/share/doxa/lib/"
-	@echo "Installed doxac toolchain to $(PREFIX)"
+	@echo "Installed doxac and doxa-lldb in $(PREFIX)/bin, which should be in your PATH"
 
 clean:
 	rm -rf $(BUILD)

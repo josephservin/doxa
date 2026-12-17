@@ -1,0 +1,30 @@
+-- Files, strings and the environment.
+module files.
+accumulate lists.
+
+type show_all  list string -> o.
+show_all L :- forall (member X L) (printf "<%s>" [s X]), nl.
+
+type ages  list string -> list int -> o.
+ages nil nil.
+ages (L :: Ls) As :-
+    ages Ls Bs,
+    (split "," L = [_, A], string_to_int (trim A) N -> As = [N | Bs] ; As = Bs).
+
+type main o.
+main :-
+    File = "build/tests/files_test.txt",
+    write_file File "name, age\nJ. Post, 41\n", append_file File "L. Pierson, 37\n",
+    (file_exists File -> print "written" ; print "missing"), nl,
+    read_file File Text, show_all (lines_of Text),
+    ages (lines_of Text) As, print As, nl,
+    (read_file "no/such/file" _ -> true ; io_error E, print E, nl),
+    (write_file "no/such/file" "x" -> true ; print "cannot write"), nl,
+    show_all (split "" "aπb"), show_all (split "--" "x--y----z"), show_all (lines_of ""),
+    print (trim "  fox \n"), nl,
+    print (substring "possession" 0 4), nl,
+    (string_index "sess" "possession" I -> print I ; print "none"), nl,
+    (string_index "fox" "possession" _ -> print "found" ; print "none"), nl,
+    (read_line Line -> print Line ; print "no input"), nl,
+    program_args Args, print Args, nl,
+    halt 0, print "not reached".

@@ -137,7 +137,7 @@ predicates written in Doxa, the compiler infers the modes (which arguments are
 inputs and which outputs) and the determinism (how many solutions a call
 can have) from the clauses. A foreign predicate is implemented in C, so the
 compiler cannot see its code, and the declaration has to state them. For
-example, `foreign "k_str_to_int" string_to_int (in, out) semidet : string ->
+example, `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string ->
 int -> o.` (in `builtin.doxa`) says that the first argument is an input, the
 second an output, and that a call has at most one solution.
 
@@ -153,7 +153,7 @@ second an output, and that a call has at most one solution.
 | `type C T1 -> ... -> K.` | Declares a data constructor of kind `K` | `type node tree A -> A -> tree A -> tree A.` |
 | `func F T1 -> ... -> Tn.` | Declares an evaluated function defined by equations | `func square int -> int.` |
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
-| `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "k_int_add" + : int -> int -> int.` |
+| `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "doxa_int_add" + : int -> int -> int.` |
 
 ### Constructor Definitions (BNF Style)
 
@@ -314,6 +314,7 @@ goal        ::= 'true'
             |   term '!' term
             |   term '?' term
             |   'tau'
+            |   'after' arg
             |   'spawn' arg
             |   'bang' '(' term '?' term ',' goal ')'
             |   'stop'
@@ -323,7 +324,7 @@ goal        ::= 'true'
 
 relop       ::= '<' | '>' | '=<' | '>='
 guarded     ::= guard [ ',' goal ]
-guard       ::= term '?' term | term '!' term | 'tau'
+guard       ::= term '?' term | term '!' term | 'tau' | 'after' arg
 
 clauses     ::= dclause { ',' dclause }
 dclause     ::= atom | atom ':-' goal | 'pi' bound_var '\' dclause
@@ -338,12 +339,13 @@ dclause     ::= atom | atom ':-' goal | 'pi' bound_var '\' dclause
 | Output prefix $\bar{x}\langle v \rangle.P$ | `X ! V, P` | Synchronous transmission of value `V` on channel `X`, continuing with `P` |
 | Input prefix $x(y).P$ | `X ? Y, P` | Synchronous pattern-matching reception on channel `X` binding `Y`, continuing with `P` |
 | Silent transition $\tau.P$ | `tau, P` | Internal silent computation step |
+| Timeout (not in the π-calculus) | `after N, P` | Waits N milliseconds, continuing with `P`; a guard of a choice |
 | Parallel composition $P \mid Q$ | `P \| Q` | Concurrently runs processes `P` and `Q` |
 | Non-deterministic choice $P + Q$ | `(P) + (Q)` | Guarded summation: first branch whose guard succeeds commits |
 | Channel restriction $(\nu x)P$ | `nu x\ P` | Allocates a fresh private channel `x` scoped over `P` |
 | Replicated server $!x(y).P$ | `bang (X ? Y, P)` | Spawns a persistent receiver on channel `X` |
 | Asynchronous process spawn | `spawn P` | Spawns process `P` as an independent task in the scheduler |
-| Process termination | `stop` | Halts the current process thread immediately |
+| Process termination | `stop` | Halts the current process immediately |
 | Universal quantification $\forall x.\,G$ | `pi x\ G` | Generic proof: introduces fresh eigenvariable `x` |
 | Existential quantification $\exists x.\,G$ | `sigma x\ G` | Introduces fresh logical unification variable `x` |
 | Hypothetical implication $D \Rightarrow G$ | `D => G` | Assumes local clauses `D` during proof of goal `G` |
@@ -646,11 +648,11 @@ Every standalone executable requires a top-level proposition `main`:
 type main o.
 main :- goal.
 ```
-The compiler `doxac` automatically exports `main` as the runtime entry point. The runtime initializes the concurrent scheduler, trail, and channel managers, evaluates `main`, and drives all spawned threads to completion.
+The compiler `doxac` automatically exports `main` as the runtime entry point. The runtime initializes the concurrent scheduler, trail, and channel managers, evaluates `main`, and runs the spawned processes until none of them can continue.
 
 ### 8.2. Process Concurrency and Scheduling
 
-Doxa implements synchronous, non-buffered channel communication based on π-calculus reduction:
+By default, channel communication in Doxa is synchronous and unbuffered, based on π-calculus reduction:
 $$\frac{}{(X \mathbin{!} V, P) \mid (X \mathbin{?} Y, Q) \longrightarrow P \mid Q\{V/Y\}}$$
 
 $$\frac{}{(\tau, P) + M \longrightarrow P}$$
@@ -658,7 +660,10 @@ $$\frac{}{(\tau, P) + M \longrightarrow P}$$
 $$\frac{}{\nu x.\,P \mid Q \equiv \nu x.\,(P \mid Q) \quad (x \notin \mathrm{fn}(Q))}$$
 
 - **Synchronous Rendezvous:** A sender `X ! V` suspends until a receiver `X ? Y` is ready on channel `X`, and vice-versa. When both rendezvous, the value `V` is unified with pattern `Y`, and both continuations resume concurrently.
-- **Asynchronous Spawn:** `spawn P` forks goal `P` into an independent green thread in the Doxa runtime scheduler.
+- **Asynchronous Spawn:** `spawn P` starts goal `P` as an independent process, a coroutine of the Doxa runtime scheduler.
+- **Timeouts:** The guard `after N` fires when N milliseconds have passed and no other branch of the choice has fired.
+- **Buffers and Closing:** `buffered N C` (module `processes`) creates a channel on which a sender waits only when N messages are pending. After `close C`, `C ? X` fails once the buffer is empty.
+- **Failure:** A spawned process that fails ends alone. When a branch of `P | Q` fails, the others are cancelled and the composition fails.
 - **Backtracking Boundaries:** Pure logic goals backtrack upon failure across choices `;`. Communication side-effects (`!`, `?`), channel restrictions `nu`, and process spawns `spawn` are committed and not undone on backtracking.
 
 ---
@@ -768,6 +773,7 @@ on(run(Reply), K, K1) :-
 - **I/O:** `print`, `write`, `nl`, `printf`, `flush`, `error`.
 - **Higher-Order Search:** `solutions(P, L)` (sorted, unique), `findall(P, L)` (unsorted).
 - **Concurrency Primitives:** `new_channel(C)`, `spawn(P)`, `stop`, `replicate(C, P)`.
+- **Input, Files, Environment:** `read_line`, `read_file`, `write_file`, `append_file`, `file_exists`, `io_error`, `program_args`, `getenv`, `halt`.
 
 ### Module `lists` (`accumulate lists.`)
 
@@ -792,6 +798,17 @@ on(run(Reply), K, K1) :-
 - **BDI Reasoning:** `plan(K, Formula, Plan)`, `options(K, OptionsList)`, `deliberate(K, K1)`, `execute(K, K1, Event)`, `pursue(K, K1, Events)`, `intend(Desire, Plan, K, K1)`, `drop(Desire, K, K1)`, `achieved(K, Desire)`.
 - **Process Driver:** `serve_agent(Handler, K, InboxChannel)`.
 
+### Process and data libraries (`accumulate processes.`, ...)
+
+- `processes`: `start(P, Pid)`, `await(Pid, Outcome)`, `watch(Pid, C)`, `cancel(Pid)`, `within(Ms, G)`, `supervise(N, G, Outcome)`, `buffered(N, C)`, `close(C)`, `each(C, P)`; outcomes `finished`, `failed(Why)`, `cancelled`.
+- `net`: `listen`, `port_of`, `accept`, `connect`, `send_text`, `receive_line`, `receive_text`, `send_term`, `receive_term`, `encode_term`, `decode_term`, `close_socket`, `close_listener`, `serve_socket`.
+- `maps`: `empty_map`, `put_map`, `get_map`, `remove_map`, `update_map`, `map_size`, `map_to_list`, `list_to_map`, `map_keys`, `map_values`.
+- `arrays`: `list_to_array`, `array_to_list`, `new_array`, `array_size`, `get_array`, `set_array`, `push_array`.
+- `json`: the kind `json`; `string_to_json`, `json_to_string`, `json_to_text`, `member_json`, `at_json`.
+- `dates`: the kinds `date` and `datetime`; `now`, `stopwatch`, `add_days`, `days_between`, `weekday`, `valid_date` and conversions.
+
+See the [language reference](doxac/docs/reference.md), §8 and §14.2–14.4.
+
 ### Agent libraries (`accumulate karo.`, ...; accumulated automatically by the blocks that need them)
 
 - `karo`: the KARO logic (B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, possible intention, commit, uncommit).
@@ -802,7 +819,7 @@ on(run(Reply), K, K1) :-
 - `ihl`: intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
   Multi-agent models and communication (§7.3): `mkstate`, `iedge`, `ieq`, `ibox_act`, `idia_act`, `ibox_ag`, `idia_ag`, `iknow`, `iep_dia`, `comm_step`, `comm_ihl_model`.
 
-See [dokumentation/klang.md](dokumentation/klang.md), chapters 6–11.
+See [dokumentation/doxalang.md](dokumentation/doxalang.md), chapters 6–11.
 
 ---
 
@@ -863,6 +880,6 @@ defendant) has been achieved. Larger programs: `atkinson/diet.doxa`,
 
 | | Added by Doxa |
 |---|---|
-| To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
-| To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; agents |
-| Not included | higher-order unification (abstractions are functions that can be applied but not matched); the cut (`!` is output; use `once` or if-then-else) |
+| To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `after` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
+| To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; timeouts, buffered channels, watching and cancelling processes; agents |
+| Not included | a search for the solutions of equations outside the pattern fragment (an unbound function applied to anything but distinct `pi` constants): they wait until something else decides them; the cut (`!` is output; use `once` or if-then-else) |

@@ -1,0 +1,87 @@
+module assume.
+-- Clauses assumed with => are indexed. The answers and their order are those of
+-- trying all of them, the newest first, and then the clauses of the program.
+
+kind t  type.
+type a, b, c  t.
+type f  t -> t.
+type g  t -> t -> t.
+
+type p  t -> int -> o.
+p a 100.
+p (f _) 101.
+
+type show  string -> list int -> o.
+show S L :- print S, print " ", print L, nl.
+
+-- constants, constructors, variables of the clause and of the program
+type order  o.
+order :-
+    (p a 1 => p b 2 => (pi X\ (p X 3)) => p (f b) 4 => p a 5 => p (f a) 6 =>
+      ( findall (N\ (p a N)) L1, show "a" L1,
+        findall (N\ (p b N)) L2, show "b" L2,
+        findall (N\ (p c N)) L3, show "c" L3,
+        findall (N\ (p (f b) N)) L4, show "f b" L4,
+        findall (N\ (p (f _) N)) L5, show "f _" L5,
+        findall (N\ (p _ N)) L6, show "_" L6 )),
+    findall (N\ (p a N)) L7, show "outside" L7.
+
+-- a variable that is bound after the clause has been assumed
+type late  o.
+late :-
+    (p X 1 => p b 2 =>
+      ( X = a, findall (N\ (p a N)) L1, show "late a" L1,
+        findall (N\ (p b N)) L2, show "late b" L2 )).
+
+-- and one that the goal binds
+type binds  o.
+binds :- (p X 7 => (p c N, N = 7)), print X, nl.
+
+-- the second argument tells them apart; the first is a variable of the clause
+type q  A -> string -> int -> o.
+type second  o.
+second :-
+    ((pi X\ (q X "one" 1)) => (pi X\ (q X "two" 2)) => (pi X\ (q X S 3)) => q 4 "two" 4 =>
+      ( findall (N\ (q 4 "two" N)) L1, show "two" L1,
+        findall (N\ (q 5 "two" N)) L2, show "5 two" L2,
+        S = "one", findall (N\ (q 4 "one" N)) L3, show "one" L3 )).
+
+-- numbers: 0.0 and -0.0 are equal
+type r  real -> int -> o.
+type numbers  o.
+numbers :-
+    Z is 0.0 * -1.0,
+    (r 0.0 1 => r 1.5 2 => r Z 3 => ( findall (N\ (r 0.0 N)) L1, show "0.0" L1, findall (N\ (r Z N)) L2, show "-0.0" L2,
+                                     findall (N\ (r 1.5 N)) L3, show "1.5" L3 )).
+
+-- clauses with a body, which see the clauses newer than themselves
+type s  int -> int -> o.
+type bodies  o.
+bodies :-
+    (s 0 0 => (pi N\ (pi M\ (pi K\ (s N M :- N > 0, K is N - 1, s K M)))) => s 2 9 =>
+      ( findall (M\ (s 3 M)) L, show "s 3" L )),
+    ( s 0 _ -> print "still there" ; print "gone" ), nl.
+
+-- many: every one is found, with what was assumed for the same number before
+type deep  int -> o.
+deep N :- ( N = 0 -> check 2000 ; M is N - 1, K is N mod 1000, (s K N => deep M) ).
+type check  int -> o.
+check N :- ( N = 0 -> print "all found", nl
+           ; K is N mod 1000, findall (M\ (s K M)) L, A is K + 1000, B is K + 2000, 
+             ( K = 0 -> L = [1000, 2000] ; L = [K, A] ), M1 is N - 1, check M1 ).
+
+-- constants of pi, also in another process
+type fresh  o.
+fresh :-
+    pi x\ (pi y\ (p x 1 => p y 2 => p x 3 =>
+      ( findall (N\ (p x N)) L1, show "x" L1, findall (N\ (p y N)) L2, show "y" L2,
+        nu ch\ ( spawn (findall (N\ (p x N)) L, ch ! L), (ch ? L3, show "x elsewhere" L3) )))).
+
+-- functions are compared by unification
+type h  (t -> t) -> int -> o.
+type functions  o.
+functions :-
+    (h (x\ x) 1 => h (x\ (f x)) 2 => h (x\ x) 3 =>
+      ( findall (N\ (h (y\ (f y)) N)) L1, show "f" L1, findall (N\ (h (y\ y) N)) L2, show "id" L2 )).
+
+main :- order, late, binds, second, numbers, bodies, deep 2000, fresh, functions.

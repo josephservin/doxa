@@ -1,12 +1,12 @@
 // The front end: from terms to declarations, clauses, goals and agents.
 //
-// A K module (see kgrammar.md):
+// A Doxa module (see doxagrammar.md):
 //
 //   module m.                        accumulate lists.
 //   kind  tree  type -> type.        type  node  tree A -> A -> tree A -> tree A.
 //   type  append  list A -> list A -> list A -> o.
 //   typeabbrev  name  string.
-//   foreign "k_int_add" + : int -> int -> int.
+//   foreign "doxa_int_add" + : int -> int -> int.
 //   append nil L L.
 //   append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
 //   agent livingston : fact receives command uses case { ... }
@@ -76,6 +76,16 @@ TypeP parseType(const TermP &T, std::map<std::string, int> &Vars) {
 // ---------------------------------------------------------------------------
 // Goals and terms
 
+// A connective, a process, a comparison...
+bool isGoalForm(const TermP &T) {
+  static const std::set<std::pair<std::string, size_t>> Forms = {
+      {",", 2},  {";", 2},    {"&", 2},      {"|", 2},  {"->", 2},   {"=>", 2},  {"=", 2},    {"\\=", 2},
+      {"is", 2}, {"!", 2},    {"?", 2},      {"+", 2},  {"not", 1},  {"pi", 1},  {"sigma", 1}, {"exists", 1},
+      {"nu", 1}, {"once", 1}, {"forall", 2}, {"else", 2}, {"spawn", 1}, {"bang", 1}, {"after", 1},
+      {"true", 0}, {"fail", 0}, {"false", 0}, {"tau", 0}};
+  return T->K == Term::Functor && Forms.count({T->Name, T->Args.size()});
+}
+
 namespace {
 
 class Converter {
@@ -85,6 +95,7 @@ public:
 
   GoalP goal(const TermP &T);
   TermP term(const TermP &T);
+  TermP plainTerm(const TermP &T);
 
   void error(int Line, const std::string &Msg) { LogErrorAt(File, Line, Msg); }
 
@@ -129,6 +140,10 @@ public:
     } else if (T->isAtom("tau")) {
       B.K = SelectBranch::Tau;
       return true;
+    } else if (T->is("after", 1)) {
+      B.K = SelectBranch::After;
+      B.Msg = term(T->Args[0]);
+      return true;
     } else {
       return false;
     }
@@ -172,7 +187,16 @@ public:
   }
 };
 
-TermP Converter::term(const TermP &T) {
+TermP Converter::term(const TermP &T0) {
+  if (T0->K != Term::Functor || (T0->Args.empty() && !isGoalForm(T0))) {
+    return plainTerm(T0);
+  }
+  auto T = std::make_shared<Term>(*plainTerm(T0));
+  T->Raw = T0;
+  return T;
+}
+
+TermP Converter::plainTerm(const TermP &T) {
   if (T->K != Term::Functor) {
     return T;
   }
@@ -339,7 +363,7 @@ GoalP Converter::goal(const TermP &T) {
     return G;
   }
   // Processes
-  if ((N == "!" || N == "?") && A == 2) {
+  if (((N == "!" || N == "?") && A == 2) || (N == "after" && A == 1)) {
     GoalP G = Goal::make(Goal::Select, Line);
     SelectBranch B;
     guard(T, B);
@@ -354,7 +378,7 @@ GoalP Converter::goal(const TermP &T) {
     for (auto &BT : Bs) {
       SelectBranch B;
       if (!branch(BT, B)) {
-        error(BT->Line, "a branch of a choice (+) must start with C ? X, C ! V or tau: " + BT->str());
+        error(BT->Line, "a branch of a choice (+) must start with C ? X, C ! V, after N or tau: " + BT->str());
         continue;
       }
       G->Branches.push_back(B);
@@ -782,7 +806,7 @@ public:
       return Term::app("call", {B, S0, S}, L);
     }
     if (B->K == Term::String) {
-      error(L, "a string is not a list in K; write the terminals as a list [a, b] in a DCG rule");
+      error(L, "a string is not a list in Doxa; write the terminals as a list [a, b] in a DCG rule");
       return Term::atom("fail", L);
     }
     if (B->K != Term::Functor) {

@@ -1,0 +1,51 @@
+-- net: TCP connections, and terms sent from one program to another. A process
+-- that waits for the network does not hold up the others. An operation that
+-- cannot be done fails, and io_error Msg then says why.
+module net.
+
+kind socket    type.
+kind listener  type.
+
+-- listen Host Port L: accept connections to that address of this machine; ""
+-- is all of them, port 0 a free one. "127.0.0.1" is for local programs only
+foreign "doxa_net_listen"  listen (in, in, out) semidet : string -> int -> listener -> o.
+foreign "doxa_net_port"    port_of : listener -> int.
+foreign "doxa_net_accept"  accept (in, out) semidet : listener -> socket -> o.
+foreign "doxa_net_connect" connect (in, in, out) semidet : string -> int -> socket -> o.
+
+-- Encrypted connections (TLS 1.2 or newer): the same operations on the socket and
+-- the listener. They need the OpenSSL library, which is loaded at the first use.
+-- connect_tls Host Port S: fails unless the server proves that it is Host, with a
+-- certificate that the system trusts
+type connect_tls  string -> int -> socket -> o.
+connect_tls Host Port S :- connect_tls_with "" Host Port S.
+-- connect_tls_with Ca Host Port S: that a certificate of the file Ca vouches for
+foreign "doxa_net_connect_tls" connect_tls_with (in, in, in, out) semidet : string -> string -> int -> socket -> o.
+-- listen_tls Host Port Cert Key L: the files (PEM) of the certificate and its key
+foreign "doxa_net_listen_tls"  listen_tls (in, in, in, in, out) semidet : string -> int -> string -> string -> listener -> o.
+
+foreign "doxa_net_send" send_text (in, in) semidet : socket -> string -> o.
+-- receive_line S L: fails at the end of the connection
+foreign "doxa_net_receive_line" receive_line (in, out) semidet : socket -> string -> o.
+-- receive_text S N T: N bytes, or less at the end
+foreign "doxa_net_receive" receive_text (in, in, out) semidet : socket -> int -> string -> o.
+
+-- Sockets are not collected: close them. Who waits for a socket that is closed
+-- fails
+foreign "doxa_net_close" close_socket (in) : socket -> o.
+foreign "doxa_net_close" close_listener (in) : listener -> o.
+
+-- send_term S T, receive_term S T. The receiver checks that the term has the
+-- type that it expects; if not, receive_term fails. Terms of every type that
+-- is made of int, real, string and kinds with constructors can be sent;
+-- channels, goals and functions cannot. The compiler supplies the last argument.
+foreign "doxa_net_send_term"    send_term (in, in, in) semidet : socket -> A -> typerep A -> o.
+foreign "doxa_net_receive_term" receive_term (in, out, in) semidet : socket -> A -> typerep A -> o.
+
+-- the same encoding, for files
+foreign "doxa_encode_term" encode_term (in, out, in) : A -> string -> typerep A -> o.
+foreign "doxa_decode_term" decode_term (in, out, in) semidet : string -> A -> typerep A -> o.
+
+-- serve_socket L P: a process P S for every connection S, which it must close
+type serve_socket  listener -> (socket -> o) -> o.
+serve_socket L P :- (accept L S -> spawn (P S), serve_socket L P ; true).

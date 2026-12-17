@@ -1,11 +1,11 @@
-#ifndef K_TERM_H
-#define K_TERM_H
+#ifndef DOXA_TERM_H
+#define DOXA_TERM_H
 
 #include <memory>
 #include <string>
 #include <vector>
 
-// A term as read from the source. K programs are read as terms, as in
+// A term as read from the source. Doxa programs are read as terms, as in
 // lambdaProlog: clauses, goals, declarations and types are all terms,
 // which later phases interpret.
 struct Term;
@@ -26,6 +26,10 @@ struct Term {
   int ProcIx = 0;                 // RClosure: the procedure (mode) captured
   std::shared_ptr<struct Lambda> Lam; // RLambda, and RIte: Body = condition, Params = then, else
 
+  // The term as read. If a goal is expected here, the type checker makes it an
+  // abstraction without parameters
+  TermP Raw;
+
   static TermP var(const std::string &N, int Line);
   static TermP atom(const std::string &N, int Line);
   static TermP app(const std::string &N, std::vector<TermP> Args, int Line);
@@ -42,7 +46,7 @@ struct Term {
   }
   size_t arity() const { return Args.size(); }
 
-  std::string str() const; // print in K syntax
+  std::string str() const; // print in Doxa syntax
 };
 
 // Collect the variable names of a term (in order of first occurrence)

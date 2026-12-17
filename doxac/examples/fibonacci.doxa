@@ -1,4 +1,4 @@
--- Fibonacci numbers: functions in K.
+-- Fibonacci numbers: functions in Doxa.
 --
 -- A function is declared with func and defined by equations
 --   f(Args) = Result [:- Body].

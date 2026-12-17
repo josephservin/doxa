@@ -1,0 +1,9 @@
+-- F is applied to the same constant twice: not a higher-order pattern. The
+-- equation is delayed, and nothing decides it
+module nonpattern.
+kind t  type.
+type f  t -> t -> t.
+type show  (t -> t -> t) -> o.
+show G :- print (G a a), nl.
+type a  t.
+main :- pi x\ (F x x = f x x), show F.

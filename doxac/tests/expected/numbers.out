@@ -1,0 +1,22 @@
+6765
+10
+yes no yes yes no 
+5 1; 6 0; 5 1; 5 1; 5
+3
+yesno
+[1, 2, 2, 1]
+[5, 5, 20, 20]
+[4, 9]
+1 9 
+ok8
+-9223372036854775808
+[-9223372036854775808, 0, -9223372036854775808]
+[3, -3, 1, 2, -2, -2, 3]
+[3.5, 1.4142135623731, -0.5, 1.5, 3.0]
+constant
+scope
+121
+[610, 720, 1330]
+[7, 2, 1] 2.0
+failed "instantiation error: an int is needed, but the argument is an unbound variable"
+failed "integer division by zero"

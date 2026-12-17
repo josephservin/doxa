@@ -1,0 +1,15 @@
+module qsort.
+type part  int -> list int -> list int -> list int -> o.
+part _ nil nil nil.
+part P (X :: L) A B :- ( X < P -> A = (X :: A1), part P L A1 B ; B = (X :: B1), part P L A B1 ).
+type qs  list int -> list int -> list int -> o.
+qs nil R R.
+qs (X :: L) R A :- part X L S B, qs B T A, qs S R (X :: T).
+type rnd  int -> int -> list int -> o.
+rnd N X L :- ( N =< 0 -> L = nil ; Y is (X * 1103515245 + 12345) mod 2147483648, M is N - 1, L = (Y :: K), rnd M Y K ).
+type sum  list int -> int -> int -> int -> o.
+sum nil _ S S.
+sum (X :: L) I A S :- B is (A * 31 + X) mod 1000003, J is I + 1, sum L J B S.
+type rep  int -> list int -> int -> int -> o.
+rep N L A S :- ( N =< 0 -> S = A ; qs (N :: L) R nil, sum R 0 0 X, B is A + X, M is N - 1, rep M L B S ).
+main :- rnd 100000 42 L, rep 10 L 0 S, print S, nl.

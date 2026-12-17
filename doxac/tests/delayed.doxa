@@ -1,0 +1,115 @@
+-- Equations outside the higher-order pattern fragment: they are delayed until
+-- one of their variables is bound
+module delayed.
+import lists, processes.
+
+kind t  type.
+type a, b, c  t.
+type f        t -> t -> t.
+type g        t -> t.
+type lam      (t -> t) -> t.
+
+-- shows a function by its value at b
+type show  (t -> t) -> o.
+show F :- print (F b), nl.
+
+type test  string -> o -> o.
+test Name G :- print Name, print ": ", (G -> true ; print "no", nl).
+
+-- the function is found later, and decides the equation
+type known_later, refuted_later, becomes_pattern, chain, backtrack  o.
+known_later :- F a = g a, F = (x\ g x), show F.
+refuted_later :- F a = g a, F = (x\ b), show F.
+
+-- X becomes a constant of pi: then F X = t is a pattern
+becomes_pattern :- pi x\ sigma X\ sigma R\ (F X = R, X = x, R = f x a), show F.
+
+-- one equation wakes another
+chain :- F a = G b, G = (x\ H x), H b = g a, F = (x\ g x), H = (x\ g a), show F, show G, show H.
+
+-- a delayed equation is forgotten on backtracking
+backtrack :- (F a = b, F = (x\ x) ; F = (x\ f x x)), show F.
+
+-- several solutions: the equation filters them
+type pick  (t -> t) -> o.
+pick (x\ a).
+pick (x\ x).
+pick (x\ f x a).
+pick (x\ f a x).
+type filters  o.
+filters :- F a = f a a, findall (G\ (G = F, pick F)) L, print L, nl,
+  F = (x\ f x x).
+
+-- applications of two unknown functions: a solution exists
+type flexible  o.
+flexible :- F a = G b, print "ok", nl.
+
+-- inside terms, and under abstractions
+type inside, under  o.
+inside :- f (F a) (F b) = f (g a) (g b), F = (x\ g x), show F.
+under :- lam (x\ (f x (F a))) = lam (y\ (f y (g a))), F = (z\ g z), show F.
+
+-- conditions: decided by the end of the condition
+type condition, negation  o.
+condition :- (F a = g a, F = (x\ x) -> print "yes" ; print "else"), nl.
+negation :- not (F a = g a, F = (x\ x)), not (not (F b = b, F = (x\ x))), print "ok", nl.
+
+-- once has no alternative: the equation stays open
+type committed, committed_wrong  o.
+committed :- once (F a = g a ; true), F = (x\ g x), show F.
+committed_wrong :- once (F a = g a ; true), F = (x\ x), show F.
+
+-- parallel conjuncts take their open equations back
+type parallel, parallel_wrong  o.
+parallel :- (F a = g a | F = (x\ g x)), show F.
+parallel_wrong :- (F a = g a | F = (x\ x)), show F.
+
+-- a process of its own
+type process  o.
+process :- new_channel C, spawn (sigma F\ (F a = g a, F = (x\ g x), C ! F b)), C ? X, print X, nl.
+
+-- errors: the process ends with one
+type size  t -> int -> o.
+size a 1.
+size b 1.
+size (g X) N :- size X M, N is M + 1.
+size (f X Y) N :- size X M, size Y K, N is M + K.
+size (lam F) 0.
+type outcome  string -> o -> o.
+outcome Name G :- print Name, print ": ", start G P, await P O,
+  (O = failed Why -> print Why ; print O), nl.
+type open_condition, open_negation, open_solution, open_end, needed  o.
+open_condition :- (F a = b -> true ; true), F = (x\ x).
+open_negation :- not (F a = b), F = (x\ x).
+open_solution :- findall (X\ (F a = b, X = a)) L, F = (x\ x).
+open_end :- F a = b.
+needed :- F a = X, X = g b, size X N, F = (x\ x).
+
+type many  int -> (t -> t) -> o.
+many N F :- (N > 0 -> F a = g a, garbage, M is N - 1, many M F ; true).
+type garbage  o.
+garbage :- findall (X\ (member X [a, b, c])) L, L = [A | R].
+
+main :-
+  test "known later" known_later,
+  test "refuted later" refuted_later,
+  test "becomes a pattern" becomes_pattern,
+  test "chain" chain,
+  test "backtrack" backtrack,
+  test "filters" filters,
+  test "flexible" flexible,
+  test "inside" inside,
+  test "under" under,
+  test "condition" condition,
+  test "negation" negation,
+  test "committed" committed,
+  test "committed wrong" committed_wrong,
+  test "parallel" parallel,
+  test "parallel wrong" parallel_wrong,
+  test "process" process,
+  test "many" (many 200 F, F = (x\ g x), show F),
+  outcome "open condition" open_condition,
+  outcome "open negation" open_negation,
+  outcome "open solution" open_solution,
+  outcome "open end" open_end,
+  outcome "needed" needed.

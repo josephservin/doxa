@@ -1,0 +1,53 @@
+a: yes
+x: yes
+open, then x: yes
+open, then u: yes
+x again: yes
+u: yes
+x: no
+open: yes
+open, x: no
+kept, x: no
+kept, u: yes
+g (f c3) (g a (f c3))
+twice: yes
+equal: yes
+A = f A: no
+A = T: no
+B = T: yes
+A = B: yes
+C = B: yes
+B = g C C: yes
+A = C: yes
+B = C: yes
+a
+B = T: yes
+then A = T: no
+H constant: yes
+H open: yes
+H identity: no
+K constant: yes
+K open: yes
+K identity: no
+part: yes
+whole: yes
+whole, open: yes
+then x: no
+X = x: no
+Y = y: no
+X = x: yes
+Y = y: yes
+Z = T: no
+H: yes
+g (f b) (f a)
+K x = x: no
+K = f a: yes
+g a (f a)
+lam (x1\ lam (x2\ lam (x3\ lam (x4\ lam (x5\ g x5 (g x4 (g x3 (g x2 (g x1 (g a (f b)))))))))))
+other
+lam (x1\ lam (x2\ lam (x3\ lam (x4\ lam (x5\ g x5 (g x4 (g x3 (g x2 (g x1 (g (f b) (f b)))))))))))
+other
+lam (x1\ lam (x2\ lam (x3\ lam (x4\ lam (x5\ g x5 (g x4 (g x3 (g x2 (g x1 (g (lam (x6\ f x6)) (f b)))))))))))
+other
+4501500
+4501500

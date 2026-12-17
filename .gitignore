@@ -5,7 +5,18 @@
 doxac/build/
 atkinson/build/
 case_study/build/
+proofs/.lake/
 build_logs/
+*.dSYM/
+__pycache__/
+vscode-doxa/node_modules/
+ag_calendar/calendar_society
+ag_calendar/calendar_society-linux
+ag_calendar/*.o
+ag_calendar/*.ll
+ag_calendar/web/calendar-web
+ag_calendar/web/calendar-web-linux
 
 # source papers and books (copyrighted; kept local)
 langsyntax/
+ag_calendar/administrador*

@@ -1,0 +1,24 @@
+-- Maps and arrays large enough to make deep trees: an array grows a fourth level
+-- at 32768 elements. Too slow for --gc-stress; data.doxa has small ones for it
+module data_large.
+accumulate lists.
+accumulate maps.
+accumulate arrays.
+
+type say  A -> o.
+say X :- write X, nl.
+
+type fill  int -> map int int -> map int int -> o.
+fill N M0 M :- (N = 0 -> M = M0 ; K is N * 7919 mod 10007, put_map K N M0 M1, N1 is N - 1, fill N1 M1 M).
+type drop  int -> map int int -> map int int -> o.
+drop N M0 M :- (N = 0 -> M = M0 ; K is N * 7919 mod 10007, remove_map K M0 M1, N1 is N - 1, drop N1 M1 M).
+type push  int -> int -> array int -> array int -> o.
+push I N A0 A :- (I = N -> A = A0 ; X is I * I, push_array X A0 A1, J is I + 1, push J N A1 A).
+type check  int -> int -> array int -> o.
+check I N A :- (I = N -> true ; X is I * I, get_array I A X, J is I + 1, check J N A).
+
+main :-
+    empty_map E, fill 5000 E Big, Sz is map_size Big, say Sz,
+    (get_map 7919 Big One -> say One ; true), drop 4999 Big Small, say Small,
+    list_to_array [] Ar0, push 0 40000 Ar0 Ab, N is array_size Ab, say N,
+    (check 0 40000 Ab -> print "array ok\n" ; print "array wrong\n").

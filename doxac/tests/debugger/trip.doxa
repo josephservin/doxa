@@ -1,0 +1,39 @@
+-- For tests/debugger.sh: choices, processes, values and an error
+module trip.
+accumulate lists.
+accumulate maps.
+accumulate processes.
+
+type road  string -> string -> o.
+road "a" "b".
+road "b" "c".
+road "b" "d".
+
+type path  string -> string -> list string -> o.
+path X X [X].
+path X Z (X :: P) :-
+    road X Y,
+    path Y Z P.
+
+type worker  int -> channel int -> channel int -> o.
+worker N In Out :-
+    In ? X,
+    Y is X + N,
+    Out ! Y.
+
+type halve  int -> int -> o.
+halve X Y :-
+    Y is 100 div X.
+
+main :-
+    path "a" "d" P,
+    list_to_map [pr "b" 2, pr "a" (~ 1)] M,
+    map (X\ Y\ Y is X * 2) [1, 2] L,
+    print P, nl,
+    nu a\ nu b\ (
+        spawn (worker 1 a b),
+        a ! 10,
+        b ? R,
+        Q is R - 11,
+        halve Q H,
+        print H, nl).

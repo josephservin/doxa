@@ -1,0 +1,80 @@
+module substitution.
+-- Opening an abstraction copies only the top of its body; the rest is done when it
+-- is looked at (runtime/term.cpp, "Abstractions as data"). Nothing of that shows.
+
+kind t  type.
+type a, b  t.
+type f  t -> t.
+type g  t -> t -> t.
+type lam  (t -> t) -> t.
+
+-- x1\ ... xN\ g xN (... (g x1 U)), built by unification
+type nest  int -> t -> t -> o.
+nest N U T :- ( N = 0 -> T = U ; M is N - 1, T = lam B, pi x\ (nest M (g x U) (B x)) ).
+
+-- apply all of them to X, f X, f (f X), ...
+type open  t -> t -> t -> o.
+open (lam F) X R :- open (F X) (f X) R.
+open (g X Y) _ (g X Y).
+open a _ a.
+open b _ b.
+open (f X) _ (f X).
+
+type size  t -> int -> o.
+size a 1.
+size b 1.
+size (f X) N :- size X M, N is M + 1.
+size (g X Y) N :- size X A, size Y B, N is A + B.
+size (lam F) N :- pi x\ (size x 1 => size (F x) N).
+
+type times  int -> o -> o.
+times N G :- ( N = 0 -> true ; once G, M is N - 1, times M G ).
+
+-- the same term opened with other values: the results do not mix
+type twice  o.
+twice :-
+    nest 7 a T, print T, nl,
+    open T a R1, open T b R2, print R1, nl, print R2, nl,
+    open T a R3, ( R1 = R3 -> print "equal", nl ; print "WRONG", nl ),
+    ( R1 = R2 -> print "WRONG", nl ; print "different", nl ).
+
+-- values given back by backtracking, when a part has been evaluated meanwhile
+type back  o.
+back :-
+    nest 9 Z T, open T b R,
+    ( (Z = a ; Z = b ; Z = f a), size R N, print [Z], print N, print " ", fail ; nl ),
+    ( Z = a, print R, nl, fail ; Z = b, print R, nl ).
+
+-- the argument has variables and abstractions of its own
+type capture  o.
+capture :-
+    pi x\ (pi y\ (F x y = lam (z\ (g x (g y (lam (w\ (g (f (f (g z w))) (f (f (f (g x y)))))))))))),
+    G = (u\ (lam (v\ (F u v)))),
+    print (G b), nl,
+    pi c\ (print_open (F (lam (q\ (g q (f V)))) (f V))), V = a, print (F V (lam (z\ z))), nl.
+type print_open  t -> o.
+print_open (lam H) :- size (H a) N, print N, nl, H (f b) = X, print X, nl.
+
+-- solving for functions again, inside opened bodies
+type solve  o.
+solve :-
+    nest 6 a T, T = lam F, pi x\ (F x = lam (y\ (K x y))), pi x\ (pi y\ (K x y = lam (z\ (L z y x)))),
+    print (L b a a), nl,
+    ( pi x\ (pi y\ (pi z\ (L x y z = L2 y x))) -> print "WRONG", nl ; print "z occurs", nl ),
+    ( pi x\ (F x = lam (_\ C)) -> print "WRONG", nl ; print "x occurs", nl ).
+
+type deep  o.
+deep :-
+    nest 30 a T, times 5 (size T _), size T N, print N, nl,
+    open T b R, size R M, print M, nl,
+    ( nest 30 a T -> print "again", nl ; print "WRONG", nl ).
+
+-- in other processes
+type others  o.
+others :-
+    nest 12 a T,
+    nu c\ ( spawn (open T b R, size R N, c ! N), spawn (open T a R, size R N, c ! N), c ? X, c ? Y, print [X, Y], nl ),
+    ( (open T a A, size A N1) | (open T b B, size B N2) ), print [N1, N2], nl,
+    nu d\ ( spawn (d ! T), d ? U, ( U = T -> print "same", nl ; print "WRONG", nl ) ).
+
+main :- twice, back, capture, solve, deep, others.

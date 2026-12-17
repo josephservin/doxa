@@ -1,0 +1,112 @@
+-- Constructors are taken apart in place when they are bound, and built when
+-- they are not; the clause is selected by an argument whose constructors differ.
+module matching.
+accumulate lists.
+
+kind shape type.
+type dot  shape.
+type num  int -> shape.
+type lst  list int -> shape.
+type bin  shape -> int -> shape -> shape.
+type fn   (int -> int) -> shape.
+
+-- one clause for each constructor
+type name_of  shape -> string -> o.
+name_of dot "dot".
+name_of (num 0) "zero".
+name_of (num N) "num" :- N > 0.
+name_of (lst (_ :: _)) "list".
+name_of (bin _ _ _) "bin".
+
+type mirror  shape -> shape -> o.
+mirror dot dot.
+mirror (num N) (num N).
+mirror (lst L) (lst L).
+mirror (bin A N B) (bin B1 N A1) :- mirror A A1, mirror B B1.
+
+-- nested patterns, and variables that occur twice
+type twins  shape -> int -> o.
+twins (bin (num N) _ (num N)) N.
+twins (bin dot M (lst [_, _, M])) K :- K = M * 100.
+
+-- an equation in a condition: what it binds is undone
+type left  shape -> int -> o.
+left S R :- ( S = bin (num N) 1 _ -> R = N ; bin dot K _ = S -> R = (~ K) ; R = 0 ).
+
+-- the results are lists that are still being built: no stack is needed
+type app  list int -> list int -> list int -> o.
+app nil L L.
+app (X :: L) M (X :: N) :- app L M N.
+type upto  int -> int -> list int -> o.
+upto I N L :- ( I > N -> L = nil ; J is I + 1, L = (I :: M), upto J N M ).
+type part  int -> list int -> list int -> list int -> o.
+part _ nil nil nil.
+part P (X :: L) A B :- ( X < P -> A = (X :: A1), part P L A1 B ; B = (X :: B1), part P L A B1 ).
+type sum  list int -> int -> int -> o.
+sum nil S S.
+sum (X :: L) A S :- B is A + X, sum L B S.
+
+-- a pattern too large to be taken apart in place
+type big  list int -> o.
+big [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].
+
+-- results with variables: both clauses of pick are solutions for them
+type pick  list int -> int -> o.
+pick nil 10.
+pick (_ :: _) 20.
+type any  list int -> o.
+any _.
+type call_it  (list int -> o) -> list (list int) -> o.
+call_it P L :- findall P L.
+type hd  list (list int) -> list int -> o.
+hd (X :: _) X.
+func const  list int -> int -> list int.
+const X _ = X.
+
+type escape  shape -> o.
+escape X :- pi c\ (X = c).
+
+type show_all  (int -> o) -> o.
+show_all P :- findall P L, print L, nl.
+
+main :-
+    print "by constructor:", nl,
+    forall (member S [dot, num 0, num 3, lst [1], bin dot 1 dot]) (name_of S T, print T, print " "), nl,
+    ( name_of (lst nil) _ -> print "wrong" ; print "no name" ), nl,
+    mirror (bin (num 1) 2 (bin dot 3 (lst [4]))) M, print M, nl,
+    mirror M0 (bin (num 1) 2 dot), print M0, nl,
+    findall (S1\ mirror S1 (num 3)) Ss, print Ss, nl,
+
+    print "nested:", nl,
+    show_all (twins (bin (num 7) 1 (num 7))), show_all (twins (bin (num 7) 1 (num 8))),
+    show_all (twins (bin dot 3 (lst [1, 2, 3]))), show_all (twins (bin dot 3 (lst [1, 2, 4]))),
+    show_all (K\ twins (bin (num U) 1 (num 5)) K, U = 5),
+    show_all (left (bin (num 4) 1 dot)), show_all (left (bin (num 4) 2 dot)), show_all (left (bin dot 6 dot)),
+    show_all (left (num 1)),
+    show_all (K2\ left (bin V 1 dot) K2, V = num K2),
+
+    print "constants of pi:", nl,
+    ( pi c\ (mirror c E, E = c) -> print "wrong" ; print "a constant has no mirror" ), nl,
+    ( pi c\ (name_of c _) -> print "wrong" ; print "and no name" ), nl,
+    ( W = bin _ _ _, pi c\ (W = bin c 1 dot) -> print "wrong" ; print "W is older than c" ), nl,
+    ( pi c\ (Old = c), print Old -> print "wrong" ; print "so is Old" ), nl,
+    ( escape _ -> print "wrong" ; print "and a result" ), nl,
+    ( pi c\ (sigma X\ (X = bin c 1 dot, mirror (bin dot 1 dot) _)) -> print "X is not" ; print "wrong" ), nl,
+
+    print "functions inside:", nl,
+    Fn = fn (x\ x + 1), ( Fn = fn F, Y = F 41 -> print Y ; print "wrong" ), nl,
+
+    print "large:", nl,
+    ( big [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] -> print "yes" ; print "no" ), nl,
+    ( big [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13] -> print "yes" ; print "no" ), nl,
+    big (_ :: _ :: Z :: _), print Z, nl,
+
+    print "long lists:", nl,
+    upto 1 300000 L1, app L1 L1 L2, part 100000 L2 A B, app B A C, sum C 0 Sum, print Sum, nl,
+    show_all (K3\ sigma P\ sigma Q\ app P Q [1, 2], sum P 0 K3),
+
+    print "results with variables:", nl,
+    show_all (K4\ sigma Ls\ sigma P4\ findall any Ls, Ls = [P4], pick P4 K4),
+    show_all (K5\ sigma Ls\ sigma P5\ call_it any Ls, hd Ls P5, pick P5 K5),
+    show_all (K6\ sigma F6\ sigma R6\ F6 = const _, R6 = F6 1, pick R6 K6),
+    show_all (K7\ sigma Ls\ sigma P7\ findall (x\ sigma y\ x = (1 :: y)) Ls, Ls = [_ :: P7], pick P7 K7).

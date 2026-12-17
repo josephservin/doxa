@@ -1,0 +1,56 @@
+-- TCP between processes: lines, typed terms, errors, many connections at once
+module network.
+accumulate lists.
+accumulate processes.
+accumulate net.
+
+kind msg ::= ask int (list int) | reply string int | bye.
+
+type say  A -> o.
+say X :- print X, nl.
+type why  o.
+why :- io_error E, print E, nl.
+
+-- a server of terms: the sum of the numbers
+type answer  socket -> o.
+answer S :-
+    (receive_term S M ->
+        (M = ask N L -> sum L T, send_term S (reply "sum" (T + N)), answer S
+         ; send_term S bye, close_socket S)
+     ; io_error E, (send_term S (reply E 0) ; true), close_socket S).
+
+type client  int -> int -> channel int -> o.
+client Port N Out :-
+    connect "127.0.0.1" Port S, send_term S (ask N [1, 2, N]), receive_term S (reply _ R),
+    send_term S bye, receive_term S bye, close_socket S, Out ! R.
+type clients  int -> int -> channel int -> o.
+clients N P Out :- (N = 0 -> true ; spawn (client P N Out), M is N - 1, clients M P Out).
+type gather  int -> channel int -> int -> int -> o.
+gather N C A S :- (N = 0 -> S = A ; C ? X, B is A + X, M is N - 1, gather M C B S).
+
+type echo  socket -> o.
+echo S :- (receive_line S L, send_text S ("<" ^ L ^ ">\n") -> echo S ; close_socket S).
+
+-- a user's own predicate that sends any type
+type send_all  list socket -> A -> typerep A -> o.
+send_all nil _ _.
+send_all (S :: L) X R :- send_term S X R, send_all L X R.
+
+main :-
+    listen "127.0.0.1" 0 L, spawn (serve_socket L answer), P is port_of L,
+    nu out\ (clients 100 P out, gather 100 out 0 Sum, say Sum),
+    connect "127.0.0.1" P S, send_text S "12\nnot the type", (receive_term S (reply E _) -> say E ; why), close_socket S,
+    connect "127.0.0.1" P S1, send_text S1 "nonsense, not a term\n", (receive_term S1 (reply E1 _) -> say E1 ; why), close_socket S1,
+    listen "127.0.0.1" 0 L2, spawn (serve_socket L2 echo), P2 is port_of L2,
+    connect "127.0.0.1" P2 S2, send_text S2 "one\ntwo\r\nthree", receive_line S2 A, receive_line S2 B, say A, say B,
+    (within 30 (receive_line S2 _) -> say "?" ; say "too slow"),
+    send_text S2 "\n", receive_line S2 C, say C,
+    -- a reader is waiting when the socket is closed
+    start (receive_line S2 _) R, (after 10), close_socket S2, await R O, say O,
+    (send_text S2 "x" -> say "?" ; why),
+    connect "127.0.0.1" P S3, connect "127.0.0.1" P S4, send_all [S3, S4] (ask 1 [2]),
+    receive_term S3 R3, receive_term S4 R4, R3 = reply _ _, R4 = reply _ _, say (pr R3 R4), close_socket S3, close_socket S4,
+    start (accept L _) Ac, (after 10), cancel Ac, await Ac OA, say OA,
+    close_listener L2, close_listener L, (accept L _ -> say "?" ; why),
+    (connect "127.0.0.1" 1 _ -> say "?" ; say "refused"),
+    (listen "127.0.0.1" 70000 _ -> say "?" ; why).

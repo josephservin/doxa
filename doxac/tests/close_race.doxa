@@ -1,0 +1,17 @@
+-- A socket is closed while a process waits for it, many times: the system call
+-- must not wait for the thread that watches the sockets
+module close_race.
+accumulate processes.
+accumulate net.
+type say outcome -> o.
+say O :- print O, nl.
+type go  int -> int -> listener -> o.
+go N Port L :-
+    (N = 0 -> true
+     ; connect "127.0.0.1" Port A, accept L B,
+       start (receive_line A _) P, start (receive_line B _) Q, tau,
+       (N mod 3 = 0 -> after 1 ; true),
+       close_socket A, await P O, close_socket B, await Q O2,
+       (O = finished -> say O ; true), (O2 = finished -> say O2 ; true),
+       M is N - 1, go M Port L).
+main :- listen "127.0.0.1" 0 L, go 200 (port_of L) L, close_listener L, print "done", nl.

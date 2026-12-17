@@ -1,8 +1,8 @@
-// The high-level data structures of the K compiler: types, constructors,
+// The high-level data structures of the Doxa compiler: types, constructors,
 // predicates with their procedures (modes and determinism, inferred),
 // clauses and goals.
-#ifndef K_HLDS_H
-#define K_HLDS_H
+#ifndef DOXA_HLDS_H
+#define DOXA_HLDS_H
 
 #include <map>
 #include <memory>
@@ -109,8 +109,8 @@ struct Goal;
 using GoalP = std::shared_ptr<Goal>;
 
 struct SelectBranch {
-  enum Kind { Recv, Send, Tau } K = Tau;
-  TermP Chan, Msg;
+  enum Kind { Recv, Send, Tau, After } K = Tau;
+  TermP Chan, Msg; // After: Msg is the number of milliseconds
   GoalP Body;
 };
 
@@ -118,6 +118,7 @@ struct Goal {
   enum Kind {
     True, Fail, Conj, Disj, ITE, Not, Some, ParConj, Unify, Call, HOCall, Select,
     Pi,    // pi x\ G: x is a new constant in G
+    NewVars, // Vars become new variables here (inside the scope of a pi)
     Assume // D => G: the clauses D are assumed while proving G
   } K = True;
   int Line = 0;
@@ -162,6 +163,9 @@ struct AssumedClause {
   GoalP Body;
   struct PredDecl *Pred = nullptr; // the predicate it adds a clause to
   TermP Closure;                   // after flattening: the clause as a closure
+  std::vector<TermP> Keys;         // and for each argument of the head what is
+                                   // known of it outside the clause, or null: a
+                                   // variable, a number or string, a constructor
 };
 
 struct Clause {
@@ -184,7 +188,9 @@ struct PredDecl {
   bool Exported = false;
   std::string Foreign;   // runtime symbol of a built-in
   bool IsLambda = false;
+  bool FuncValue = false; // a lifted abstraction that is a function
   bool Dynamic = false; // clauses may be assumed with =>
+  int IndexArg = -1;    // and are indexed by this argument (codegen)
   bool FieldGet = false, FieldSet = false;
   std::string File;
   int Line = 0;

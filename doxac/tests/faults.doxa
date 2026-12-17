@@ -1,0 +1,37 @@
+-- Processes that fail, are watched, cancelled or limited in time; buffered and
+-- closed channels; a conjunction P | Q fails when one of its parts does.
+module faults.
+accumulate processes.
+type main o.
+type bad int -> o.
+bad N :- X is 10 div N, print X, nl.
+type loop int -> o.
+loop N :- N1 is N + 1, loop N1.
+type count channel int -> int -> int -> o.
+count C N S :- (C ? X -> S1 is S + X, N1 is N + 1, count C N1 S1 ; printf "%d messages, sum %d\n" [i N, i S]).
+type put channel int -> int -> o.
+put C N :- (N > 5 -> close C ; C ! N, N1 is N + 1, put C N1).
+type say outcome -> o.
+say O :- print O, nl.
+main :-
+  start (bad 0) P, await P O, say O,
+  start (bad 5) P2, await P2 O2, say O2,
+  start fail P3, await P3 O3, say O3, await P3 O4, say O4,
+  nu c\ start (c ? _) P5, (after 20), cancel P5, await P5 O5, say O5,
+  buffered 3 B, B ! 1, B ! 2, B ! 3,
+  ((B ! 4) + (after 10, print "full", nl)), close B, count B 0 0,
+  buffered 2 B2, spawn (put B2 1), count B2 0 0,
+  nu d\ ( (d ? Z, print Z, nl) + (after 30, print "timeout", nl)),
+  (within 50 (nu e\ e ? _) -> print "no" ; print "too slow"), nl,
+  (within 5000 (bad 1) -> print "in time" ; print "no"), nl,
+  supervise 2 (print "try ", fail) O6, say O6,
+  spawn (bad 0),
+  (after 5),
+  print "parallel conjunctions:", nl,
+  (nu c1\ (c1 ? _ | fail | true) -> print "no" ; print "failed"), nl,
+  (within 1000 (nu c2\ (c2 ? _ | fail)) -> print "no" ; print "failed at once"), nl,
+  start (nu c3\ (c3 ? _ | bad 0)) Q, await Q R, say R,
+  start (nu c4\ (c4 ? _ | (c4 ? _ | c4 ? _))) Q2, (after 5), cancel Q2, await Q2 R2, say R2,
+  print "a process that nobody waits for is cancelled with its parent:", nl,
+  start (spawn (after 20, print "never", nl), after 1000) Q3, (after 5), cancel Q3, await Q3 R3, say R3, (after 30),
+  print "end", nl.

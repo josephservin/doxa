@@ -1,6 +1,6 @@
-// Semantic analysis passes of the K compiler.
-#ifndef K_CHECK_H
-#define K_CHECK_H
+// Semantic analysis passes of the Doxa compiler.
+#ifndef DOXA_CHECK_H
+#define DOXA_CHECK_H
 
 #include <map>
 #include <string>

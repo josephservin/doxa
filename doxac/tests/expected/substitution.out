@@ -1,0 +1,21 @@
+lam (x1\ lam (x2\ lam (x3\ lam (x4\ lam (x5\ lam (x6\ lam (x7\ g x7 (g x6 (g x5 (g x4 (g x3 (g x2 (g x1 a)))))))))))))
+g (f (f (f (f (f (f a)))))) (g (f (f (f (f (f a))))) (g (f (f (f (f a)))) (g (f (f (f a))) (g (f (f a)) (g (f a) (g a a))))))
+g (f (f (f (f (f (f b)))))) (g (f (f (f (f (f b))))) (g (f (f (f (f b)))) (g (f (f (f b))) (g (f (f b)) (g (f b) (g b a))))))
+equal
+different
+[a]46 [b]46 [f a]47 
+g (f (f (f (f (f (f (f (f b)))))))) (g (f (f (f (f (f (f (f b))))))) (g (f (f (f (f (f (f b)))))) (g (f (f (f (f (f b))))) (g (f (f (f (f b)))) (g (f (f (f b))) (g (f (f b)) (g (f b) (g b a))))))))
+g (f (f (f (f (f (f (f (f b)))))))) (g (f (f (f (f (f (f (f b))))))) (g (f (f (f (f (f (f b)))))) (g (f (f (f (f (f b))))) (g (f (f (f (f b)))) (g (f (f (f b))) (g (f (f b)) (g (f b) (g b b))))))))
+lam (x1\ lam (x2\ g b (g x1 (lam (x3\ g (f (f (g x2 x3))) (f (f (f (g b x1)))))))))
+17
+g (lam (x1\ g x1 (f a))) (g (f a) (lam (x1\ g (f (f (g (f b) x1))) (f (f (f (g (lam (x2\ g x2 (f a))) (f a))))))))
+lam (x1\ g a (g (lam (x2\ x2)) (lam (x2\ g (f (f (g x1 x2))) (f (f (f (g a (lam (x3\ x3))))))))))
+lam (x1\ lam (x2\ lam (x3\ g x3 (g x2 (g x1 (g b (g a (g a a))))))))
+z occurs
+x occurs
+31
+466
+again
+[79, 79]
+[79, 79]
+same

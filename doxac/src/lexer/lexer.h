@@ -1,5 +1,5 @@
-#ifndef K_LEXER_H
-#define K_LEXER_H
+#ifndef DOXA_LEXER_H
+#define DOXA_LEXER_H
 
 #include <string>
 #include <vector>
@@ -7,7 +7,7 @@
 #include "lexer/token.h"
 
 // Like Kaleidoscope's gettok(), the lexer reads characters one at a time and
-// groups them into tokens. K reads whole source files and keeps the tokens
+// groups them into tokens. Doxa reads whole source files and keeps the tokens
 // in a vector, because the term reader needs to look ahead.
 class Lexer {
 public:

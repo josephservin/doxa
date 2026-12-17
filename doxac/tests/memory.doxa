@@ -1,0 +1,40 @@
+-- Long-running programs: last calls do not use stack, and terms that are no
+-- longer reachable are collected.
+module memory.
+accumulate lists.
+
+-- A loop with a last call in a conditional
+type count  int -> int -> int -> o.
+count N Acc R :- (N = 0 -> R = Acc ; N1 is N - 1, A1 is (Acc + N) mod 1000003, count N1 A1 R).
+
+-- Mutual recursion
+type even, odd  int -> o.
+even N :- (N = 0 -> true ; M is N - 1, odd M).
+odd N :- (N = 0 -> fail ; M is N - 1, even M).
+
+-- A server that keeps a state, and a client
+type server  channel (pair int (channel int)) -> int -> o.
+server C S :- C ? pr N Reply, S1 is S + N, Reply ! S1, server C S1.
+
+type client  channel (pair int (channel int)) -> channel int -> int -> int -> o.
+client C Reply N Last :-
+    (N = 0 -> Last = 0
+    ; C ! pr 1 Reply, Reply ? V, M is N - 1, (M = 0 -> Last = V ; client C Reply M Last)).
+
+-- Live data survive collections
+type build  int -> list int -> list int -> o.
+build N L R :- (N = 0 -> R = L ; M is N - 1, build M [N | L] R).
+type churn  int -> list int -> o.
+churn N L :- (N = 0 -> true ; once (map (X\ Y\ Y is X + N) L _), M is N - 1, churn M L).
+
+-- Backtracking over a collection: bindings are still undone
+type pick  list int -> int -> o.
+pick L X :- member X L, garbage_collect, X > 3.
+
+type main o.
+main :-
+    count 10000000 0 R, print R, nl,
+    (even 3000001 -> print "even" ; print "odd"), nl,
+    nu c\ nu r\ (spawn (server c 0), client c r 200000 Last, print Last, nl),
+    build 1000 [] L, churn 1000 L, sum L S, print S, nl,
+    solutions (X\ pick [1, 2, 3, 4, 5] X) Xs, print Xs, nl.

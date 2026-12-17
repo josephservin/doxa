@@ -1,5 +1,5 @@
-#ifndef K_LOGGER_H
-#define K_LOGGER_H
+#ifndef DOXA_LOGGER_H
+#define DOXA_LOGGER_H
 
 #include <string>
 

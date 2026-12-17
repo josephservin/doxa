@@ -1,9 +1,9 @@
-#ifndef K_TOKEN_H
-#define K_TOKEN_H
+#ifndef DOXA_TOKEN_H
+#define DOXA_TOKEN_H
 
 #include <string>
 
-// Token kinds of the K lexer (lambdaProlog lexical syntax): variables start
+// Token kinds of the Doxa lexer (lambdaProlog lexical syntax): variables start
 // with an upper-case letter or '_', constants are lower-case identifiers,
 // quoted 'names' or sequences of symbol characters.
 enum TokenKind {

@@ -89,7 +89,7 @@ Some of these may be artefacts of PDF text extraction, so each should be checked
 
 The chapter's formalism for defining agents, element by element. The
 libraries are pure Doxa modules in `doxac/lib/`, used with `accumulate`, and are
-described in [dokumentation/klang.md](dokumentation/klang.md).
+described in [dokumentation/doxalang.md](dokumentation/doxalang.md).
 
 | Element of the chapter | Page | In Doxa | Status |
 |---|---|---|---|

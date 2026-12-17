@@ -1,0 +1,7 @@
+-- One part of P | Q fails just when the other begins to wait, many times: the
+-- program must not be taken for one in which every process is blocked
+module cancel_race.
+type main o.
+type go int -> o.
+go N :- (N = 0 -> true ; (nu c\ (c ? _ | fail) -> print "no", nl ; true), M is N - 1, go M).
+main :- go 3000, print "done", nl.

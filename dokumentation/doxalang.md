@@ -1,6 +1,6 @@
 ---
 title: "The Doxa Language — Manual"
-date: "2026-12-13"
+date: "2026-12-16"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
 monofont: DejaVu Sans Mono
@@ -43,6 +43,10 @@ The complete grammar is in [doxagrammar.md](../doxagrammar.md).
 9. [Nominals and time: the module `hybrid`](#9-nominals-and-time-the-module-hybrid)
 10. [Intention as persistent goal: the module `cl`](#10-intention-as-persistent-goal-the-module-cl)
 11. [Intuitionistic hybrid logic: the module `ihl`](#11-intuitionistic-hybrid-logic-the-module-ihl)
+12. [Processes in practice: the module `processes`](#12-processes-in-practice-the-module-processes)
+13. [Programs that talk to each other: the module `net`](#13-programs-that-talk-to-each-other-the-module-net)
+14. [Maps, arrays, JSON and dates](#14-maps-arrays-json-and-dates)
+15. [Finding errors: the debugger](#15-finding-errors-the-debugger)
 
 Appendix
 
@@ -143,7 +147,7 @@ processes interacting through dynamic, name-passing channels.
 | **Replies and changing topology** (mobility) | name passing, `nu` | A request carries a new reply channel: `nu r\ (Server ! get(r), r ? F)`. An agent can give another agent its address. |
 | **Shared state without global variables** | a server process | A process owns the state and answers requests. |
 | **Concurrency** | `P \| Q`, `spawn` | Several agents or tasks run side by side. |
-| **Alternatives and timeouts** | `+`, `tau` | Wait for whichever message comes first, or take a default step. |
+| **Alternatives and timeouts** | `+`, `tau`, `after N` | Wait for whichever message comes first, take a default step, or give up after N milliseconds. |
 | **Services** | `bang` | A server that handles every request on a channel. |
 
 ### The constructs
@@ -156,6 +160,7 @@ processes interacting through dynamic, name-passing channels.
 | `P \| Q` | `P \| Q` | run `P` and `Q` in parallel, and wait for both |
 | `P + Q` | `(P) + (Q)` | guarded choice: the first branch whose guard can fire |
 | `τ.P` | `tau, P` | a silent step |
+| — | `after N, P` | wait N milliseconds, then continue with `P` |
 | `!x(y).P` | `bang (X ? Y, P)` | replicated input: a server |
 | — | `spawn G` | start `G` as an independent process |
 | `0` | `true`, `stop` | the inactive process; `stop` ends the current process |
@@ -213,10 +218,16 @@ So `,` means "first this, then that", and `|` means "both at the same time".
 | `bang(C ? X, P)` | a server: for every message on `C`, run a copy of `P` |
 | `nu c\ (P \| Q)` | a private channel `c` shared only by `P` and `Q` |
 
-Each process is a thread, but only one runs at a time; control passes when
-a process waits for a message or finishes. `P | Q` is therefore concurrency
-(interleaved, taking turns), not simultaneous execution on several processor
-cores. Runs are deterministic and repeatable.
+Each process has its own stack, and by default only one runs at a time; control
+passes when a process waits for a message, finishes, or has computed for a few
+milliseconds while another one is ready. `P | Q` is therefore
+concurrency (interleaved, taking turns), and runs are deterministic and
+repeatable. Two options of the compiled program change this:
+
+- `--quantum 10000` interrupts a process after 10000 steps instead of 1,000,000
+  (runs remain repeatable), and `--quantum 0` never does;
+- `--workers 8` runs up to 8 processes at the same time, on several processor
+  cores. The order of messages may then differ between runs.
 
 ### A shared state as a process
 
@@ -254,9 +265,13 @@ recursive loop, and each request yields a new state.
 ### How it behaves
 
 - **Synchronous communication.** A send waits until a receiver takes the
-  message, as in the π-calculus.
-- **Deterministic runs.** Processes are threads, but only one runs at a
-  time, and control passes when a process blocks. Runs are repeatable.
+  message, as in the π-calculus. Channels with a buffer are the exception
+  (chapter 12).
+- **Deterministic runs.** Unless the program is started with `--workers`, only
+  one process runs at a time, and control passes when it blocks. Runs are
+  repeatable, except where they depend on the clock or the network.
+- **Failures stay local.** A process that fails ends alone. Chapter 12 shows how
+  another process learns of it.
 - **Logic inside each process.** A process backtracks and searches as
   ordinary λProlog does. Communication is a side effect: it is not undone on
   backtracking.
@@ -360,7 +375,11 @@ The binders of Doxa's quantifiers and of restriction are abstractions too:
 
 ### Local variables
 
-A variable that occurs only inside abstractions is local to each
+Functions can also be *matched*. In `(abs x\ (app (F x) k)) = (abs y\ (app (app
+y y) k))` unification finds `F = x\ app x x` (higher-order patterns; see the
+language reference, §5).
+
+A variable that occurs only inside predicate abstractions is local to each
 abstraction, as if introduced by `sigma`; a variable that also occurs
 outside every abstraction is shared with the clause:
 
@@ -416,6 +435,9 @@ Modules a program gets without writing `accumulate`:
 | `hybrid` | automatically in a module with `moment` items; otherwise `accumulate hybrid.` (nominals, @ and time, chapter 9; it accumulates `karo`) |
 | `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
+| `processes` | only when written: `accumulate processes.` (watching and cancelling processes, time limits, buffered channels; chapter 12) |
+| `net` | only when written: `accumulate net.` (TCP connections; chapter 13) |
+| `maps`, `arrays`, `json`, `dates` | only when written (chapter 14) |
 
 The same mechanism works for one's own modules: if `family.doxa` starts with
 `module family.`, another file in the same directory can write
@@ -1527,6 +1549,344 @@ them.
 
 Example 5 at the end of this manual shows both layers on one exchange
 between two judges.
+
+---
+
+## 12. Processes in practice: the module `processes`
+
+`spawn P` starts a process and forgets it. The module `processes` is for
+programs that need to know how a process ended, to stop it, or to limit its
+time. The tables of all its predicates are in the language reference, §8.1 and
+§8.2.
+
+### Watching a process
+
+`start P Pid` is `spawn P` with a handle. `await Pid O` waits for the process
+and gives its outcome: `finished`, `failed Why` or `cancelled`.
+
+```prolog
+module watching.
+accumulate processes.
+
+type work  int -> channel int -> o.
+work N Out :- X is 100 div N, Out ! X.
+
+type report  outcome -> o.
+report finished   :- print "finished\n".
+report (failed W) :- printf "failed: %s\n" [s W].
+report cancelled  :- print "cancelled\n".
+
+main :-
+    buffered 1 Out,
+    start (work 4 Out) P, await P O, report O, Out ? X, print X, nl,
+    start (work 0 Out) Q, await Q O2, report O2,
+    start (nu c\ c ? _) R, cancel R, await R O3, report O3.
+```
+
+It prints:
+
+```
+finished
+25
+failed: integer division by zero
+cancelled
+```
+
+The error in the second process did not stop the program: it ended that
+process, and `main` learned why. It does not matter whether the process ends
+before or after `await`.
+
+The result comes back on a channel, not in a variable. A new process gets a
+copy of its goal and cannot bind the variables of the clause that starts it:
+`start (X is 6 * 7) P, await P _, print X` is an error. A variable that occurs
+only inside the goal is local to it, and is fine. The channel `Out` has room for one message, so that the
+process can leave its result there and end before anybody reads it.
+
+### A failure that nobody watches
+
+A failure is not silently lost. If nobody can learn of it any more, the program
+reports it on the standard error output and ends with exit status 1:
+
+```
+Doxa runtime error in process 2: the process failed
+```
+
+For `spawn P` that is at once, since there is no handle. For `start P Pid` it is
+when the handle is no longer in use, or at the latest when the program ends. To
+start a process whose failure is expected, use `start` and `await` it.
+
+### Time limits
+
+`after N` waits N milliseconds. As a branch of a choice it is a timeout, and
+`within` puts a time limit on a whole goal:
+
+```prolog
+module limits.
+accumulate processes.
+
+main :-
+    nu c\ ( (c ? X, print X, nl) + (after 50, print "no message\n") ),
+    (within 50 (nu d\ d ? _) -> print "done\n" ; print "too slow\n"),
+    nu r\ (within 1000 (Y is 6 * 7, r ! Y) | (r ? Z, print Z, nl)),
+    supervise 2 (print "try\n", fail) O, print O, nl.
+```
+
+It prints:
+
+```
+no message
+too slow
+42
+try
+try
+try
+failed "the process failed"
+```
+
+`supervise 2 G O` runs `G` again when it fails, up to two more times, and gives
+the last outcome.
+
+Two things to know about `within`:
+
+- Like `start`, it cannot bind variables. The example sends the result on `r`.
+- It also stops a goal that computes without end, a few milliseconds late at
+  most, unless the program was started with `--quantum 0`.
+
+### Streams
+
+A buffered channel lets a producer run ahead of its consumer, and closing it
+tells the consumer that there is no more:
+
+```prolog
+module stream.
+accumulate processes.
+
+type produce  int -> channel int -> o.
+produce N C :- (N = 0 -> close C ; C ! N, M is N - 1, produce M C).
+
+main :-
+    buffered 10 C,
+    spawn (produce 3 C),
+    each C (X\ (print X, nl)),
+    print "closed\n".
+```
+
+It prints 3, 2, 1 and `closed`. `each C P` calls `P` for every message. A loop
+of one's own can do the same, because `C ? X` fails once `C` is closed and
+empty.
+
+### Parts of a parallel composition
+
+`P | Q` succeeds when both parts have succeeded. When one part fails, the whole
+goal fails at once and the other part is cancelled, so a part that waits for a
+message which will never come does not block the program.
+
+---
+
+## 13. Programs that talk to each other: the module `net`
+
+Channels connect the processes of one program. The module `net` connects
+programs, over TCP, and sends Doxa terms between them. This program is server
+and client in one:
+
+```prolog
+module squares.
+accumulate net.
+
+kind request ::= square int | quit.
+kind reply   ::= result int.
+
+type answer  socket -> o.
+answer S :-
+    (receive_term S (square N) -> M is N * N, send_term S (result M), answer S
+     ; close_socket S).
+
+main :-
+    listen "127.0.0.1" 0 L, spawn (serve_socket L answer),
+    connect "127.0.0.1" (port_of L) S,
+    send_term S (square 12), receive_term S (result N), print N, nl,
+    send_term S quit, close_socket S, close_listener L.
+```
+
+It prints 144.
+
+- `listen "127.0.0.1" 0 L` accepts connections from the same machine, on a free
+  port, and `port_of L` is its number. A real server would give a fixed port.
+- `serve_socket L answer` runs `answer S` as a process for every connection `S`.
+  The process must close `S`.
+- The kinds `request` and `reply` are the protocol. `receive_term` checks that
+  what arrives is a term of the expected type, and fails if it is not, so a
+  program at the other end cannot hand over ill-typed data.
+- A `receive_term` that fails may also mean that the connection has ended.
+  `io_error E` tells why.
+
+Two programs that share a protocol put its kinds in a module that both
+accumulate.
+
+Channels cannot be sent over the network, so name passing (chapter 2) works only
+inside one program. Between programs, send a name or a number, and let the
+receiver look up what it stands for. For programs that are not written in Doxa,
+use `send_text`, `receive_line` and `receive_text`, perhaps with the module
+`json`.
+
+`connect` and `listen` neither encrypt nor authenticate. Listen on `"127.0.0.1"`
+unless other machines have to connect, and then use encrypted connections:
+`connect_tls Host Port S` and `listen_tls Host Port Cert Key L`, where `Cert` and
+`Key` are the files of the server's certificate and key. Everything else stays the
+same. `connect_tls` fails unless the server proves that it is `Host`. See the
+reference, §14.4.
+
+---
+
+## 14. Maps, arrays, JSON and dates
+
+### Maps and arrays
+
+A list is searched from its beginning. A map finds the value of a key, and an
+array an element by its position, in a few steps however large they are:
+
+```prolog
+module stock.
+accumulate lists, maps, arrays.
+
+type add  int -> int -> int -> o.
+add N X Y :- Y is X + N.
+
+main :-
+    list_to_map [pr "pears" 2, pr "apples" 5] M,
+    update_map "pears" (add 3) 0 M M1, put_map "figs" 1 M1 M2,
+    (get_map "pears" M2 N -> print N, nl ; print "none\n"),
+    map_to_list M2 L, print L, nl,
+    print (map_size M), nl,                      -- M is as it was
+    list_to_array ["a", "b", "c"] A, set_array 1 "x" A B, push_array "d" B C,
+    array_to_list C Cs, print Cs, nl,
+    (get_array 9 C _ -> true ; print "no element 9\n").
+```
+
+It prints:
+
+```
+5
+[pr "apples" 5, pr "figs" 1, pr "pears" 5]
+2
+["a", "x", "c", "d"]
+no element 9
+```
+
+Nothing is changed in place. `put_map` and `set_array` make a new map or array,
+which shares most of its structure with the old one, and the old one can still be
+used: `M` still has two entries at the end. This fits a language that backtracks,
+and a process can send a map to another without either affecting the other.
+
+`get_map` and `get_array` fail when there is nothing to find, so a default is
+written `(get_map K M V -> ... ; ...)`. Use them in this way rather than testing
+first.
+
+### JSON and dates
+
+```prolog
+module order.
+accumulate json, dates.
+
+main :-
+    (string_to_json "{\"buyer\": {\"name\": \"Ann\"}, \"items\": [1, 2.5]}" J ->
+        at_json ["buyer", "name"] J (jstr Name), print Name, nl,
+        json_to_string J T, print T, nl
+     ; io_error E, print E, nl),
+    (string_to_json "[1, 2" _ -> true ; io_error E2, print E2, nl),
+    string_to_date "2026-12-16" D, add_days 30 D Due, weekday Due W,
+    date_to_string Due S, printf "due %s, weekday %d\n" [s S, i W],
+    (string_to_date "2026-02-30" _ -> true ; print "no such date\n").
+```
+
+It prints:
+
+```
+Ann
+{"buyer":{"name":"Ann"},"items":[1,2.5]}
+JSON, line 1: expected , or ]
+due 2027-01-15, weekday 5
+no such date
+```
+
+A JSON text becomes a term of the kind `json`, whose constructors (`jstr`,
+`jint`, `jobj`, ...) can be matched like any others. `at_json` follows member
+names to a value inside objects.
+
+A date is `date Y M D`. `string_to_date` and `date_to_days` fail for a day that
+does not exist. Weekdays are numbered from Monday, 1, to Sunday, 7. A time is a
+number of milliseconds since 1970 in UTC: `now T` gives it, and
+`time_to_local T D` turns it into a date and a time of day in the local time zone.
+
+---
+
+## 15. Finding errors: the debugger
+
+Compile with `-g` and start the program in the debugger:
+
+```sh
+doxac/build/doxac -g doxac/tests/debugger/trip.doxa -o trip
+doxac/debug/doxa-lldb trip
+```
+
+The program looks for a path, then lets two processes compute a divisor, which
+turns out to be 0. `run` goes on until the error:
+
+```
+Doxa error: integer division by zero
+in halve/2 at trip.doxa:26
+(lldb) doxa where
+> #0   halve/2 at trip.doxa:26
+  #1   main/0 at trip.doxa:38
+(lldb) doxa vars
+X : int = 0
+Y : int = _1
+```
+
+`halve` has received 0. `Y` is still unbound, which is why it has the name of a
+variable. To see where the 0 comes from, start again, stop in the process and go
+through its goals:
+
+```
+(lldb) b worker/3
+(lldb) run
+(lldb) doxa processes
+  main waits to send 10, in main/0 at trip.doxa:35
+* process 2 runs, in worker/3 at trip.doxa:19
+(lldb) doxa next
+worker/3 at trip.doxa:20
+-> 20       In ? X,
+(lldb) doxa next
+worker/3 at trip.doxa:21
+-> 21       Y is X + N,
+```
+
+`doxa step` enters predicates and follows the program from process to process;
+`doxa next` stays in the clause. The program backtracks as usual, and a
+predicate that fails simply leads to the next clause that is tried, which makes
+`doxa step` a way to watch the search. All commands are in the language
+reference, §13.6.
+
+To see the whole search at once, let the program trace it. This works with every
+program compiled with `-g`, without the debugger:
+
+```
+$ ./trip --trace=road
+     1 call road "a" _11
+     1 exit road "a" "b"
+     2 call road "b" _13
+     2 exit road "b" "c"
+     3 call road "c" _15
+     3 fail road "c" _15
+     2 redo road "b" "c"
+     2 exit road "b" "d"
+["a", "b", "d"]
+Doxa runtime error: integer division by zero
+```
+
+From `b` the program first goes to `c`. No road leaves `c`, so `road` fails there,
+the program returns to its choice at `b` (`redo`), and takes the road to `d`.
+`--trace` alone reports all predicates of the program. See reference, §13.7.
 
 ---
 

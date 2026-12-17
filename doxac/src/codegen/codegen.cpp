@@ -10,13 +10,47 @@
 // which can use the frame because they run while the clause function is
 // still active (on top of it on the stack). Goals with at most one solution
 // are compiled inline and branch to a failure block.
+//
+// Variables
+//   A variable is created as a term only when something needs one: before its
+//   first use it is known to be unbound, so an equation just gives it a value.
+//   One of type int or real has two slots: one for its term, as the others, and
+//   one for the machine number. At every point of a clause the compiler knows
+//   which of them are valid (State).
+//   An equation with a constructor takes the other side apart in place, if it
+//   is bound, and builds a term only to bind it to a variable (match).
+//
+// Native entries
+//   A procedure with at most one solution also gets them, if its clauses need
+//   no continuation functions:
+//     {i32, results..} @proc$n(args..)  takes its ground numbers as machine
+//                                       numbers and returns what it computes
+//     i32 @proc$b(args..)               the same, but the others are variables
+//   They return 1 = success, 0 = failure, or 2 = the call that doxa_tail has
+//   recorded is still to be done; numbers are then variables (as integers).
+//   A last call from one native entry to another is a jump. If the clauses have
+//   different constructors for a ground argument, it selects the clause.
+//
+// With -g there is none of this: the debugger and the tracer see terms.
+//
+// With -g every clause function and continuation function has debug
+// information. Their variables are described as slots of the clause frame,
+// whose address each of them keeps in a variable of its own, __frame, so a
+// debugger can tell which functions on the stack belong to one activation of a
+// clause (see debug/doxa_lldb.py). Procedures also tell the tracer of the
+// runtime when they begin, if their predicate is switched on (--trace).
 #include "codegen/codegen.h"
 #include "check/check.h"
 #include "logger/logger.h"
 
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/Verifier.h"
 
+#include <algorithm>
+#include <climits>
+#include <cstdlib>
 #include <functional>
 
 llvm::LLVMContext TheContext;
@@ -36,15 +70,21 @@ Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 // Runtime functions: 'p' ptr, 'l' i64, 'i' i32, 'd' double, 'v' void
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
-      {"k_var", "p"},          {"k_int", "pl"},           {"k_float", "pd"},
-      {"k_string", "pp"},      {"k_atom", "ppi"},         {"k_struct", "ppiip"},
-      {"k_closure", "pppiip"}, {"k_unify", "ipp"},        {"k_mark", "l"},
-      {"k_undo", "vl"},        {"k_barrier", "l"},        {"k_ret_barrier", "lp"},
-      {"k_call", "lppip"},     {"k_call_once", "ippi"},   {"k_det_failed", "vp"},
-      {"k_main", "iipp"},      {"k_select", "iippp"},     {"k_par_spawn", "ppp"},
-      {"k_par_join", "vp"},    {"k_fresh", "p"},
-      {"k_ctx_get", "p"},      {"k_ctx_set", "vp"},       {"k_assume", "vpp"},
-      {"k_assumed", "lppip"},
+      {"doxa_var", "p"},          {"doxa_int", "pl"},           {"doxa_float", "pd"},
+      {"doxa_string", "pp"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
+      {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
+      {"doxa_undo", "vl"},        {"doxa_settled", "il"},       {"doxa_needed", "vp"},
+      {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
+      {"doxa_apply", "ippi"}, {"doxa_tail", "lppi"}, {"doxa_run", "ipp"},
+      {"doxa_call", "lppip"},     {"doxa_call_once", "ippi"},   {"doxa_det_failed", "vp"},
+      {"doxa_main", "iipp"},      {"doxa_select", "iippp"},     {"doxa_par_spawn", "pppip"},
+      {"doxa_par_join", "ip"},    {"doxa_fresh", "p"},
+      {"doxa_ctx_get", "p"},      {"doxa_ctx_set", "vp"},       {"doxa_assume", "vpppii"},
+      {"doxa_assumed", "lppiip"},  {"doxa_traceable", "vpi"},    {"doxa_trace_call", "lpppp"},
+      {"doxa_trace_foreign", "ippp"}, {"doxa_trace_enter", "vpp"},
+      {"doxa_run_pending", "i"},  {"doxa_int_value", "lp"},     {"doxa_float_value", "dp"},
+      {"doxa_deref", "pp"},       {"doxa_idiv", "lll"},         {"doxa_imod", "lll"},
+      {"doxa_fdiv", "ddd"},       {"doxa_poll", "v"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -76,7 +116,227 @@ Constant *cstr(const std::string &S) {
   return C;
 }
 
-std::string procName(const PredDecl *P, int M) { return "k." + P->id() + "#" + std::to_string(M); }
+// Debug information (doxac -g)
+struct DebugInfo {
+  DIBuilder B;
+  DICompileUnit *CU = nullptr;
+  DISubroutineType *FnTy = nullptr;
+  DIType *TermTy = nullptr, *FrameTy = nullptr;
+  std::map<std::string, DIFile *> Files;
+  std::map<std::string, DIType *> Types;
+
+  DebugInfo(llvm::Module &M, const std::string &Main) : B(M) {
+    M.addModuleFlag(llvm::Module::Warning, "Debug Info Version", DEBUG_METADATA_VERSION);
+    M.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
+    // Debuggers have no notion of Doxa; the symbols and values are those of C
+    CU = B.createCompileUnit(DISourceLanguageName(dwarf::DW_LANG_C99), file(Main), "doxac", false, "", 0);
+    FnTy = B.createSubroutineType(B.getOrCreateTypeArray({}));
+    DIType *Cell = B.createForwardDecl(dwarf::DW_TAG_structure_type, "doxaTerm", CU, CU->getFile(), 0);
+    TermTy = B.createPointerType(Cell, 64);
+    FrameTy = B.createPointerType(nullptr, 64);
+  }
+  DIFile *file(const std::string &Path) {
+    DIFile *&F = Files[Path];
+    if (!F) {
+      char Buf[PATH_MAX];
+      std::string Full = realpath(Path.c_str(), Buf) ? Buf : Path;
+      size_t S = Full.rfind('/');
+      F = S == std::string::npos ? B.createFile(Full, ".") : B.createFile(Full.substr(S + 1), Full.substr(0, S));
+    }
+    return F;
+  }
+  // Every value is a doxaTerm *; the type of the program is the name of a typedef
+  DIType *type(const std::string &Full) {
+    // Type variables are called A, B, ...
+    std::string Name;
+    std::vector<std::string> Vars;
+    for (size_t I = 0; I < Full.size();) {
+      size_t E = I + (Full[I] == '\'');
+      if (E + 1 < Full.size() && Full[E] == 'T' && isdigit((unsigned char)Full[E + 1]) &&
+          (E == 0 || !isalnum((unsigned char)Full[E - 1]))) {
+        while (++E < Full.size() && isdigit((unsigned char)Full[E])) {
+        }
+        auto V = std::find(Vars.begin(), Vars.end(), Full.substr(I, E - I));
+        size_t N = (size_t)(V - Vars.begin());
+        if (V == Vars.end()) {
+          Vars.push_back(Full.substr(I, E - I));
+        }
+        Name += std::string(1, (char)('A' + N % 26));
+      } else {
+        Name += Full[I];
+        E = I + 1;
+      }
+      I = E;
+    }
+    if (Name == "int" || Name == "char") {
+      Name += " (Doxa)"; // LLDB would take it for the type of C
+    }
+    DIType *&T = Types[Name];
+    if (!T) {
+      T = B.createTypedef(TermTy, Name, CU->getFile(), 0, CU);
+    }
+    return T;
+  }
+};
+std::unique_ptr<DebugInfo> Dbg;
+
+// How the runtime may treat a closure of F (see doxa_closure): 2 when its code
+// is a single clause that only builds a term
+int closureKind(const PredDecl *F) {
+  if (!F->IsLambda || !F->FuncValue) {
+    return F->IsFunc ? 1 : 0;
+  }
+  std::function<bool(const GoalP &)> Builds = [&](const GoalP &G) {
+    switch (G->K) {
+    case Goal::True:
+    case Goal::Unify:
+      return true;
+    case Goal::HOCall:
+      return G->Name == "$apply";
+    case Goal::Conj:
+      for (auto &S : G->Sub) {
+        if (!Builds(S)) {
+          return false;
+        }
+      }
+      return true;
+    default:
+      return false;
+    }
+  };
+  return F->Clauses.size() == 1 && Builds(F->Clauses[0]->Body) ? 2 : 1;
+}
+
+// The variables that occur in a goal
+void goalVars(const GoalP &G, std::vector<std::string> &Out) {
+  auto Add = [&](const TermP &T) {
+    if (T) {
+      termVars(T, Out);
+    }
+  };
+  Add(G->A);
+  Add(G->B);
+  for (auto &A : G->Args) {
+    Add(A);
+  }
+  for (auto &S : G->Sub) {
+    goalVars(S, Out);
+  }
+  for (auto &B : G->Branches) {
+    Add(B.Chan);
+    Add(B.Msg);
+    goalVars(B.Body, Out);
+  }
+  for (auto &A : G->Assumed) {
+    Add(A.Closure);
+  }
+}
+
+std::string procName(const PredDecl *P, int M) { return "doxa." + P->id() + "#" + std::to_string(M); }
+
+// ---- numbers -------------------------------------------------------------
+
+// The machine number that a type stands for: 'I' int, 'F' real, 0 none
+char numKind(const TypeP &T) {
+  if (!T || T->K != ::Type::Con || !T->Args.empty()) {
+    return 0;
+  }
+  return T->Name == "int" ? 'I' : T->Name == "real" ? 'F' : 0;
+}
+// Of a kind of number, or 'T': a term
+llvm::Type *numTy(char K) {
+  return K == 'I' ? (llvm::Type *)i64Ty() : K == 'F' ? llvm::Type::getDoubleTy(TheContext) : (llvm::Type *)ptrTy();
+}
+
+// The native entries of a procedure
+struct Native {
+  std::vector<char> In;   // for each argument: its kind if it is passed as a number
+  std::vector<char> Kind; // the kind of its type: 'I', 'F' or 'T'
+  std::vector<int> Outs;  // the arguments that $n returns
+  Function *N = nullptr, *B = nullptr;
+};
+using NativeOf = std::function<Native *(const PredDecl *, int)>;
+
+// How often each variable occurs
+using Counts = std::map<std::string, int>;
+void countTerm(const TermP &T, Counts &C) {
+  if (!T) {
+    return;
+  }
+  if (T->K == Term::Var) {
+    ++C[T->Name];
+  }
+  for (auto &A : T->Args) {
+    countTerm(A, C);
+  }
+}
+void countGoal(const GoalP &G, Counts &C) {
+  countTerm(G->A, C);
+  countTerm(G->B, C);
+  for (auto &A : G->Args) {
+    countTerm(A, C);
+  }
+  for (auto &S : G->Sub) {
+    countGoal(S, C);
+  }
+  for (auto &B : G->Branches) {
+    countTerm(B.Chan, C);
+    countTerm(B.Msg, C);
+    countGoal(B.Body, C);
+  }
+  for (auto &A : G->Assumed) {
+    countTerm(A.Closure, C);
+  }
+}
+
+// The variables that NewVars creates in a goal
+void newVarsOf(const GoalP &G, std::set<std::string> &Out) {
+  if (G->K == Goal::NewVars) {
+    Out.insert(G->Vars.begin(), G->Vars.end());
+  }
+  for (auto &S : G->Sub) {
+    newVarsOf(S, Out);
+  }
+  for (auto &B : G->Branches) {
+    newVarsOf(B.Body, Out);
+  }
+}
+
+// Does the program apply functions that may be unbound? If not, no equation is
+// ever delayed (runtime/term.cpp, "Delayed equations").
+bool MayDelay = false;
+
+// Can an equation be delayed while G is proved?
+bool canDelay(const GoalP &G) {
+  static const std::set<std::string> Tests = {"doxa_int_lt",   "doxa_int_gt",   "doxa_int_le",   "doxa_int_ge",
+                                              "doxa_float_lt", "doxa_float_gt", "doxa_float_le", "doxa_float_ge",
+                                              "doxa_str_lt"};
+  if (!MayDelay) {
+    return false;
+  }
+  switch (G->K) {
+  case Goal::True:
+  case Goal::Fail:
+  case Goal::NewVars:
+    return false;
+  case Goal::Call:
+    return !G->Pred || !Tests.count(G->Pred->Foreign);
+  case Goal::Unify:
+  case Goal::HOCall:
+  case Goal::ParConj:
+  case Goal::Select:
+    return true;
+  default:
+    return std::any_of(G->Sub.begin(), G->Sub.end(), canDelay);
+  }
+}
+
+// Must it be settled before the goal G goes on that its condition is true? Not
+// if there is no alternative: if an equation turns out to have no solution, G
+// fails as it should.
+bool mustSettle(const GoalP &G) {
+  return canDelay(G->Sub[0]) && (G->K == Goal::Not || G->Sub[2]->K != Goal::Fail);
+}
 
 bool isInlineCall(const GoalP &G) {
   if (G->K == Goal::Call) {
@@ -95,6 +355,7 @@ bool isInline(const GoalP &G) {
   case Goal::Fail:
   case Goal::Unify:
   case Goal::Not:
+  case Goal::NewVars:
     return true;
   case Goal::Call:
   case Goal::HOCall:
@@ -104,6 +365,20 @@ bool isInline(const GoalP &G) {
   case Goal::Pi:
     for (auto &S : G->Sub) {
       if (!isInline(S)) {
+        return false;
+      }
+    }
+    return true;
+  case Goal::ITE:
+    for (auto &S : G->Sub) {
+      if (Dbg || !isInline(S)) {
+        return false;
+      }
+    }
+    return true;
+  case Goal::Select:
+    for (auto &B : G->Branches) {
+      if (Dbg || !isInline(B.Body)) {
         return false;
       }
     }
@@ -123,9 +398,57 @@ void flattenConj(const GoalP &G, std::vector<GoalP> &Out) {
   }
 }
 
+bool allInline(const std::vector<GoalP> &Gs) {
+  return std::all_of(Gs.begin(), Gs.end(), [](const GoalP &G) { return isInline(G); });
+}
+
+// An inline goal may still contain a negation that needs functions
+bool hasDeepNot(const GoalP &G) {
+  return (G->K == Goal::Not && !isInline(G->Sub[0])) ||
+         std::any_of(G->Sub.begin(), G->Sub.end(), hasDeepNot) ||
+         std::any_of(G->Branches.begin(), G->Branches.end(), [](const SelectBranch &B) { return hasDeepNot(B.Body); });
+}
+
+// Can G, at the end of a clause, be compiled without functions of its own?
+bool isFlat(const GoalP &G) {
+  if (hasDeepNot(G)) {
+    return false;
+  }
+  std::vector<GoalP> Gs;
+  flattenConj(G, Gs);
+  if (Gs.empty()) {
+    return true;
+  }
+  GoalP Last = Gs.back();
+  Gs.pop_back();
+  if (!allInline(Gs)) {
+    return false;
+  }
+  if (isInline(Last)) {
+    return true;
+  }
+  switch (Last->K) {
+  case Goal::ITE:
+    return isInline(Last->Sub[0]) && isFlat(Last->Sub[1]) && isFlat(Last->Sub[2]);
+  case Goal::Pi:
+    return isFlat(Last->Sub[0]);
+  case Goal::Select:
+    return std::all_of(Last->Branches.begin(), Last->Branches.end(),
+                       [](const SelectBranch &B) { return isFlat(B.Body); });
+  default:
+    return false;
+  }
+}
+
 // What happens after a goal sequence succeeds
 struct Next {
-  enum Kind { OuterK, Fn, Ret1 } K = OuterK;
+  enum Kind {
+    OuterK, // call the procedure's continuation
+    Fn,     // call F
+    Ret1,   // return 1
+    Tail,   // return 1; a call in this position may become a jump (doxa_tail)
+    Native  // return 1 and the numbers; a call may become a jump
+  } K = OuterK;
   Function *F = nullptr;
 };
 
@@ -140,7 +463,34 @@ public:
   unsigned NSlots = 2;
   ArrayType *FrameTy = nullptr;
   Value *Frame = nullptr;
-  std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf;
+  std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf, TailOf;
+  NativeOf NativeFor;
+
+  // What is known of the variables here. Term and Num: the slot is valid; a
+  // number is then bound to it. Neither: the variable has not been used.
+  struct Known {
+    bool Term = false, Num = false;
+  };
+  struct State {
+    std::map<std::string, Known> V;
+    int Binds = 0;     // goals on the way here that may have bound variables
+    bool Dead = false; // control does not get here
+  };
+  State St;
+  std::map<std::string, char> Nums;         // the variables that are numbers, and their kind
+  std::map<std::string, unsigned> NumSlots;
+  Counts Occurs;                            // in the whole clause
+  // For a block that undoes bindings (failBlock): where to go instead if there
+  // are none, that is if Binds is still this number
+  std::map<BasicBlock *, std::pair<int, BasicBlock *>> Clean;
+
+  // Of a native entry
+  std::vector<TermP> Results; // the terms whose numbers it returns
+  std::vector<char> ResultKinds;
+  BasicBlock *Allocas = nullptr;
+  std::set<size_t> MissingIx; // the Results that it may not know
+  const Clause *Cl = nullptr;
+  DISubprogram *Sub = nullptr; // of the function that is being generated
 
   ClauseGen(const PredDecl &P, const ProcMode &PM, std::string Base) : P(P), PM(PM), Base(std::move(Base)) {}
 
@@ -180,6 +530,8 @@ public:
     for (auto &B : G->Branches) {
       if (B.Chan) {
         slotTerm(B.Chan);
+      }
+      if (B.Msg) {
         slotTerm(B.Msg);
       }
       slotGoal(B.Body);
@@ -192,7 +544,8 @@ public:
 
   void slotBarriers(const GoalP &G) {
     if (G->K == Goal::ITE || G->K == Goal::Not || G->K == Goal::Assume) {
-      BarrierSlots[G.get()] = NSlots++;
+      BarrierSlots[G.get()] = NSlots++; // and the next one: see conditionMark
+      NSlots += G->K != Goal::Assume && mustSettle(G);
     }
     for (auto &S : G->Sub) {
       slotBarriers(S);
@@ -217,16 +570,71 @@ public:
   struct SavedIP {
     IRBuilderBase::InsertPoint IP;
     Value *Frame;
+    DISubprogram *Sub;
+    DebugLoc Loc;
+    State St;
   };
   SavedIP enter(Function *F) {
-    SavedIP S{Builder.saveIP(), Frame};
+    SavedIP S{Builder.saveIP(), Frame, Sub, Builder.getCurrentDebugLocation(), St};
+    unsigned Line = S.Loc ? S.Loc.getLine() : 0;
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
     Frame = F->getArg(0);
+    debugFunction(F, Line, " (continued)");
+    at(Line);
     return S;
   }
   void leave(const SavedIP &S) {
     Builder.restoreIP(S.IP);
     Frame = S.Frame;
+    Sub = S.Sub;
+    St = S.St;
+    Builder.SetCurrentDebugLocation(S.Loc);
+  }
+
+  // ---- debug information ---------------------------------------------------
+
+  // What follows comes from this line
+  void at(int Line) {
+    if (Sub && Line > 0) {
+      Builder.SetCurrentDebugLocation(DILocation::get(TheContext, Line, 0, Sub));
+    }
+  }
+
+  // The name in the program: not for variables that the compiler has made
+  static std::string sourceName(const std::string &V) {
+    std::string N = V.substr(0, V.find('$'));
+    return N.empty() || N[0] == '_' || N.rfind("V__", 0) == 0 ? "" : N;
+  }
+
+  // Describe F, whose frame is in Frame, at the start of its entry block
+  void debugFunction(Function *F, int Line, const char *Suffix) {
+    if (!Dbg) {
+      return;
+    }
+    Builder.SetCurrentDebugLocation(DebugLoc());
+    DIFile *File = Dbg->file(Cl->File);
+    Sub = Dbg->B.createFunction(File, P.Name + "/" + std::to_string(P.arity()) + Suffix, F->getName(), File, Line,
+                                Dbg->FnTy, Line, DINode::FlagPrototyped,
+                                DISubprogram::SPFlagDefinition | DISubprogram::SPFlagLocalToUnit);
+    F->setSubprogram(Sub);
+    Value *Addr = Builder.CreateAlloca(ptrTy(), nullptr, "frame.addr");
+    Builder.CreateStore(Frame, Addr);
+    DILocation *Loc = DILocation::get(TheContext, Line, 0, Sub);
+    auto Declare = [&](const std::string &Name, DIType *T, ArrayRef<uint64_t> Expr) {
+      DILocalVariable *V = Dbg->B.createAutoVariable(Sub, Name, File, Line, T, true);
+      Dbg->B.insertDeclare(Addr, V, Dbg->B.createExpression(Expr), Loc, Builder.GetInsertBlock());
+    };
+    Declare("__frame", Dbg->FrameTy, {});
+    std::set<std::string> Seen;
+    for (auto &S : Slots) {
+      std::string N = sourceName(S.first);
+      if (N.empty() || !Seen.insert(N).second) {
+        continue;
+      }
+      auto T = Cl->VarTypes.find(S.first);
+      Declare(N, T == Cl->VarTypes.end() ? Dbg->TermTy : Dbg->type(T->second->str()),
+              {dwarf::DW_OP_deref, dwarf::DW_OP_plus_uconst, 8 * (uint64_t)S.second});
+    }
   }
 
   BasicBlock *retZeroBlock() {
@@ -268,18 +676,30 @@ public:
     }
     case Next::Fn:
       return Builder.CreateCall(N.F, {Frame});
-    case Next::Ret1:
+    default:
       return i64c(1);
     }
-    return i64c(0);
   }
 
-  void emitNext(const Next &N) { Builder.CreateRet(callNext(N)); }
+  void emitNext(const Next &N) {
+    if (N.K == Next::Native) {
+      nativeReturn();
+      return;
+    }
+    Builder.CreateRet(callNext(N));
+  }
 
-  // pi x\ G: x is a new constant
+  // pi x\ G: x is a new constant. The variables of the clause are older.
   void freshConstants(const GoalP &G) {
+    std::set<std::string> New;
+    newVarsOf(G, New);
+    for (auto &V : Slots) {
+      if (!New.count(V.first) && unused(V.first)) {
+        term(V.first);
+      }
+    }
     for (auto &V : G->Vars) {
-      Builder.CreateStore(Builder.CreateCall(rt("k_fresh")), slotAddr(Slots.at(V)));
+      setTerm(V, Builder.CreateCall(rt("doxa_fresh")));
     }
   }
 
@@ -290,7 +710,7 @@ public:
       return ConstantPointerNull::get(ptrTy());
     }
     ArrayType *T = ArrayType::get(ptrTy(), Vs.size());
-    Value *A = Builder.CreateAlloca(T);
+    Value *A = Allocas ? IRBuilder<>(Allocas, Allocas->begin()).CreateAlloca(T) : Builder.CreateAlloca(T);
     for (size_t I = 0; I < Vs.size(); ++I) {
       Builder.CreateStore(Vs[I], Builder.CreateConstInBoundsGEP2_32(T, A, 0, I));
     }
@@ -300,13 +720,13 @@ public:
   Value *build(const TermP &T) {
     switch (T->K) {
     case Term::Var:
-      return loadPtrSlot(Slots.at(T->Name));
+      return term(T->Name);
     case Term::Int:
-      return Builder.CreateCall(rt("k_int"), {i64c(T->I)});
+      return Builder.CreateCall(rt("doxa_int"), {i64c(T->I)});
     case Term::Float:
-      return Builder.CreateCall(rt("k_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
+      return Builder.CreateCall(rt("doxa_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
     case Term::String:
-      return Builder.CreateCall(rt("k_string"), {cstr(T->Name)});
+      return Builder.CreateCall(rt("doxa_string"), {cstr(T->Name)});
     case Term::Functor:
       break;
     }
@@ -319,8 +739,8 @@ public:
       Function *Cps = CpsOf(F, T->ProcIx);
       Function *Dir = DirectOf(F, T->ProcIx);
       Value *DirV = Dir ? (Value *)Dir : (Value *)ConstantPointerNull::get(ptrTy());
-      return Builder.CreateCall(rt("k_closure"), {Cps, DirV, i32c((int)F->arity()),
-                                                  i32c((int)Args.size()), array(Args)});
+      return Builder.CreateCall(rt("doxa_closure"), {Cps, DirV, i32c((int)F->arity()),
+                                                     i32c((int)Args.size()), array(Args), i32c(closureKind(F))});
     }
     if (T->R == Term::RFunc || T->R == Term::RApply || T->R == Term::RLambda) {
       LogErrorAt(P.File, T->Line, "internal error: unflattened term " + T->str());
@@ -328,16 +748,724 @@ public:
     std::string Name = T->Ct ? T->Ct->Name : T->Name;
     int Tag = T->Ct ? T->Ct->Index : 0;
     if (Args.empty()) {
-      return Builder.CreateCall(rt("k_atom"), {cstr(Name), i32c(Tag)});
+      return Builder.CreateCall(rt("doxa_atom"), {cstr(Name), i32c(Tag)});
     }
-    return Builder.CreateCall(rt("k_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
+    return Builder.CreateCall(rt("doxa_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
   }
 
-  void branchOn(Value *Ok, BasicBlock *Fail) {
-    Function *F = Builder.GetInsertBlock()->getParent();
-    BasicBlock *Cont = BasicBlock::Create(TheContext, "ok", F);
-    Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Cont, Fail);
+  BasicBlock *newBlock(const char *Name) {
+    return BasicBlock::Create(TheContext, Name, Builder.GetInsertBlock()->getParent());
+  }
+
+  // A goal fails here: where to go
+  BasicBlock *failTo(BasicBlock *Fail) {
+    auto It = Clean.find(Fail);
+    return It != Clean.end() && St.Binds == It->second.first ? It->second.second : Fail;
+  }
+
+  void branchIf(Value *Ok, BasicBlock *Fail) {
+    BasicBlock *Cont = newBlock("ok");
+    Fail = failTo(Fail);
+    Builder.CreateCondBr(Ok, Cont, Fail);
     Builder.SetInsertPoint(Cont);
+  }
+
+  // On the result of a call that may have bound variables
+  void branchOn(Value *Ok, BasicBlock *Fail) {
+    ++St.Binds;
+    branchIf(Builder.CreateICmpNE(Ok, i32c(0)), Fail);
+  }
+
+  // Run F if an equation has been delayed since the program began
+  template <class Fn> void ifDelayed(Fn F) {
+    BasicBlock *Yes = newBlock("delayed"), *No = newBlock("none.delayed");
+    Value *D = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_delayed", i32Ty()));
+    Builder.CreateCondBr(Builder.CreateICmpNE(D, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(Yes);
+    F();
+    Builder.CreateBr(No);
+    Builder.SetInsertPoint(No);
+  }
+
+  // Before a condition: where the trail is, for doxa_settled. 0 if nothing has
+  // been delayed so far: then all is newer.
+  Value *conditionMark() {
+    BasicBlock *Before = Builder.GetInsertBlock(), *At = nullptr;
+    Value *M = nullptr;
+    ifDelayed([&] {
+      M = Builder.CreateCall(rt("doxa_mark"));
+      At = Builder.GetInsertBlock();
+    });
+    PHINode *P = Builder.CreatePHI(i64Ty(), 2);
+    P->addIncoming(i64c(0), Before);
+    P->addIncoming(M, At);
+    return P;
+  }
+
+  // After it: go to Fail if an equation delayed in it has no solution
+  void settled(Value *Mark, BasicBlock *Fail) {
+    ifDelayed([&] { branchOn(Builder.CreateCall(rt("doxa_settled"), {Mark}), Fail); });
+  }
+
+  // The same in the continuation of a condition: go back to it
+  void settledIn(Function *F, unsigned Slot) {
+    BasicBlock *Back = BasicBlock::Create(TheContext, "unsolved", F);
+    ifDelayed([&] {
+      BasicBlock *Go = newBlock("settled");
+      Value *Ok = Builder.CreateCall(rt("doxa_settled"), {Builder.CreateLoad(i64Ty(), slotAddr(Slot))});
+      Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Go, Back);
+      Builder.SetInsertPoint(Go);
+    });
+    IRBuilder<>(Back).CreateRet(i64c(0));
+  }
+
+  void jump(BasicBlock *B) { Builder.CreateBr(failTo(B)); }
+
+  // What follows is not reached
+  void dead() {
+    Builder.SetInsertPoint(newBlock("dead"));
+    St.Dead = true;
+  }
+
+  // A block to go to when a goal fails from now on
+  BasicBlock *failBlock(const char *Name) {
+    BasicBlock *B = newBlock(Name);
+    if (!Dbg) {
+      Clean[B] = {St.Binds, newBlock(Name)};
+    }
+    return B;
+  }
+
+  // Go on at such a block, with the bindings since Mark undone
+  void failed(BasicBlock *B, Value *Mark) {
+    if (Dbg) {
+      Builder.SetInsertPoint(B);
+      Builder.CreateCall(rt("doxa_undo"), {Mark});
+      return;
+    }
+    BasicBlock *C = Clean.at(B).second;
+    Clean.erase(B); // a new block may get the same address
+    if (B->use_empty()) {
+      B->eraseFromParent();
+    } else {
+      Builder.SetInsertPoint(B);
+      Builder.CreateCall(rt("doxa_undo"), {Mark});
+      Builder.CreateBr(C);
+    }
+    Builder.SetInsertPoint(C);
+  }
+  static void dropMark(Value *Mark) {
+    if (Mark->use_empty()) {
+      cast<Instruction>(Mark)->eraseFromParent();
+    }
+  }
+
+  // ---- numbers -----------------------------------------------------------------
+
+  bool isNum(const std::string &V) const { return Nums.count(V) > 0; }
+  bool unused(const std::string &V) {
+    const Known &K = St.V[V];
+    return !Dbg && !K.Term && !K.Num;
+  }
+  bool unused(const TermP &T) { return T->K == Term::Var && unused(T->Name); }
+  bool known(const TermP &T) { // its number is known here
+    return T->K == Term::Int || T->K == Term::Float || (T->K == Term::Var && isNum(T->Name) && St.V[T->Name].Num);
+  }
+  char kindOf(const TermP &T) {
+    return T->K == Term::Int ? 'I' : T->K == Term::Float ? 'F' : T->K == Term::Var && isNum(T->Name) ? Nums.at(T->Name) : 0;
+  }
+
+  // The term of a variable
+  Value *term(const std::string &V) {
+    if (!Dbg && !St.V[V].Term) {
+      Known &K = St.V[V];
+      Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("doxa_var"));
+      Builder.CreateStore(T, slotAddr(Slots.at(V)));
+      K.Term = true;
+    }
+    return loadPtrSlot(Slots.at(V));
+  }
+
+  Value *makeNum(Value *X, char K) { return Builder.CreateCall(rt(K == 'I' ? "doxa_int" : "doxa_float"), {X}); }
+  Value *loadNum(const std::string &V) { return Builder.CreateLoad(numTy(Nums.at(V)), slotAddr(NumSlots.at(V))); }
+  void setNum(const std::string &V, Value *X) {
+    Builder.CreateStore(X, slotAddr(NumSlots.at(V)));
+    St.V[V].Num = true;
+  }
+  void setTerm(const std::string &V, Value *T) {
+    Builder.CreateStore(T, slotAddr(Slots.at(V)));
+    St.V[V].Term = true;
+  }
+
+  // The fields of doxaTerm that are read here: see the layout in runtime/rt.h
+  Value *hasTag(Value *T, char K) {
+    return Builder.CreateICmpEQ(Builder.CreateLoad(i32Ty(), T), i32c(K == 'I' ? 1 : 2));
+  }
+  Value *payload(Value *T, char K) {
+    return Builder.CreateLoad(numTy(K), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, 16));
+  }
+
+  // The number of a term; an error at run time if it is not one
+  Value *force(Value *T, char K) {
+    BasicBlock *Fast = newBlock("num"), *Slow = newBlock("num.slow"), *Done = newBlock("num.ok");
+    Builder.CreateCondBr(hasTag(T, K), Fast, Slow);
+    Builder.SetInsertPoint(Fast);
+    Value *X = payload(T, K);
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Slow);
+    Value *Y = Builder.CreateCall(rt(K == 'I' ? "doxa_int_value" : "doxa_float_value"), {T});
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Done);
+    PHINode *P = Builder.CreatePHI(numTy(K), 2);
+    P->addIncoming(X, Fast);
+    P->addIncoming(Y, Slow);
+    return P;
+  }
+
+  Value *num(const TermP &T, char K) {
+    if (T->K == Term::Int && K == 'I') {
+      return i64c(T->I);
+    }
+    if (T->K == Term::Float && K == 'F') {
+      return ConstantFP::get(numTy('F'), T->F);
+    }
+    if (T->K == Term::Var && isNum(T->Name)) {
+      if (!St.V[T->Name].Num) {
+        setNum(T->Name, force(term(T->Name), K));
+      }
+      return loadNum(T->Name);
+    }
+    return force(build(T), K);
+  }
+
+  // ---- taking terms apart ----------------------------------------------------------
+
+  Value *field(Value *T, llvm::Type *Ty, int Offset) {
+    return Builder.CreateLoad(Ty, Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, Offset));
+  }
+  Value *isStruct(Value *T) { return Builder.CreateICmpEQ(Builder.CreateLoad(i32Ty(), T), i32c(4)); }
+
+  static bool isCtor(const TermP &T) {
+    return T->K == Term::Functor && T->R == Term::RCtor && T->Ct;
+  }
+  static int functors(const TermP &T) {
+    int N = T->K == Term::Functor;
+    for (auto &A : T->Args) {
+      N += functors(A);
+    }
+    return N;
+  }
+
+  // Go to Struct if the term T is bound to a constructor, else to Other. The
+  // dereferenced term is the result, in both.
+  std::pair<Value *, Value *> split(Value *T, BasicBlock *Struct, BasicBlock *Other) {
+    BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("deref");
+    Builder.CreateCondBr(isStruct(T), Struct, Deref);
+    Builder.SetInsertPoint(Deref);
+    Value *D = Builder.CreateCall(rt("doxa_deref"), {T});
+    Builder.CreateCondBr(isStruct(D), Struct, Other);
+    Builder.SetInsertPoint(Struct);
+    PHINode *P = Builder.CreatePHI(ptrTy(), 2);
+    P->addIncoming(T, From);
+    P->addIncoming(D, Deref);
+    return {P, D};
+  }
+
+  // The term X = the number N
+  void matchNum(Value *X, Value *N, char K, BasicBlock *Fail) {
+    BasicBlock *Fast = newBlock("num"), *Slow = newBlock("num.slow"), *Done = newBlock("num.ok");
+    Builder.CreateCondBr(hasTag(X, K), Fast, Slow);
+    Builder.SetInsertPoint(Fast);
+    Value *Y = payload(X, K);
+    branchIf(K == 'I' ? Builder.CreateICmpEQ(Y, N) : Builder.CreateFCmpOEQ(Y, N), Fail);
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Slow);
+    branchOn(Builder.CreateCall(rt("doxa_unify"), {X, makeNum(N, K)}), Fail);
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Done);
+  }
+
+  // The term X = T
+  void match(Value *X, const TermP &T, BasicBlock *Fail) {
+    if (Dbg) {
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {X, build(T)}), Fail);
+    } else if (unused(T)) {
+      setTerm(T->Name, X);
+    } else if (known(T)) {
+      matchNum(X, num(T, kindOf(T)), kindOf(T), Fail);
+    } else if (isCtor(T) && functors(T) <= 8) { // the code for a larger one would be too long
+      BasicBlock *Struct = newBlock("bound"), *Other = newBlock("unbound");
+      State Before = St;
+      std::vector<Arm> Arms;
+      auto D = split(X, Struct, Other);
+      branchIf(Builder.CreateICmpEQ(field(D.first, i32Ty(), 8), i32c(T->Ct->Index)), Fail);
+      if (!T->Args.empty()) {
+        Value *Args = field(D.first, ptrTy(), 32);
+        std::vector<std::pair<Value *, TermP>> Parts;
+        for (size_t I = 0; I < T->Args.size(); ++I) {
+          const TermP &A = T->Args[I];
+          if (!unused(A) || Occurs[A->Name] > 1) { // else it occurs nowhere else
+            Parts.push_back({Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(ptrTy(), Args, I)), A});
+          }
+        }
+        for (auto &X : Parts) {
+          match(X.first, X.second, Fail);
+        }
+      }
+      endArm(Arms);
+      Builder.SetInsertPoint(Other);
+      St = Before;
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {D.second, build(T)}), Fail);
+      endArm(Arms);
+      Counts In;
+      countTerm(T, In);
+      join(Arms, In);
+    } else {
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {X, build(T)}), Fail);
+    }
+  }
+
+  // T = X, a number
+  void assign(const TermP &T, Value *X, char K, BasicBlock *Fail) {
+    if (known(T)) {
+      Value *Y = num(T, K);
+      branchIf(K == 'I' ? Builder.CreateICmpEQ(X, Y) : Builder.CreateFCmpOEQ(X, Y), Fail);
+      return;
+    }
+    if (T->K == Term::Var && isNum(T->Name)) {
+      if (!unused(T->Name)) {
+        matchNum(term(T->Name), X, K, Fail);
+      }
+      setNum(T->Name, X);
+      return;
+    }
+    match(makeNum(X, K), T, Fail);
+  }
+
+  // An operation of runtime/builtins.cpp on numbers; false if it is another goal
+  bool arithmetic(const GoalP &G, BasicBlock *Fail) {
+    static const std::map<std::string, std::pair<char, const char *>> Ops = {
+        {"doxa_int_add", {'I', "+"}},    {"doxa_int_sub", {'I', "-"}},    {"doxa_int_mul", {'I', "*"}},
+        {"doxa_int_div", {'I', "/"}},    {"doxa_int_mod", {'I', "%"}},    {"doxa_int_neg", {'I', "~"}},
+        {"doxa_int_abs", {'I', "a"}},    {"doxa_int_min", {'I', "m"}},    {"doxa_int_max", {'I', "M"}},
+        {"doxa_int_lt", {'I', "<"}},     {"doxa_int_gt", {'I', ">"}},     {"doxa_int_le", {'I', "l"}},
+        {"doxa_int_ge", {'I', "g"}},     {"doxa_float_add", {'F', "+"}},  {"doxa_float_sub", {'F', "-"}},
+        {"doxa_float_mul", {'F', "*"}},  {"doxa_float_div", {'F', "/"}},  {"doxa_float_neg", {'F', "~"}},
+        {"doxa_float_abs", {'F', "a"}},  {"doxa_float_min", {'F', "m"}},  {"doxa_float_max", {'F', "M"}},
+        {"doxa_float_sqrt", {'F', "s"}}, {"doxa_float_lt", {'F', "<"}},   {"doxa_float_gt", {'F', ">"}},
+        {"doxa_float_le", {'F', "l"}},   {"doxa_float_ge", {'F', "g"}},   {"doxa_int_to_float", {'I', "r"}},
+    };
+    auto It = Dbg ? Ops.end() : Ops.find(G->Pred->Foreign);
+    if (It == Ops.end()) {
+      return false;
+    }
+    char K = It->second.first, Op = *It->second.second;
+    bool Int = K == 'I';
+    auto &B = Builder;
+    if (Op == '/' && !known(G->Args[0])) {
+      Value *D = num(G->Args[1], K); // a division by zero is reported first
+      B.CreateCall(rt(Int ? "doxa_idiv" : "doxa_fdiv"), {Constant::getNullValue(numTy(K)), D});
+    }
+    Value *X = num(G->Args[0], K), *R = nullptr;
+    if (Op == '~' || Op == 'a' || Op == 's' || Op == 'r') {
+      switch (Op) {
+      case '~': R = Int ? B.CreateNeg(X) : B.CreateFNeg(X); break;
+      case 'a':
+        R = Int ? B.CreateSelect(B.CreateICmpSLT(X, i64c(0)), B.CreateNeg(X), X)
+                : (Value *)B.CreateUnaryIntrinsic(Intrinsic::fabs, X);
+        break;
+      case 's': R = B.CreateUnaryIntrinsic(Intrinsic::sqrt, X); break;
+      default: R = B.CreateSIToFP(X, numTy('F')); K = 'F';
+      }
+      assign(G->Args[1], R, K, Fail);
+      return true;
+    }
+    Value *Y = num(G->Args[1], K);
+    auto Less = [&](Value *P, Value *Q) { return Int ? B.CreateICmpSLT(P, Q) : B.CreateFCmpOLT(P, Q); };
+    auto LessEq = [&](Value *P, Value *Q) { return Int ? B.CreateICmpSLE(P, Q) : B.CreateFCmpOLE(P, Q); };
+    switch (Op) {
+    case '<': branchIf(Less(X, Y), Fail); return true;
+    case '>': branchIf(Less(Y, X), Fail); return true;
+    case 'l': branchIf(LessEq(X, Y), Fail); return true;
+    case 'g': branchIf(LessEq(Y, X), Fail); return true;
+    case '+': R = Int ? B.CreateAdd(X, Y) : B.CreateFAdd(X, Y); break;
+    case '-': R = Int ? B.CreateSub(X, Y) : B.CreateFSub(X, Y); break;
+    case '*': R = Int ? B.CreateMul(X, Y) : B.CreateFMul(X, Y); break;
+    case 'm': R = B.CreateSelect(Less(Y, X), Y, X); break;
+    case 'M': R = B.CreateSelect(Less(X, Y), Y, X); break;
+    case '/':
+      if (auto *C = dyn_cast<ConstantInt>(Y); C && C->getSExtValue() > 0) {
+        R = B.CreateSDiv(X, Y);
+      } else {
+        R = B.CreateCall(rt(Int ? "doxa_idiv" : "doxa_fdiv"), {X, Y});
+      }
+      break;
+    default:
+      if (auto *C = dyn_cast<ConstantInt>(Y); C && C->getSExtValue() > 0) {
+        Value *M = B.CreateSRem(X, Y);
+        R = B.CreateSelect(B.CreateICmpSLT(M, i64c(0)), B.CreateAdd(M, Y), M);
+      } else {
+        R = B.CreateCall(rt("doxa_imod"), {X, Y});
+      }
+    }
+    assign(G->Args[2], R, K, Fail);
+    return true;
+  }
+
+  // ---- branches that meet again --------------------------------------------------
+
+  struct Arm {
+    BasicBlock *B;
+    State S;
+  };
+  void endArm(std::vector<Arm> &Arms) {
+    if (St.Dead) {
+      Builder.CreateUnreachable();
+    } else {
+      Arms.push_back({Builder.GetInsertBlock(), St});
+    }
+  }
+
+  // Go on after the arms of G. What every arm knows is still known; a variable
+  // that is needed later and for which they know different things becomes a term.
+  void join(std::vector<Arm> &Arms, const GoalP &G) {
+    Counts In;
+    countGoal(G, In);
+    join(Arms, In);
+  }
+  void join(std::vector<Arm> &Arms, Counts &In) {
+    if (Arms.empty()) {
+      dead();
+      return;
+    }
+    State R;
+    for (Arm &A : Arms) {
+      R.Binds = std::max(R.Binds, A.S.Binds);
+    }
+    for (auto &N : Slots) {
+      if (Dbg) {
+        break;
+      }
+      const std::string &V = N.first;
+      bool Term = true, Num = true, Used = false;
+      for (Arm &A : Arms) {
+        Known K = A.S.V[V];
+        Term &= K.Term;
+        Num &= K.Num;
+        Used |= K.Term || K.Num;
+      }
+      if (!Term && !Num && Used && Occurs[V] > In[V]) {
+        for (Arm &A : Arms) {
+          Builder.SetInsertPoint(A.B);
+          St = A.S;
+          term(V);
+          A.S = St;
+        }
+        Term = true;
+      }
+      R.V[V] = {Term, Num};
+    }
+    BasicBlock *J = newBlock("join");
+    for (Arm &A : Arms) {
+      Builder.SetInsertPoint(A.B);
+      Builder.CreateBr(J);
+    }
+    Builder.SetInsertPoint(J);
+    St = R;
+  }
+
+  // Before G is compiled into functions of its own, or the goals after it:
+  // the unused variables that they share must exist
+  void settle(const GoalP &G, bool All) {
+    Counts In;
+    countGoal(G, In);
+    for (auto &N : Slots) {
+      int C = In[N.first];
+      if (C && unused(N.first) && (All || Occurs[N.first] > C)) {
+        term(N.first);
+      }
+    }
+  }
+  void makeTerms(const GoalP &G) {
+    Counts In;
+    countGoal(G, In);
+    for (auto &V : In) {
+      if (!Dbg) {
+        term(V.first);
+      }
+    }
+  }
+
+  // ---- calls of native entries ---------------------------------------------------
+
+  Native *nativeFor(const GoalP &G) {
+    if (Dbg || G->K != Goal::Call || !G->Pred || !G->Pred->Foreign.empty() || !isInline(G)) {
+      return nullptr;
+    }
+    Native *N = NativeFor(G->Pred, G->ModeIx);
+    for (size_t I = 0; N && I < G->Args.size(); ++I) {
+      const TermP &A = G->Args[I];
+      if (N->In[I] && !known(A) && !(A->K == Term::Var && isNum(A->Name) && !unused(A->Name))) {
+        return nullptr;
+      }
+    }
+    return N;
+  }
+
+  // Are the numbers that N needs known? (else testInputs)
+  bool inputsKnown(const GoalP &G, const Native &N) {
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      if (N.In[I] && !known(G->Args[I])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  void testInputs(const GoalP &G, const Native &N, BasicBlock *NotNumbers) {
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      const TermP &A = G->Args[I];
+      if (!N.In[I] || known(A)) {
+        continue;
+      }
+      Value *T = loadPtrSlot(Slots.at(A->Name));
+      BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("in.deref"), *Yes = newBlock("in.num");
+      Builder.CreateCondBr(hasTag(T, N.In[I]), Yes, Deref);
+      Builder.SetInsertPoint(Deref);
+      Value *D = Builder.CreateCall(rt("doxa_deref"), {T});
+      Builder.CreateCondBr(hasTag(D, N.In[I]), Yes, NotNumbers);
+      Builder.SetInsertPoint(Yes);
+      PHINode *P = Builder.CreatePHI(ptrTy(), 2);
+      P->addIncoming(T, From);
+      P->addIncoming(D, Deref);
+      setNum(A->Name, payload(P, N.In[I]));
+    }
+  }
+
+  // $n can be called if its results go to variables that nothing has used
+  bool canReturn(const GoalP &G, const Native &N) {
+    if (!N.N) {
+      return false;
+    }
+    Counts C;
+    for (auto &A : G->Args) {
+      countTerm(A, C);
+    }
+    for (int I : N.Outs) {
+      const TermP &A = G->Args[I];
+      if (!unused(A) || (N.Kind[I] != 'T' && !isNum(A->Name)) || C[A->Name] > 1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  CallInst *nativeCall(const GoalP &G, const Native &N, bool Return) {
+    std::vector<Value *> Vs;
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      if (Return && std::count(N.Outs.begin(), N.Outs.end(), (int)I)) {
+        continue;
+      }
+      Vs.push_back(N.In[I] ? num(G->Args[I], N.In[I]) : build(G->Args[I]));
+    }
+    ++St.Binds;
+    CallInst *C = Builder.CreateCall(Return ? N.N : N.B, Vs);
+    C->setCallingConv(CallingConv::Tail);
+    return C;
+  }
+
+  // Call N, finish what it may have left to do, and take its results
+  void callNative(const GoalP &G, const Native &N, BasicBlock *Fail) {
+    bool Return = canReturn(G, N);
+    CallInst *C = nativeCall(G, N, Return);
+    Value *Status = Return ? Builder.CreateExtractValue(C, 0) : C;
+    std::vector<Value *> Rs;
+    for (size_t I = 0; Return && I < N.Outs.size(); ++I) {
+      Rs.push_back(Builder.CreateExtractValue(C, (unsigned)I + 1));
+    }
+    BasicBlock *From = Builder.GetInsertBlock();
+    BasicBlock *Ok = newBlock("called"), *Not = newBlock("call.not"), *Pending = newBlock("call.pending");
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(1)), Ok, Not);
+    Builder.SetInsertPoint(Not);
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(2)), Pending, failTo(Fail));
+    Builder.SetInsertPoint(Pending);
+    branchOn(Builder.CreateCall(rt("doxa_run_pending")), Fail);
+    std::vector<Value *> Ps;
+    for (size_t I = 0; I < Rs.size(); ++I) {
+      if (N.Kind[N.Outs[I]] == 'T') {
+        Ps.push_back(Rs[I]);
+        continue;
+      }
+      Value *Bits = Builder.CreateBitCast(Rs[I], i64Ty());
+      Ps.push_back(force(Builder.CreateIntToPtr(Bits, ptrTy()), N.Kind[N.Outs[I]]));
+    }
+    BasicBlock *Last = Builder.GetInsertBlock();
+    Builder.CreateBr(Ok);
+    Builder.SetInsertPoint(Ok);
+    std::vector<PHINode *> Phis;
+    for (size_t I = 0; I < Rs.size(); ++I) {
+      PHINode *P = Builder.CreatePHI(Rs[I]->getType(), 2);
+      P->addIncoming(Rs[I], From);
+      P->addIncoming(Ps[I], Last);
+      Phis.push_back(P);
+    }
+    for (size_t I = 0; I < Rs.size(); ++I) {
+      const std::string &V = G->Args[N.Outs[I]]->Name;
+      N.Kind[N.Outs[I]] == 'T' ? setTerm(V, Phis[I]) : setNum(V, Phis[I]);
+    }
+  }
+
+  void plainCall(const GoalP &G, BasicBlock *Fail) {
+    Value *Args = callArgs(G, 0);
+    branchOn(Builder.CreateCall(DirectOf(G->Pred, G->ModeIx), {Args}), Fail);
+  }
+
+  void inlineCall(const GoalP &G, BasicBlock *Fail) {
+    Native *N = nativeFor(G);
+    if (!N) {
+      plainCall(G, Fail);
+      return;
+    }
+    if (inputsKnown(G, *N)) {
+      callNative(G, *N, Fail);
+      return;
+    }
+    State Before = St;
+    BasicBlock *NotNumbers = newBlock("in.terms");
+    testInputs(G, *N, NotNumbers);
+    std::vector<Arm> Arms;
+    callNative(G, *N, Fail);
+    endArm(Arms);
+    Builder.SetInsertPoint(NotNumbers);
+    St = Before;
+    plainCall(G, Fail);
+    endArm(Arms);
+    join(Arms, G);
+  }
+
+  Value *recordTail(const GoalP &G) {
+    Value *Args = callArgs(G, 0);
+    return Builder.CreateCall(rt("doxa_tail"), {TailOf(G->Pred, G->ModeIx), Args, i32c((int)G->Args.size())});
+  }
+
+  // G is the last goal of a procedure with a direct entry (Next::Tail)
+  void lastCall(const GoalP &G) {
+    Native *N = nativeFor(G);
+    if (N) {
+      BasicBlock *NotNumbers = nullptr;
+      State Before = St;
+      if (!inputsKnown(G, *N)) {
+        NotNumbers = newBlock("in.terms");
+        testInputs(G, *N, NotNumbers);
+      }
+      // what it leaves to do is left to our caller
+      bool Return = canReturn(G, *N);
+      CallInst *C = nativeCall(G, *N, Return);
+      Builder.CreateRet(Builder.CreateZExt(Return ? Builder.CreateExtractValue(C, 0) : C, i64Ty()));
+      if (!NotNumbers) {
+        return;
+      }
+      Builder.SetInsertPoint(NotNumbers);
+      St = Before;
+    }
+    Builder.CreateRet(recordTail(G));
+  }
+
+  // ---- native entries --------------------------------------------------------------
+
+  llvm::Type *nativeTy() { return Builder.GetInsertBlock()->getParent()->getReturnType(); }
+
+  void retNative(Value *Status, const std::vector<Value *> &Rs) {
+    if (!nativeTy()->isStructTy()) {
+      Builder.CreateRet(Status);
+      return;
+    }
+    Value *R = Builder.CreateInsertValue(PoisonValue::get(nativeTy()), Status, 0);
+    for (size_t I = 0; I < Rs.size(); ++I) {
+      R = Builder.CreateInsertValue(R, Rs[I], (unsigned)I + 1);
+    }
+    Builder.CreateRet(R);
+  }
+
+  void missing(size_t I) {
+    if (!St.Dead) {
+      MissingIx.insert(I);
+    }
+  }
+
+  void nativeReturn() {
+    std::vector<Value *> Rs;
+    for (size_t I = 0; I < Results.size(); ++I) {
+      if (ResultKinds[I] == 'T') {
+        Rs.push_back(build(Results[I]));
+      } else if (known(Results[I])) {
+        Rs.push_back(num(Results[I], ResultKinds[I]));
+      } else {
+        missing(I);
+        Rs.push_back(Constant::getNullValue(numTy(ResultKinds[I])));
+      }
+    }
+    retNative(i32c(1), Rs);
+  }
+
+  // G is the last goal of a native entry: jump to another one if it returns
+  // what we return, else leave the call to our caller
+  void lastNativeCall(const GoalP &G) {
+    Native *N = nativeFor(G);
+    BasicBlock *NotNumbers = nullptr;
+    State Before = St;
+    if (N && !inputsKnown(G, *N)) {
+      NotNumbers = newBlock("in.terms");
+      testInputs(G, *N, NotNumbers);
+    }
+    auto Same = [&](const TermP &A, const TermP &B) {
+      return A->K == Term::Var && B->K == Term::Var && A->Name == B->Name;
+    };
+    bool Return = N && !Results.empty() && canReturn(G, *N);
+    bool Jump = N && (Results.empty() || (Return && Results.size() == N->Outs.size()));
+    for (size_t I = 0; Jump && I < Results.size(); ++I) {
+      Jump = Same(Results[I], G->Args[N->Outs[I]]) && ResultKinds[I] == N->Kind[N->Outs[I]];
+    }
+    if (Jump) {
+      CallInst *C = nativeCall(G, *N, Return);
+      C->setTailCallKind(CallInst::TCK_MustTail);
+      Builder.CreateRet(C);
+    } else {
+      // to return a term is not worth a call that is not a jump
+      for (size_t I = 0; N && I < Results.size(); ++I) {
+        if (ResultKinds[I] == 'T') {
+          missing(I);
+        }
+      }
+      leaveCall(G, Return ? N : nullptr);
+    }
+    if (NotNumbers) {
+      Builder.SetInsertPoint(NotNumbers);
+      St = Before;
+      leaveCall(G, nullptr);
+    }
+  }
+
+  // N: an entry that returns the numbers among its arguments
+  void leaveCall(const GoalP &G, Native *N) {
+    std::vector<Value *> Rs;
+    for (size_t I = 0; I < Results.size(); ++I) {
+      const TermP &R = Results[I];
+      if (ResultKinds[I] == 'T') {
+        Rs.push_back(build(R));
+        continue;
+      }
+      bool Ok = known(R);
+      for (size_t J = 0; N && !Ok && J < N->Outs.size(); ++J) {
+        const TermP &A = G->Args[N->Outs[J]];
+        Ok = A->K == Term::Var && R->K == Term::Var && A->Name == R->Name;
+      }
+      if (!Ok) {
+        missing(I);
+      }
+      Value *Bits = Builder.CreatePtrToInt(build(R), i64Ty());
+      Rs.push_back(Builder.CreateBitCast(Bits, numTy(ResultKinds[I])));
+    }
+    retNative(Builder.CreateTrunc(recordTail(G), i32Ty()), Rs);
   }
 
   // ---- goals -------------------------------------------------------------------
@@ -351,30 +1479,67 @@ public:
   }
 
   void inlineGoal(const GoalP &G, BasicBlock *Fail) {
+    at(G->Line);
     switch (G->K) {
     case Goal::True:
       return;
-    case Goal::Fail: {
-      Builder.CreateBr(Fail);
-      Function *F = Builder.GetInsertBlock()->getParent();
-      Builder.SetInsertPoint(BasicBlock::Create(TheContext, "dead", F));
+    case Goal::Fail:
+      jump(Fail);
+      dead();
       return;
-    }
+    case Goal::NewVars:
+      for (auto &V : G->Vars) {
+        if (!Dbg) {
+          St.V[V] = Known();
+          continue;
+        }
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_var")), slotAddr(Slots.at(V)));
+      }
+      return;
     case Goal::Unify: {
+      if (!Dbg) {
+        for (int Side = 0; Side < 2; ++Side) {
+          const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
+          if (known(X) && kindOf(X)) {
+            assign(Y, num(X, kindOf(X)), kindOf(X), Fail);
+            return;
+          }
+        }
+        for (int Side = 0; Side < 2; ++Side) {
+          const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
+          Counts In;
+          countTerm(Y, In);
+          if (unused(X) && !In.count(X->Name)) {
+            setTerm(X->Name, build(Y)); // X is Y from now on
+            return;
+          }
+        }
+        for (int Side = 0; Side < 2; ++Side) {
+          const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
+          if (X->K == Term::Var) {
+            match(term(X->Name), Y, Fail);
+            return;
+          }
+        }
+      }
       Value *A = build(G->A), *B = build(G->B);
-      branchOn(Builder.CreateCall(rt("k_unify"), {A, B}), Fail);
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {A, B}), Fail);
       return;
     }
-    case Goal::Call: {
-      Value *Args = callArgs(G, 0);
-      Function *D = DirectOf(G->Pred, G->ModeIx);
-      branchOn(Builder.CreateCall(D, {Args}), Fail);
+    case Goal::Call:
+      if (!G->Pred->Foreign.empty() && arithmetic(G, Fail)) {
+        return;
+      }
+      inlineCall(G, Fail);
+      if (!Dbg && (G->Pred->Foreign == "doxa_error" || G->Pred->Foreign == "doxa_exit")) {
+        Builder.CreateUnreachable(); // they do not return
+        dead();
+      }
       return;
-    }
     case Goal::HOCall: {
       Value *C = build(G->Args[0]);
       Value *Args = callArgs(G, 1);
-      branchOn(Builder.CreateCall(rt("k_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
+      branchOn(Builder.CreateCall(rt(G->Name == "$apply" ? "doxa_apply" : "doxa_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
       return;
     }
     case Goal::Conj:
@@ -392,6 +1557,42 @@ public:
     case Goal::Not:
       negation(G, Fail);
       return;
+    case Goal::ITE: {
+      Value *Mark = Builder.CreateCall(rt("doxa_mark"));
+      Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
+      State Before = St;
+      BasicBlock *ElseB = failBlock("else");
+      std::vector<Arm> Arms;
+      inlineGoal(G->Sub[0], ElseB);
+      if (Begin) {
+        settled(Begin, ElseB);
+      }
+      inlineGoal(G->Sub[1], Fail);
+      endArm(Arms);
+      failed(ElseB, Mark);
+      dropMark(Mark);
+      St = Before;
+      inlineGoal(G->Sub[2], Fail);
+      endArm(Arms);
+      join(Arms, G);
+      return;
+    }
+    case Goal::Select: {
+      std::vector<Arm> Arms;
+      State Before;
+      SwitchInst *Sw = guards(G, Fail);
+      Before = St;
+      for (size_t I = 0; I < G->Branches.size(); ++I) {
+        BasicBlock *Case = newBlock("sel");
+        Sw->addCase(ConstantInt::get(i32Ty(), I), Case);
+        Builder.SetInsertPoint(Case);
+        St = Before;
+        inlineGoal(G->Branches[I].Body, Fail);
+        endArm(Arms);
+      }
+      join(Arms, G);
+      return;
+    }
     default:
       LogErrorAt(P.File, G->Line, "internal error: goal is not inline");
     }
@@ -400,28 +1601,38 @@ public:
   // not G: succeeds (undoing G's bindings) when G has no solution
   void negation(const GoalP &G, BasicBlock *Fail) {
     Function *F = Builder.GetInsertBlock()->getParent();
-    Value *Mark = Builder.CreateCall(rt("k_mark"));
+    Value *Mark = Builder.CreateCall(rt("doxa_mark"));
     std::vector<GoalP> Inner;
     flattenConj(G->Sub[0], Inner);
     bool AllInline = true;
     for (auto &S : Inner) {
       AllInline &= isInline(S);
     }
-    BasicBlock *Ok = BasicBlock::Create(TheContext, "not.ok", F);
-    BasicBlock *Bad = BasicBlock::Create(TheContext, "not.bad", F);
+    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
+    BasicBlock *Ok = failBlock("not.ok"), *Bad = failBlock("not.bad");
+    State Before = St;
     if (AllInline) {
       for (auto &S : Inner) {
         inlineGoal(S, Ok);
       }
-      Builder.CreateBr(Bad);
+      if (Begin) {
+        settled(Begin, Ok);
+      }
+      jump(Bad);
     } else {
       unsigned Slot = BarrierSlots.at(G.get());
-      Value *B = Builder.CreateCall(rt("k_barrier"));
+      Value *B = Builder.CreateCall(rt("doxa_barrier"));
       Builder.CreateStore(B, slotAddr(Slot));
       // The inner goal's success continuation returns the barrier
+      if (Begin) {
+        Builder.CreateStore(Begin, slotAddr(Slot + 1));
+      }
       Function *NegK = newFn("negk");
       {
         SavedIP S = enter(NegK);
+        if (Begin) {
+          settledIn(NegK, Slot + 1);
+        }
         Builder.CreateRet(Builder.CreateLoad(i64Ty(), slotAddr(Slot)));
         leave(S);
       }
@@ -438,17 +1649,18 @@ public:
       Builder.SetInsertPoint(Prop);
       Builder.CreateRet(St);
     }
-    Builder.SetInsertPoint(Bad);
-    Builder.CreateCall(rt("k_undo"), {Mark});
-    Builder.CreateBr(Fail);
-    Builder.SetInsertPoint(Ok);
-    Builder.CreateCall(rt("k_undo"), {Mark});
+    failed(Bad, Mark);
+    St = Before;
+    jump(Fail);
+    failed(Ok, Mark);
+    dropMark(Mark);
   }
 
   // Emit Gs[I..] followed by N in the current function. Ends with a return.
   void seq(std::vector<GoalP> Gs, size_t I, const Next &N, BasicBlock *Fail) {
     for (; I < Gs.size(); ++I) {
       const GoalP &G = Gs[I];
+      at(G->Line);
       if (G->K == Goal::Conj || G->K == Goal::Some) {
         std::vector<GoalP> Expanded;
         flattenConj(G, Expanded);
@@ -456,7 +1668,13 @@ public:
         seq(Expanded, 0, N, Fail);
         return;
       }
-      if (isInline(G)) {
+      bool Last = I + 1 == Gs.size() && (N.K == Next::Tail || N.K == Next::Native);
+      if (Last && G->K == Goal::Call && G->Pred && isInline(G) && TailOf(G->Pred, G->ModeIx)) {
+        N.K == Next::Tail ? lastCall(G) : lastNativeCall(G);
+        return;
+      }
+      // a last call may be inside these
+      if (isInline(G) && !(Last && (G->K == Goal::Pi || G->K == Goal::ITE || G->K == Goal::Select))) {
         inlineGoal(G, Fail);
         continue;
       }
@@ -472,19 +1690,26 @@ public:
       case Goal::Assume: {
         // D => G: push the assumed clauses for G; while the goals after the
         // implication run (outside its scope) the outer context is restored
+        settle(G, true);
         Next R = rest(Gs, I + 1, N);
         unsigned Slot = BarrierSlots.at(G.get());
-        Builder.CreateStore(Builder.CreateCall(rt("k_ctx_get")), slotAddr(Slot));
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_ctx_get")), slotAddr(Slot));
         for (auto &A : G->Assumed) {
-          Builder.CreateCall(rt("k_assume"), {cstr(A.Pred->id()), build(A.Closure)});
+          Value *Clause = build(A.Closure);
+          std::vector<Value *> Head;
+          for (auto &T : A.Keys) {
+            Head.push_back(T ? build(T) : ConstantPointerNull::get(ptrTy()));
+          }
+          Builder.CreateCall(rt("doxa_assume"), {cstr(A.Pred->id()), Clause, array(Head), i32c((int)Head.size()),
+                                                 i32c(A.Pred->IndexArg)});
         }
         Function *AK = newFn("assumek");
         {
           SavedIP S = enter(AK);
-          Value *Inside = Builder.CreateCall(rt("k_ctx_get"));
-          Builder.CreateCall(rt("k_ctx_set"), {loadPtrSlot(Slot)});
+          Value *Inside = Builder.CreateCall(rt("doxa_ctx_get"));
+          Builder.CreateCall(rt("doxa_ctx_set"), {loadPtrSlot(Slot)});
           Value *St = callNext(R);
-          Builder.CreateCall(rt("k_ctx_set"), {Inside});
+          Builder.CreateCall(rt("doxa_ctx_set"), {Inside});
           Builder.CreateRet(St);
           leave(S);
         }
@@ -495,12 +1720,13 @@ public:
         flattenConj(G->Sub[0], Body);
         Function *Inner = seqFn(Body, AN, "assume");
         Value *St = Builder.CreateCall(Inner, {Frame});
-        Builder.CreateCall(rt("k_ctx_set"), {loadPtrSlot(Slot)});
+        Builder.CreateCall(rt("doxa_ctx_set"), {loadPtrSlot(Slot)});
         Builder.CreateRet(St);
         return;
       }
       case Goal::Call:
       case Goal::HOCall: {
+        makeTerms(G);
         Next R = rest(Gs, I + 1, N);
         // the continuation: { R.F or the outer continuation, frame }
         Value *ContFn, *ContEnv;
@@ -526,12 +1752,13 @@ public:
           St = Builder.CreateCall(CpsOf(G->Pred, G->ModeIx), {callArgs(G, 0), Cont});
         } else {
           Value *C = build(G->Args[0]);
-          St = Builder.CreateCall(rt("k_call"), {C, callArgs(G, 1), i32c((int)G->Args.size() - 1), Cont});
+          St = Builder.CreateCall(rt("doxa_call"), {C, callArgs(G, 1), i32c((int)G->Args.size() - 1), Cont});
         }
         Builder.CreateRet(St);
         return;
       }
       case Goal::Disj: {
+        settle(G, false);
         Next R = rest(Gs, I + 1, N);
         std::vector<Function *> Bs;
         for (auto &B : G->Sub) {
@@ -539,7 +1766,7 @@ public:
           flattenConj(B, Body);
           Bs.push_back(seqFn(Body, R, "or"));
         }
-        Value *Mark = Builder.CreateCall(rt("k_mark"));
+        Value *Mark = Builder.CreateCall(rt("doxa_mark"));
         Function *F = Builder.GetInsertBlock()->getParent();
         for (size_t J = 0; J + 1 < Bs.size(); ++J) {
           Value *St = Builder.CreateCall(Bs[J], {Frame});
@@ -549,32 +1776,49 @@ public:
           Builder.SetInsertPoint(Ret);
           Builder.CreateRet(St);
           Builder.SetInsertPoint(Nx);
-          Builder.CreateCall(rt("k_undo"), {Mark});
+          Builder.CreateCall(rt("doxa_undo"), {Mark});
         }
         Builder.CreateRet(Builder.CreateCall(Bs.back(), {Frame}));
         return;
       }
       case Goal::ITE: {
+        if (I + 1 < Gs.size() || !isInline(G->Sub[0])) {
+          settle(G, !isInline(G->Sub[0]));
+        }
         ite(G, rest(Gs, I + 1, N), Fail);
         return;
       }
       case Goal::Select: {
+        if (I + 1 < Gs.size()) {
+          settle(G, false);
+        }
         select(G, rest(Gs, I + 1, N), Fail);
         return;
       }
       case Goal::ParConj: {
+        makeTerms(G); // the conjuncts use the same frame
         std::vector<Value *> Handles;
         for (auto &S : G->Sub) {
+          std::vector<std::string> Shared;
+          goalVars(S, Shared);
+          std::vector<Value *> Vs;
+          for (auto &V : Shared) {
+            Vs.push_back(loadPtrSlot(Slots.at(V)));
+          }
           std::vector<GoalP> Body;
           flattenConj(S, Body);
           Next One;
           One.K = Next::Ret1;
           Function *PF = seqFn(Body, One, "par");
-          Handles.push_back(Builder.CreateCall(rt("k_par_spawn"), {PF, Frame}));
+          Handles.push_back(Builder.CreateCall(rt("doxa_par_spawn"), {PF, Frame, i32c((int)Vs.size()), array(Vs)}));
         }
+        Value *Ok = nullptr; // the last join tells
         for (Value *H : Handles) {
-          Builder.CreateCall(rt("k_par_join"), {H});
+          Ok = Builder.CreateCall(rt("doxa_par_join"), {H});
         }
+        BasicBlock *Cont = BasicBlock::Create(TheContext, "par.ok", Builder.GetInsertBlock()->getParent());
+        Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Cont, Fail);
+        Builder.SetInsertPoint(Cont);
         continue;
       }
       default:
@@ -596,26 +1840,40 @@ public:
     for (auto &S : Cond) {
       CondInline &= isInline(S);
     }
-    Value *Mark = Builder.CreateCall(rt("k_mark"));
+    Value *Mark = Builder.CreateCall(rt("doxa_mark"));
+    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
     if (CondInline) {
-      BasicBlock *ElseB = BasicBlock::Create(TheContext, "else", F);
+      BasicBlock *ElseB = failBlock("else");
+      State Before = St;
       for (auto &S : Cond) {
         inlineGoal(S, ElseB);
       }
+      if (Begin) {
+        settled(Begin, ElseB);
+      }
       seq(Then, 0, R, Fail);
       Builder.SetInsertPoint(ElseB);
-      Builder.CreateCall(rt("k_undo"), {Mark});
+      St = Before;
+      at(G->Line);
+      failed(ElseB, Mark);
+      dropMark(Mark);
       seq(Else, 0, R, Fail);
       return;
     }
     unsigned Slot = BarrierSlots.at(G.get());
-    Value *B = Builder.CreateCall(rt("k_barrier"));
+    Value *B = Builder.CreateCall(rt("doxa_barrier"));
     Builder.CreateStore(B, slotAddr(Slot));
+    if (Begin) {
+      Builder.CreateStore(Begin, slotAddr(Slot + 1));
+    }
     Function *ThenF = seqFn(Then, R, "then");
     // On the first solution of the condition: run Then, then cut the condition
     Function *CondK = newFn("condk");
     {
       SavedIP S = enter(CondK);
+      if (Begin) {
+        settledIn(CondK, Slot + 1);
+      }
       Value *St = Builder.CreateCall(ThenF, {Frame});
       BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", CondK);
       BasicBlock *Cut = BasicBlock::Create(TheContext, "cut", CondK);
@@ -643,55 +1901,147 @@ public:
     Builder.SetInsertPoint(Prop);
     Builder.CreateRet(St);
     Builder.SetInsertPoint(ElseB);
-    Builder.CreateCall(rt("k_undo"), {Mark});
+    Builder.CreateCall(rt("doxa_undo"), {Mark});
     seq(Else, 0, R, Fail);
   }
 
-  void select(const GoalP &G, const Next &R, BasicBlock *Fail) {
-    Function *F = Builder.GetInsertBlock()->getParent();
+  // Wait for one of the guards of G: a switch whose cases are the branches
+  SwitchInst *guards(const GoalP &G, BasicBlock *Fail) {
     size_t N = G->Branches.size();
     std::vector<Value *> Chans, Msgs;
     ArrayType *KT = ArrayType::get(i32Ty(), N ? N : 1);
-    Value *Kinds = Builder.CreateAlloca(KT);
+    Value *Kinds = Allocas ? IRBuilder<>(Allocas, Allocas->begin()).CreateAlloca(KT) : Builder.CreateAlloca(KT);
     for (size_t I = 0; I < N; ++I) {
       const SelectBranch &B = G->Branches[I];
-      int K = B.K == SelectBranch::Recv ? 0 : B.K == SelectBranch::Send ? 1 : 2;
+      int K = B.K == SelectBranch::Recv ? 0 : B.K == SelectBranch::Send ? 1 : B.K == SelectBranch::Tau ? 2 : 3;
       Builder.CreateStore(i32c(K), Builder.CreateConstInBoundsGEP2_32(KT, Kinds, 0, I));
       if (B.Chan) {
         Chans.push_back(build(B.Chan));
         Msgs.push_back(build(B.Msg));
       } else {
         Chans.push_back(ConstantPointerNull::get(ptrTy()));
-        Msgs.push_back(ConstantPointerNull::get(ptrTy()));
+        Msgs.push_back(B.Msg ? build(B.Msg) : ConstantPointerNull::get(ptrTy()));
       }
     }
-    Value *Ix = Builder.CreateCall(rt("k_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
-    BasicBlock *Default = BasicBlock::Create(TheContext, "sel.none", F);
-    SwitchInst *Sw = Builder.CreateSwitch(Ix, Default, N);
-    for (size_t I = 0; I < N; ++I) {
-      BasicBlock *Case = BasicBlock::Create(TheContext, "sel", F);
+    Value *Ix = Builder.CreateCall(rt("doxa_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
+    ++St.Binds;
+    return Builder.CreateSwitch(Ix, failTo(Fail), N);
+  }
+
+  void select(const GoalP &G, const Next &R, BasicBlock *Fail) {
+    SwitchInst *Sw = guards(G, Fail);
+    State Before = St;
+    for (size_t I = 0; I < G->Branches.size(); ++I) {
+      BasicBlock *Case = newBlock("sel");
       Sw->addCase(ConstantInt::get(i32Ty(), I), Case);
       Builder.SetInsertPoint(Case);
+      St = Before;
       std::vector<GoalP> Body;
       flattenConj(G->Branches[I].Body, Body);
       seq(Body, 0, R, Fail);
     }
-    Builder.SetInsertPoint(Default);
-    Builder.CreateRet(i64c(0));
   }
 
   // ---- the clause function -----------------------------------------------------
 
-  Function *clause(const Clause &C, const GoalP &Body, int Index) {
+  // Which variables are numbers: by their type; those that the compiler has
+  // made have none, so by the arguments and equations where they occur
+  void findNums(const Clause &C, const GoalP &Body) {
+    for (auto &V : C.VarTypes) {
+      if (char K = numKind(V.second); K && Slots.count(V.first)) {
+        Nums[V.first] = K;
+      }
+    }
+    bool Changed = true;
+    auto Is = [&](const TermP &T, char K) {
+      if (K && T->K == Term::Var && Slots.count(T->Name) && Nums.insert({T->Name, K}).second) {
+        Changed = true;
+      }
+    };
+    std::function<void(const GoalP &)> Walk = [&](const GoalP &G) {
+      if (G->K == Goal::Unify) {
+        Is(G->A, kindOf(G->B));
+        Is(G->B, kindOf(G->A));
+      }
+      if (G->K == Goal::Call && G->Pred) {
+        for (size_t I = 0; I < G->Args.size(); ++I) {
+          Is(G->Args[I], numKind(G->Pred->ArgTypes[I]));
+        }
+      }
+      for (auto &S : G->Sub) {
+        Walk(S);
+      }
+      for (auto &B : G->Branches) {
+        Walk(B.Body);
+      }
+    };
+    while (Changed) {
+      Changed = false;
+      Walk(Body);
+    }
+  }
+
+  void layout(const Clause &C, const GoalP &Body) {
+    Cl = &C;
     for (auto &H : C.Head) {
       slotTerm(H);
+      countTerm(H, Occurs);
     }
     slotGoal(Body);
     slotBarriers(Body);
+    countGoal(Body, Occurs);
+    if (!Dbg) {
+      findNums(C, Body);
+      for (auto &V : Nums) {
+        NumSlots[V.first] = NSlots++;
+      }
+    }
     FrameTy = ArrayType::get(i64Ty(), NSlots);
+  }
+
+  // Compile the clause at this point, as a part of a native entry. Args: what
+  // it was given for each argument, null for those that it returns (Results)
+  void nativeClause(const Clause &C, const GoalP &Body, const std::vector<Value *> &Args, const Native &N,
+                    BasicBlock *Entry, BasicBlock *Fail) {
+    layout(C, Body);
+    Allocas = Entry;
+    Frame = IRBuilder<>(Entry, Entry->begin()).CreateAlloca(FrameTy, nullptr, "frame");
+    std::vector<bool> Done(C.Head.size());
+    for (size_t I = 0; I < C.Head.size(); ++I) {
+      const TermP &H = C.Head[I];
+      if (!Args[I]) {
+        Results.push_back(H);
+        ResultKinds.push_back(N.Kind[I]);
+        Done[I] = true;
+      } else if (unused(H)) {
+        N.In[I] && isNum(H->Name) ? setNum(H->Name, Args[I])
+                                  : setTerm(H->Name, N.In[I] ? makeNum(Args[I], N.In[I]) : Args[I]);
+        Done[I] = true;
+      }
+    }
+    for (size_t I = 0; I < C.Head.size(); ++I) {
+      if (Done[I]) {
+        continue;
+      }
+      if (N.In[I]) {
+        assign(C.Head[I], Args[I], N.In[I], Fail);
+      } else {
+        match(Args[I], C.Head[I], Fail);
+      }
+    }
+    std::vector<GoalP> Goals;
+    flattenConj(Body, Goals);
+    Next Nx;
+    Nx.K = Next::Native;
+    seq(Goals, 0, Nx, Fail);
+  }
+
+  // Tail: compile for the direct entry (the continuation is not used)
+  Function *clause(const Clause &C, const GoalP &Body, int Index, bool Tail) {
+    layout(C, Body);
 
     Function *F = Function::Create(cpsTy(), Function::InternalLinkage,
-                                   Base + ".clause" + std::to_string(Index), TheModule.get());
+                                   Base + ".clause" + std::to_string(Index) + (Dbg ? ".frame" : ""), TheModule.get());
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
     Frame = Builder.CreateAlloca(FrameTy, nullptr, "frame");
     Value *Args = F->getArg(0);
@@ -705,12 +2055,28 @@ public:
       if (H->K == Term::Var && !Direct.count(H->Name)) {
         Direct.insert(H->Name);
         Value *A = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), Args, I));
-        Builder.CreateStore(A, slotAddr(Slots[H->Name]));
+        setTerm(H->Name, A);
       }
     }
     for (auto &S : Slots) {
-      if (!Direct.count(S.first)) {
-        Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(S.second));
+      if (Dbg && !Direct.count(S.first)) {
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_var")), slotAddr(S.second));
+      }
+    }
+    if (Dbg) {
+      // The rest is a function of its own, so that a breakpoint on the
+      // predicate stops when the variables exist
+      Function *Body = Function::Create(contTy(), Function::InternalLinkage, Base + ".clause" + std::to_string(Index),
+                                        TheModule.get());
+      Builder.CreateRet(Builder.CreateCall(Body, {Frame}));
+      Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Body));
+      Frame = Body->getArg(0);
+      debugFunction(Body, C.Line, "");
+      at(C.Line);
+      // volatile: instructions that stay, for the line of the head. Two, since
+      // LLDB does not report a breakpoint that it reaches by stepping over one
+      for (int I = 0; I < 2; ++I) {
+        Args = Builder.CreateLoad(ptrTy(), slotAddr(0), true);
       }
     }
     BasicBlock *Fail = retZeroBlock();
@@ -722,11 +2088,14 @@ public:
         continue;
       }
       Value *A = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), Args, I));
-      branchOn(Builder.CreateCall(rt("k_unify"), {A, build(H)}), Fail);
+      match(A, H, Fail);
     }
     std::vector<GoalP> Goals;
     flattenConj(Body, Goals);
-    seq(Goals, 0, Next(), Fail);
+    Next N;
+    N.K = Tail ? Next::Tail : Next::OuterK;
+    seq(Goals, 0, N, Fail);
+    Builder.SetCurrentDebugLocation(DebugLoc());
     return F;
   }
 };
@@ -734,14 +2103,66 @@ public:
 class Generator {
 public:
   Program &Prog;
-  std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct;
+  std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct, TailFns;
+
+  std::map<std::pair<const PredDecl *, int>, Native> Natives;
+  std::vector<Constant *> Traced; // -g: the doxaTraceInfo of every predicate
 
   explicit Generator(Program &P) : Prog(P) {}
+
+  // ---- the tracer (doxac -g) ------------------------------------------------
+
+  // The description of P for the runtime (doxaTraceInfo); null if it is not traced
+  GlobalVariable *traceInfo(const PredDecl &P, bool Library) {
+    if (!Dbg || P.IsLambda) {
+      return nullptr;
+    }
+    StructType *T = StructType::get(TheContext, {i32Ty(), i32Ty(), i32Ty(), i32Ty(), ptrTy()});
+    Constant *Init = ConstantStruct::get(
+        T, {i32c(0), i32c((int)P.arity()), i32c(P.IsFunc), i32c(Library), cstr(P.Name)});
+    auto *G = new GlobalVariable(*TheModule, T, false, GlobalValue::InternalLinkage, Init, "trace." + P.id());
+    Traced.push_back(G);
+    return G;
+  }
+
+  // Go on in the first block if Info is switched on, else in the second
+  void ifTraced(GlobalVariable *Info, BasicBlock *Yes, BasicBlock *No) {
+    Value *On = Builder.CreateLoad(i32Ty(), Info); // its first field
+    Builder.CreateCondBr(Builder.CreateICmpNE(On, i32c(0)), Yes, No);
+  }
+
+  // F calls Trace(Info, G, its arguments...) if Info is switched on, else it
+  // jumps to G, which has the same type
+  void traceOr(GlobalVariable *Info, Function *F, Function *G, const char *Trace) {
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "traced", F), *No = BasicBlock::Create(TheContext, "plain", F);
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F, Yes));
+    ifTraced(Info, Yes, No);
+    std::vector<Value *> Args;
+    for (Argument &A : F->args()) {
+      Args.push_back(&A);
+    }
+    Builder.SetInsertPoint(No);
+    CallInst *C = Builder.CreateCall(G, Args);
+    C->setTailCallKind(CallInst::TCK_MustTail);
+    Builder.CreateRet(C);
+    Args.insert(Args.begin(), {Info, G});
+    Builder.SetInsertPoint(Yes);
+    Builder.CreateRet(Builder.CreateCall(rt(Trace), Args));
+  }
 
   Function *cpsOf(const PredDecl *P, int M) { return Cps.at({P, M}); }
   Function *directOf(const PredDecl *P, int M) {
     auto It = Direct.find({P, M});
     return It == Direct.end() ? nullptr : It->second;
+  }
+
+  Function *tailOf(const PredDecl *P, int M) {
+    auto It = TailFns.find({P, M});
+    return It == TailFns.end() ? nullptr : It->second;
+  }
+
+  Function *foreign(const PredDecl &P) {
+    return cast<Function>(TheModule->getOrInsertFunction(P.Foreign, directTy()).getCallee());
   }
 
   void declare(PredDecl &P) {
@@ -750,52 +2171,377 @@ public:
       Cps[{&P, PM.Index}] =
           Function::Create(cpsTy(), Function::InternalLinkage, N, TheModule.get());
       if (!P.Foreign.empty()) {
-        Direct[{&P, PM.Index}] = cast<Function>(
-            TheModule->getOrInsertFunction(P.Foreign, directTy()).getCallee());
+        Direct[{&P, PM.Index}] =
+            Dbg ? Function::Create(directTy(), Function::InternalLinkage, N + "$d", TheModule.get()) : foreign(P);
       } else if (atMostOne(PM.D)) {
         Direct[{&P, PM.Index}] =
             Function::Create(directTy(), Function::InternalLinkage, N + "$d", TheModule.get());
+        TailFns[{&P, PM.Index}] =
+            Function::Create(contTy(), Function::InternalLinkage, N + "$t", TheModule.get());
       }
     }
   }
 
-  void define(PredDecl &P) {
+  // Call the clauses in order until one returns a status, and return it
+  void tryClauses(const std::vector<Function *> &Clauses, Value *Args, Value *K) {
+    Function *F = Builder.GetInsertBlock()->getParent();
+    if (Clauses.empty()) {
+      Builder.CreateRet(i64c(0));
+    } else if (Clauses.size() == 1) {
+      Builder.CreateRet(Builder.CreateCall(Clauses[0], {Args, K}));
+    } else {
+      Value *Mark = Builder.CreateCall(rt("doxa_mark"));
+      for (size_t I = 0; I + 1 < Clauses.size(); ++I) {
+        Value *St = Builder.CreateCall(Clauses[I], {Args, K});
+        BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", F);
+        BasicBlock *Nx = BasicBlock::Create(TheContext, "next", F);
+        Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
+        Builder.SetInsertPoint(Ret);
+        Builder.CreateRet(St);
+        Builder.SetInsertPoint(Nx);
+        Builder.CreateCall(rt("doxa_undo"), {Mark});
+      }
+      Builder.CreateRet(Builder.CreateCall(Clauses.back(), {Args, K}));
+    }
+  }
+
+  // The procedure M of P has at most one solution, perhaps because its clauses
+  // have different constructors for an argument that the compiler takes for
+  // bound. A delayed equation may have left it unbound: that is an error, since
+  // the clauses after the first that fits would not be tried.
+  static void checkBound(const PredDecl &P, int M, const std::function<Value *(size_t)> &Arg) {
+    std::vector<size_t> Is;
+    for (size_t I = 0; MayDelay && I < P.arity(); ++I) {
+      if (P.Modes[M].Args[I].In && !numKind(P.ArgTypes[I]) &&
+          std::count_if(P.Clauses.begin(), P.Clauses.end(), [&](auto &C) { return C->Head[I]->K != Term::Var; }) > 1) {
+        Is.push_back(I);
+      }
+    }
+    if (Is.empty()) {
+      return;
+    }
+    Function *F = Builder.GetInsertBlock()->getParent();
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "delayed", F), *No = BasicBlock::Create(TheContext, "go", F);
+    Value *D = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_delayed", i32Ty()));
+    Builder.CreateCondBr(Builder.CreateICmpNE(D, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(Yes);
+    for (size_t I : Is) {
+      Builder.CreateCall(rt("doxa_needed"), {Arg(I)});
+    }
+    Builder.CreateBr(No);
+    Builder.SetInsertPoint(No);
+  }
+
+  // A procedure with at most one solution: its clauses return 0, 1 or a last
+  // call (2), which the direct entry performs in a loop. The CPS entry calls
+  // the direct one and continues once.
+  void atMostOnce(PredDecl &P, ProcMode &PM, Function *C, Function *Tail, const std::vector<Function *> &Clauses,
+                  GlobalVariable *Info) {
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Tail));
+    if (Info) {
+      BasicBlock *Yes = BasicBlock::Create(TheContext, "traced", Tail);
+      BasicBlock *Go = BasicBlock::Create(TheContext, "clauses", Tail);
+      ifTraced(Info, Yes, Go);
+      Builder.SetInsertPoint(Yes);
+      Builder.CreateCall(rt("doxa_trace_enter"), {Info, Tail->getArg(0)});
+      Builder.CreateBr(Go);
+      Builder.SetInsertPoint(Go);
+    }
+    checkBound(P, PM.Index, [&](size_t I) {
+      return Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(ptrTy(), Tail->getArg(0), I));
+    });
+    tryClauses(Clauses, Tail->getArg(0), ConstantPointerNull::get(ptrTy()));
+
+    Function *D = directOf(&P, PM.Index);
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", D));
+    Builder.CreateRet(Builder.CreateCall(rt("doxa_run"), {Tail, D->getArg(0)}));
+
+    callThenContinue(C, D);
+  }
+
+  // The CPS entry C of a procedure whose direct entry is D
+  void callThenContinue(Function *C, Function *D) {
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
+    Value *Ok = Builder.CreateCall(D, {C->getArg(0)});
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "yes", C);
+    BasicBlock *No = BasicBlock::Create(TheContext, "no", C);
+    Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(No);
+    Builder.CreateRet(i64c(0));
+    Builder.SetInsertPoint(Yes);
+    Value *K = C->getArg(1);
+    Value *Fn = Builder.CreateLoad(ptrTy(), K);
+    Value *Env = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), K, 1));
+    Builder.CreateRet(Builder.CreateCall(contTy(), Fn, {Env}));
+  }
+
+  // ---- native entries ---------------------------------------------------------
+
+  void setFunctions(ClauseGen &G) {
+    G.CpsOf = [this](const PredDecl *Q, int M) { return cpsOf(Q, M); };
+    G.DirectOf = [this](const PredDecl *Q, int M) { return directOf(Q, M); };
+    G.TailOf = [this](const PredDecl *Q, int M) { return tailOf(Q, M); };
+    G.NativeFor = [this](const PredDecl *Q, int M) {
+      auto It = Natives.find({Q, M});
+      return It == Natives.end() ? nullptr : &It->second;
+    };
+  }
+
+  // The procedures that get native entries. At first every number that is not
+  // given is assumed to be computed.
+  void findNatives(PredDecl &P) {
+    for (auto &PM : P.Modes) {
+      if (Dbg || P.IsLambda || !tailOf(&P, PM.Index)) {
+        continue;
+      }
+      const std::vector<GoalP> &Bodies = P.ModeBodies[PM.Index];
+      if (Bodies.empty() || !std::all_of(Bodies.begin(), Bodies.end(), isFlat)) {
+        continue;
+      }
+      Native N;
+      for (bool Terms : {false, true}) { // the numbers first
+        for (size_t I = 0; I < P.arity(); ++I) {
+          char K = numKind(P.ArgTypes[I]);
+          if (!Terms) {
+            N.Kind.push_back(K ? K : 'T');
+            N.In.push_back(PM.Args[I].In ? K : 0);
+          }
+          if ((K == 0) == Terms && !PM.Args[I].In && N.Outs.size() < 2) { // as many as fit in registers everywhere
+            N.Outs.push_back((int)I);
+          }
+        }
+      }
+      std::sort(N.Outs.begin(), N.Outs.end());
+      Natives[{&P, PM.Index}] = N;
+    }
+  }
+
+  void declareNative(const PredDecl &P, int M, Native &N) {
+    auto Make = [&](bool Return) {
+      std::vector<llvm::Type *> Ps, Rs{i32Ty()};
+      for (size_t I = 0; I < N.In.size(); ++I) {
+        if (Return && std::count(N.Outs.begin(), N.Outs.end(), (int)I)) {
+          Rs.push_back(numTy(N.Kind[I]));
+        } else {
+          Ps.push_back(N.In[I] ? numTy(N.In[I]) : (llvm::Type *)ptrTy());
+        }
+      }
+      llvm::Type *R = Return ? (llvm::Type *)StructType::get(TheContext, Rs) : i32Ty();
+      Function *F = Function::Create(FunctionType::get(R, Ps, false), Function::InternalLinkage,
+                                     procName(&P, M) + (Return ? "$n" : "$b"), TheModule.get());
+      F->setCallingConv(CallingConv::Tail);
+      return F;
+    };
+    N.N = N.Outs.empty() ? nullptr : Make(true);
+    N.B = Make(false);
+  }
+
+  // An argument for which every clause has another constructor, or -1
+  static int selector(const PredDecl &P, const std::vector<Value *> &Args) {
+    for (size_t I = 0; I < Args.size() && P.Clauses.size() > 1; ++I) {
+      std::set<int> Seen;
+      if (Args[I] && std::all_of(P.Clauses.begin(), P.Clauses.end(), [&](auto &C) {
+            return ClauseGen::isCtor(C->Head[I]) && Seen.insert(C->Head[I]->Ct->Index).second;
+          })) {
+        return (int)I;
+      }
+    }
+    return -1;
+  }
+
+  // The body of $n (Return) or $b; returns the results that it may not know
+  std::set<size_t> defineNative(const PredDecl &P, int M, const Native &N, bool Return) {
+    Function *F = Return ? N.N : N.B;
+    BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F);
+    BasicBlock *Poll = BasicBlock::Create(TheContext, "poll", F), *Go = BasicBlock::Create(TheContext, "clauses", F);
+    Builder.SetInsertPoint(Entry);
+    Value *Polling = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_polling", i32Ty()));
+    Builder.CreateCondBr(Builder.CreateICmpNE(Polling, i32c(0)), Poll, Go);
+    Builder.SetInsertPoint(Poll);
+    Builder.CreateCall(rt("doxa_poll"));
+    Builder.CreateBr(Go);
+    Builder.SetInsertPoint(Go);
+
+    std::vector<Value *> Args;
+    auto It = F->arg_begin();
+    for (size_t I = 0; I < N.In.size(); ++I) {
+      bool Out = Return && std::count(N.Outs.begin(), N.Outs.end(), (int)I);
+      Args.push_back(Out ? nullptr : (Value *)&*It++);
+    }
+    checkBound(P, M, [&](size_t I) { return Args[I]; });
+    std::set<size_t> Missing;
+    const std::vector<GoalP> &Bodies = P.ModeBodies[M];
+    size_t Count = Bodies.size();
+    auto Block = [&](const Twine &Name) { return BasicBlock::Create(TheContext, Name, F); };
+    std::vector<BasicBlock *> Starts;
+    for (size_t I = 0; I < Count; ++I) {
+      Starts.push_back(Block("clause"));
+    }
+    BasicBlock *None = Block("none");
+    Starts.push_back(None);
+
+    // If an argument that selects the clause is bound to a constructor, go to
+    // the clause at once; when it fails, no other can succeed. Else the clauses
+    // are tried in order, after undoing the bindings of the one before.
+    int Index = selector(P, Args);
+    auto Slot = [&](llvm::Type *T) { return IRBuilder<>(Entry, Entry->begin()).CreateAlloca(T); };
+    Value *Mark = nullptr, *MarkSlot = nullptr, *Selected = nullptr, *Arg = nullptr;
+    if (Index >= 0) {
+      Selected = Slot(Builder.getInt1Ty());
+      MarkSlot = Slot(i64Ty());
+      Arg = Slot(ptrTy());
+      BasicBlock *Bound = Block("select"), *Other = Block("unbound");
+      auto T = ClauseGen(P, P.Modes[M], "").split(Args[Index], Bound, Other);
+      Builder.SetInsertPoint(Bound);
+      Builder.CreateStore(Builder.getTrue(), Selected);
+      Builder.CreateStore(i64c(0), MarkSlot);
+      Builder.CreateStore(T.first, Arg);
+      Value *Ctor = Builder.CreateLoad(i32Ty(), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T.first, 8));
+      SwitchInst *Sw = Builder.CreateSwitch(Ctor, None, (unsigned)Count);
+      for (size_t I = 0; I < Count; ++I) {
+        Sw->addCase(ConstantInt::get(i32Ty(), P.Clauses[I]->Head[Index]->Ct->Index), Starts[I]);
+      }
+      Builder.SetInsertPoint(Other);
+      Builder.CreateStore(Builder.getFalse(), Selected);
+      Builder.CreateStore(Builder.CreateCall(rt("doxa_mark")), MarkSlot);
+      Builder.CreateStore(T.second, Arg);
+    } else if (Count > 1) {
+      Mark = Builder.CreateCall(rt("doxa_mark"));
+    }
+    Builder.CreateBr(Starts[0]);
+    for (size_t I = 0; I < Count; ++I) {
+      Builder.SetInsertPoint(Starts[I]);
+      std::vector<Value *> As = Args;
+      if (Index >= 0) {
+        As[Index] = Builder.CreateLoad(ptrTy(), Arg);
+      }
+      ClauseGen G(P, P.Modes[M], procName(&P, M));
+      setFunctions(G);
+      BasicBlock *Fail = G.failBlock("fail");
+      G.nativeClause(*P.Clauses[I], Bodies[I], As, N, Entry, Fail);
+      Missing.insert(G.MissingIx.begin(), G.MissingIx.end());
+      for (BasicBlock *B : {Fail, G.Clean.at(Fail).second}) {
+        if (B->use_empty()) {
+          B->eraseFromParent();
+          continue;
+        }
+        Builder.SetInsertPoint(B);
+        if (I + 1 < Count) {
+          if (Index >= 0) {
+            BasicBlock *Next = Block("next");
+            Builder.CreateCondBr(Builder.CreateLoad(Builder.getInt1Ty(), Selected), None, Next);
+            Builder.SetInsertPoint(Next);
+          }
+          if (B == Fail) {
+            Builder.CreateCall(rt("doxa_undo"), {Index >= 0 ? Builder.CreateLoad(i64Ty(), MarkSlot) : Mark});
+          }
+        }
+        Builder.CreateBr(Starts[I + 1]);
+      }
+    }
+    if (Mark) {
+      ClauseGen::dropMark(Mark);
+    }
+    Builder.SetInsertPoint(None);
+    Builder.CreateRet(Constant::getNullValue(F->getReturnType()));
+    // LLVM turns recursion into loops, but with a jump to another function in
+    // the same one its code may be invalid (seen in LLVM 23.1)
+    for (BasicBlock &B : *F) {
+      for (Instruction &I : B) {
+        if (auto *C = dyn_cast<CallInst>(&I); C && C->isMustTailCall() && C->getCalledFunction() != F) {
+          F->addFnAttr("disable-tail-calls", "true");
+        }
+      }
+    }
+    return Missing;
+  }
+
+  // Find out which numbers each procedure computes, by compiling the $n: as
+  // long as one does not know a result, it no longer returns it, and all are
+  // compiled again, since they call each other
+  void defineNatives() {
+    for (bool Again = true; Again;) {
+      Again = false;
+      for (auto &E : Natives) {
+        declareNative(*E.first.first, E.first.second, E.second);
+      }
+      std::map<std::pair<const PredDecl *, int>, std::set<size_t>> Missing;
+      for (auto &E : Natives) {
+        if (E.second.N) {
+          auto M = defineNative(*E.first.first, E.first.second, E.second, true);
+          if (!M.empty()) {
+            Missing[E.first] = M;
+          }
+        }
+      }
+      if (Missing.empty()) {
+        break;
+      }
+      Again = true;
+      for (auto &E : Natives) {
+        for (Function *F : {E.second.N, E.second.B}) {
+          if (F) {
+            F->dropAllReferences();
+          }
+        }
+      }
+      for (auto &E : Natives) {
+        for (Function *F : {E.second.N, E.second.B}) {
+          if (F) {
+            F->eraseFromParent();
+          }
+        }
+      }
+      for (auto &M : Missing) {
+        std::vector<int> &Outs = Natives[M.first].Outs;
+        for (auto I = M.second.rbegin(); I != M.second.rend(); ++I) {
+          Outs.erase(Outs.begin() + (std::ptrdiff_t)*I);
+        }
+      }
+    }
+    for (auto &E : Natives) {
+      defineNative(*E.first.first, E.first.second, E.second, false);
+    }
+  }
+
+  void define(PredDecl &P, bool Library) {
+    GlobalVariable *Info = traceInfo(P, Library);
     for (auto &PM : P.Modes) {
       Function *C = cpsOf(&P, PM.Index);
       std::string Base = procName(&P, PM.Index);
       if (!P.Foreign.empty()) {
-        // CPS wrapper of a foreign procedure
-        Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
-        Value *Ok = Builder.CreateCall(directOf(&P, PM.Index), {C->getArg(0)});
-        BasicBlock *Yes = BasicBlock::Create(TheContext, "yes", C);
-        BasicBlock *No = BasicBlock::Create(TheContext, "no", C);
-        Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Yes, No);
-        Builder.SetInsertPoint(No);
-        Builder.CreateRet(i64c(0));
-        Builder.SetInsertPoint(Yes);
-        Value *K = C->getArg(1);
-        Value *Fn = Builder.CreateLoad(ptrTy(), K);
-        Value *Env = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), K, 1));
-        Builder.CreateRet(Builder.CreateCall(contTy(), Fn, {Env}));
+        if (Info) {
+          traceOr(Info, directOf(&P, PM.Index), foreign(P), "doxa_trace_foreign");
+        }
+        callThenContinue(C, directOf(&P, PM.Index));
         continue;
       }
 
       // Clauses
+      Function *Tail = tailOf(&P, PM.Index);
       std::vector<Function *> Clauses;
       const std::vector<GoalP> &Bodies = P.ModeBodies[PM.Index];
       for (size_t I = 0; I < P.Clauses.size(); ++I) {
         ClauseGen G(P, PM, Base);
-        G.CpsOf = [this](const PredDecl *Q, int M) { return cpsOf(Q, M); };
-        G.DirectOf = [this](const PredDecl *Q, int M) { return directOf(Q, M); };
-        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I));
+        setFunctions(G);
+        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I, Tail != nullptr));
+      }
+      if (Tail) {
+        atMostOnce(P, PM, C, Tail, Clauses, Info);
+        continue;
       }
 
       // CPS entry: try the assumed clauses (if the predicate is dynamic),
       // then the clauses in order
+      if (Info) {
+        Function *Body = Function::Create(cpsTy(), Function::InternalLinkage, Base + ".body", TheModule.get());
+        traceOr(Info, C, Body, "doxa_trace_call");
+        C = Body;
+      }
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
       if (P.Dynamic) {
-        Value *St = Builder.CreateCall(rt("k_assumed"), {cstr(P.id()), C->getArg(0),
-                                                         i32c((int)P.arity()), C->getArg(1)});
+        Value *St = Builder.CreateCall(rt("doxa_assumed"), {cstr(P.id()), C->getArg(0),
+                                                            i32c((int)P.arity()), i32c(P.IndexArg), C->getArg(1)});
         BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", C);
         BasicBlock *Nx = BasicBlock::Create(TheContext, "clauses", C);
         Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
@@ -803,55 +2549,54 @@ public:
         Builder.CreateRet(St);
         Builder.SetInsertPoint(Nx);
       }
-      if (Clauses.empty()) {
-        Builder.CreateRet(i64c(0));
-      } else if (Clauses.size() == 1) {
-        Builder.CreateRet(Builder.CreateCall(Clauses[0], {C->getArg(0), C->getArg(1)}));
-      } else {
-        Value *Mark = Builder.CreateCall(rt("k_mark"));
-        for (size_t I = 0; I + 1 < Clauses.size(); ++I) {
-          Value *St = Builder.CreateCall(Clauses[I], {C->getArg(0), C->getArg(1)});
-          BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", C);
-          BasicBlock *Nx = BasicBlock::Create(TheContext, "next", C);
-          Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
-          Builder.SetInsertPoint(Ret);
-          Builder.CreateRet(St);
-          Builder.SetInsertPoint(Nx);
-          Builder.CreateCall(rt("k_undo"), {Mark});
-        }
-        Builder.CreateRet(Builder.CreateCall(Clauses.back(), {C->getArg(0), C->getArg(1)}));
-      }
+      tryClauses(Clauses, C->getArg(0), C->getArg(1));
+    }
+  }
 
-      // Direct entry: run the CPS entry with a continuation that commits
-      if (Function *D = directOf(&P, PM.Index)) {
-        Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", D));
-        Value *B = Builder.CreateCall(rt("k_barrier"));
-        Value *Slot = Builder.CreateAlloca(i64Ty());
-        Builder.CreateStore(B, Slot);
-        ArrayType *KT = ArrayType::get(ptrTy(), 2);
-        Value *K = Builder.CreateAlloca(KT);
-        Builder.CreateStore(rt("k_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
-        Builder.CreateStore(Slot, Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 1));
-        Value *St = Builder.CreateCall(C, {D->getArg(0), K});
-        Value *Ok = Builder.CreateICmpEQ(St, B);
-        if (PM.D == Det::Det || PM.D == Det::CcMulti) {
-          BasicBlock *Bad = BasicBlock::Create(TheContext, "detfail", D);
-          BasicBlock *Good = BasicBlock::Create(TheContext, "ok", D);
-          Builder.CreateCondBr(Ok, Good, Bad);
-          Builder.SetInsertPoint(Bad);
-          std::string Name = P.Name + "/" + std::to_string(P.IsFunc ? P.arity() - 1 : P.arity());
-          Builder.CreateCall(rt("k_det_failed"), {cstr(Name)});
-          Builder.CreateRet(i32c(0));
-          Builder.SetInsertPoint(Good);
-          Builder.CreateRet(i32c(1));
-        } else {
-          Builder.CreateRet(Builder.CreateZExt(Ok, i32Ty()));
-        }
+  // The clauses assumed for a predicate are indexed by the first argument that
+  // is known in most of them
+  std::map<PredDecl *, std::vector<int>> KnownArgs;
+  void countKeys(const GoalP &G) {
+    for (auto &A : G->Assumed) {
+      std::vector<int> &N = KnownArgs[A.Pred];
+      N.resize(A.Keys.size());
+      for (size_t I = 0; I < A.Keys.size(); ++I) {
+        N[I] += A.Keys[I] != nullptr;
+      }
+    }
+    for (auto &S : G->Sub) {
+      countKeys(S);
+    }
+    for (auto &B : G->Branches) {
+      countKeys(B.Body);
+    }
+  }
+  void chooseIndexes() {
+    for (auto &K : KnownArgs) {
+      auto Best = std::max_element(K.second.begin(), K.second.end());
+      if (Best != K.second.end() && *Best > 0) {
+        K.first->IndexArg = (int)(Best - K.second.begin());
       }
     }
   }
 
+  static bool appliesFunctions(const GoalP &G) {
+    return (G->K == Goal::HOCall && G->Name == "$apply") ||
+           std::any_of(G->Sub.begin(), G->Sub.end(), appliesFunctions) ||
+           std::any_of(G->Branches.begin(), G->Branches.end(),
+                       [](const SelectBranch &B) { return appliesFunctions(B.Body); });
+  }
+
   bool run() {
+    for (auto &M : Prog.Modules) {
+      for (auto &P : M->Preds) {
+        for (auto &Bodies : P->ModeBodies) {
+          MayDelay |= std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
+          std::for_each(Bodies.begin(), Bodies.end(), [this](const GoalP &G) { countKeys(G); });
+        }
+      }
+    }
+    chooseIndexes();
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         declare(*P);
@@ -859,7 +2604,13 @@ public:
     }
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
-        define(*P);
+        findNatives(*P);
+      }
+    }
+    defineNatives();
+    for (auto &M : Prog.Modules) {
+      for (auto &P : M->Preds) {
+        define(*P, M->IsLibrary);
       }
     }
     // main: run its first solution
@@ -875,14 +2626,14 @@ public:
     }
     Function *MainOnce = directOf(Main, 0);
     if (!MainOnce) {
-      MainOnce = Function::Create(directTy(), Function::InternalLinkage, "k.main.once", TheModule.get());
+      MainOnce = Function::Create(directTy(), Function::InternalLinkage, "doxa.main.once", TheModule.get());
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", MainOnce));
-      Value *B = Builder.CreateCall(rt("k_barrier"));
+      Value *B = Builder.CreateCall(rt("doxa_barrier"));
       Value *Slot = Builder.CreateAlloca(i64Ty());
       Builder.CreateStore(B, Slot);
       ArrayType *KT = ArrayType::get(ptrTy(), 2);
       Value *K = Builder.CreateAlloca(KT);
-      Builder.CreateStore(rt("k_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
+      Builder.CreateStore(rt("doxa_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
       Builder.CreateStore(Slot, Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 1));
       Value *St = Builder.CreateCall(cpsOf(Main, 0), {MainOnce->getArg(0), K});
       Builder.CreateRet(Builder.CreateZExt(Builder.CreateICmpEQ(St, B), i32Ty()));
@@ -891,11 +2642,29 @@ public:
         FunctionType::get(i32Ty(), {i32Ty(), ptrTy()}, false), Function::ExternalLinkage, "main",
         TheModule.get());
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", CMain));
-    Builder.CreateRet(Builder.CreateCall(rt("k_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
+    if (Dbg) {
+      ArrayType *T = ArrayType::get(ptrTy(), Traced.size());
+      auto *All = new GlobalVariable(*TheModule, T, true, GlobalValue::InternalLinkage, ConstantArray::get(T, Traced),
+                                     "trace.all");
+      Builder.CreateCall(rt("doxa_traceable"), {All, i32c((int)Traced.size())});
+    }
+    Builder.CreateRet(Builder.CreateCall(rt("doxa_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
     return ErrorCount == 0;
   }
 };
 
 } // namespace
 
-bool generateProgram(Program &P) { return Generator(P).run(); }
+bool generateProgram(Program &P, bool Debug) {
+  if (Debug) {
+    Dbg = std::make_unique<DebugInfo>(*TheModule, P.Main->File);
+  }
+  bool Ok = Generator(P).run();
+  if (Dbg) {
+    for (Function &F : *TheModule) {
+      F.addFnAttr("frame-pointer", "all"); // the debugger follows them
+    }
+    Dbg->B.finalize();
+  }
+  return Ok;
+}

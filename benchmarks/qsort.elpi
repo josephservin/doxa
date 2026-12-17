@@ -1,0 +1,17 @@
+pred part i:list int, i:int, o:list int, o:list int.
+part [] _ [] [].
+part [X|L] P [X|A] B :- X < P, !, part L P A B.
+part [X|L] P A [X|B] :- part L P A B.
+pred qs i:list int, o:list int, i:list int.
+qs [] R R.
+qs [X|L] R A :- part L X S B, qs B T A, qs S R [X|T].
+pred rnd i:int, i:int, o:list int.
+rnd N _ [] :- N =< 0, !.
+rnd N X [Y|K] :- Y is (X * 1103515245 + 12345) mod 2147483648, M is N - 1, rnd M Y K.
+pred sum i:list int, i:int, i:int, o:int.
+sum [] _ S S.
+sum [X|L] I A S :- B is (A * 31 + X) mod 1000003, J is I + 1, sum L J B S.
+pred rep i:int, i:list int, i:int, o:int.
+rep N _ A A :- N =< 0, !.
+rep N L A S :- qs [N|L] R [], sum R 0 0 X, B is A + X, M is N - 1, rep M L B S.
+main :- rnd 100000 42 L, rep 10 L 0 S, print S.
