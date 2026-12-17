@@ -65,9 +65,10 @@ __asm__(".text\n.p2align 4\n.globl " SYM "\n" TYPE SYM ":\n"
 
 void *newContext(char *lo, char *hi, void (*entry)()) {
   (void)lo;
-  // after the return into entry, rsp is 8 below a multiple of 16
-  void **sp = (void **)(((uintptr_t)hi & ~(uintptr_t)15) - 80);
-  memset(sp, 0, 80);
+  // 8 words are popped. After the return into entry, rsp must be 8 below a
+  // multiple of 16, as after a call
+  void **sp = (void **)(((uintptr_t)hi & ~(uintptr_t)15) - 72);
+  memset(sp, 0, 72);
   __asm__ volatile("stmxcsr (%0)\n fnstcw 4(%0)" : : "r"(sp) : "memory");
   sp[7] = (void *)entry;
   return sp;

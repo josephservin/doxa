@@ -415,7 +415,8 @@ def report(process, result, was=None, thread=None):
 def number(value, *path):
     for p in path:
         value = value.GetChildMemberWithName(p)
-    if value.GetNumChildren() and not value.GetType().IsPointerType():  # std::atomic
+    value = value.GetNonSyntheticValue()
+    while value.GetNumChildren() and not value.GetType().IsPointerType():  # std::atomic, perhaps with a base
         value = value.GetChildAtIndex(0)
     return value.GetValueAsUnsigned()
 
@@ -433,7 +434,7 @@ def parked_at(target, mem, sp):
     if triple.startswith(("arm64", "aarch64")):
         fp, pc = mem.words(sp, 2)
     else:
-        fp, pc = mem.words(sp + 56, 2)
+        fp, pc = mem.words(sp + 48, 2)  # see doxa_switch in runtime/context.cpp
     for _ in range(200):
         a = target.ResolveLoadAddress(pc - 1)
         f = a.GetFunction()
@@ -622,8 +623,26 @@ def at_error(frame, _location, _dict):
     return True
 
 
+def set_breakpoint(debugger, line, result, _dict):
+    """b path/3: on every clause of a predicate; b file.doxa:12 and the rest as in LLDB"""
+    # LLDB 22 on Linux does not find a function of this name without a pattern
+    place = line.strip()
+    if re.fullmatch(r"[^\s:]+/\d+", place):
+        command = 'breakpoint set -r "^%s$"' % re.sub(r"([^\w/])", r"\\\1", place)
+    else:
+        command = "_regexp-break " + place
+    out = lldb.SBCommandReturnObject()
+    debugger.GetCommandInterpreter().HandleCommand(command, out)
+    if out.Succeeded():
+        result.AppendMessage((out.GetOutput() or "").rstrip())
+    else:
+        result.SetError((out.GetError() or "").rstrip().replace("error: ", "", 1))
+
+
 def __lldb_init_module(debugger, _dict):
     run = debugger.HandleCommand
+    run("command unalias b")
+    run("command script add -f %s.set_breakpoint b" % __name__)
     run('type summary add -w doxa -F %s.term_summary "KTerm *"' % __name__)
     run("type category enable doxa")
     # so that the output of the program appears when it is written

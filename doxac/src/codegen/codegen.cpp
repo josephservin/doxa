@@ -1225,6 +1225,9 @@ bool generateProgram(Program &P, bool Debug) {
   }
   bool Ok = Generator(P).run();
   if (Dbg) {
+    for (Function &F : *TheModule) {
+      F.addFnAttr("frame-pointer", "all"); // the debugger follows them
+    }
     Dbg->B.finalize();
   }
   return Ok;

@@ -22,7 +22,8 @@ DOXAC_LDFLAGS  = $(shell $(LLVM_CONFIG) --ldflags --system-libs --libs core nati
 
 RT_SOURCES  = $(wildcard runtime/*.cpp)
 RT_OBJ      = $(patsubst %.cpp,$(BUILD)/%.o,$(RT_SOURCES))
-RT_CXXFLAGS = -std=c++17 -O2 -g -Wall
+# frame pointers: the debugger follows them to where a process waits
+RT_CXXFLAGS = -std=c++17 -O2 -g -Wall -fno-omit-frame-pointer
 
 .PHONY: all clean test test-debugger test-install install
 

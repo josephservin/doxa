@@ -42,6 +42,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (14 theorems) |
 | `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
+| Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `doxac` | done (`vscode-doxa/`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 

@@ -44,7 +44,18 @@ its own, such as `--workers N` and `--quantum N`; see the
 Requirements:
 
 - LLVM ≥ 21 with `llvm-config` (tested with Homebrew LLVM 23.1);
-- a C++17 compiler.
+- a C++17 compiler: `clang++` of the same LLVM.
+
+Tested on macOS (arm64) and Linux (x86-64 with Rocky Linux 9, arm64 with Ubuntu
+24.04 and the packages of apt.llvm.org). Where the system has no
+recent LLVM, conda-forge has one, and needs no administrator:
+
+```sh
+mamba create -p ~/doxa-env -c conda-forge llvmdev=23.1 clangxx=23.1 gxx_linux-64 make zlib zstd
+mamba create -p ~/doxa-lldb -c conda-forge lldb    # for doxa-lldb; not in the same environment
+export PATH=~/doxa-env/bin:$PATH LLDB=~/doxa-lldb/bin/lldb
+make
+```
 
 ```sh
 make            # builds build/doxac and build/libdoxart.a
