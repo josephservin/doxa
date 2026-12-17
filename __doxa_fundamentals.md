@@ -193,7 +193,7 @@ where:
 
 `\end{definition}`{=latex}
 
-`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `doxac/lib/kelsen.doxa` (lines 60--339), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
+`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `doxac/lib/kelsen.doxa` (lines 60--357), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
 
 1. **Grundnorm validity (`valid` / `validity_chain`):** $N$ is valid iff there exists an acyclic path $[B, \dots, N]$ in $\mathrm{Links}$ rooted at some $B \in \mathrm{BasicNorms}$.
 2. **Applicability (`applicable`):** $X = \mathtt{norm}(\mathrm{Id}, \_, \mathrm{Addr}, \_, \_, C)$ applies to $\mathrm{Ag}$ at $W$ iff `valid(O, Id)`, ($\mathrm{Addr} = [] \lor \mathrm{Ag} \in \mathrm{Addr}$), and `true_in(W, C)`.
@@ -258,7 +258,7 @@ In IHL, accessibility must grow monotonically along the state preorder: $s \le t
 
 ### 2. Per-norm `allows` vs.\ order-wide `complies`
 
-In `doxac/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 359) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 323) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`).
+In `doxac/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 377) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 342) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`). *(Amended 2026-12-17: the frame `resolved` counts only prevailing norms, with their exceptions; an action then complies iff its transition is in every $R_N$ for valid $N$, checked in `frames_test.doxa`.)*
 
 ### 3. Finite one-step horizon $D$ coupled to multi-step BDI execution
 

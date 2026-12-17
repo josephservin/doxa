@@ -310,9 +310,15 @@ IHL model by `kelsen_model` and by the generated `s_model` and `a_model`:
   below the norm it derives from);
 - D is the set of worlds: the agents' belief states;
 - $R^n_{a,g}$ (`norm_relation`) relates two worlds when norm n allows agent g
-  to perform a between them;
+  to perform a between them. In the frame `cumulative`, n is taken with every norm it
+  derives from; in `resolved`, only as far as these norms prevail, with their exceptions;
 - ν is the agents' beliefs;
 - the identification is ∅.
+
+In the frame `resolved` the model agrees with the order: an action complies just when
+its transition is in $R^n_{a,g}$ for every valid n. `frames_test` checks this, also
+after a first action, and that both frames give IHL models, in 3,375 orders of two
+norms.
 
 `joint_kelsen_model` unrolls the actions of several agents over one shared
 world, so one agent's action can trigger or defeat norms for the others.
@@ -1003,7 +1009,7 @@ libraries).
 | `bratman` | 256 | Bratman's intentions |
 | `cl` | 105 | Cohen and Levesque |
 | `hybrid` | 77 | nominals and time |
-| `kelsen` | 541 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
+| `kelsen` | 581 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
 | `ihl` | 377 | IHL model checking, multi-agent models, communication |
 | `conversation` | 58 | the steps of a model from the messages agents received |
 
@@ -1203,7 +1209,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 161 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 162 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -1318,7 +1324,6 @@ cancellation.
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
 | The laws of OS are for states, not actions | no disjunction of actions, and no duty to refrain as such | formulas of actions as targets |
-| The model $\mathcal{K}$ does not use precedence | an exception made by precedence is seen by `complies`, not by `kelsen_model` | transitions allowed by the prevailing norms |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |

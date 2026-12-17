@@ -1083,15 +1083,34 @@ every agent `a` with norms or `obeys` defines `a_model(F, M)`, for its own
 legal order. The model is an ordinary `ihl_model`, so all of chapter 11
 applies to it: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
 
-**Two frames.** The argument `F` says which transitions a norm allows:
+**Three frames.** The argument `F` says which transitions belong to the state of a norm:
 
 - `cumulative`: those it allows **together with every norm its validity
   derives from**. A higher norm sets the frame, and the lower norms narrow
   it, so the higher norms allow at least as much. The model then grows
-  along ≤ by construction, as an IHL model must.
+  along ≤ by construction, as an IHL model must. A norm that derives from
+  several norms is bound by all of them (`grounds`).
 - `separate`: those each norm allows **on its own**. Growth along ≤ is then
   a legal check: `ihl_problems` reports a lower norm that permits what a
   higher norm forbids.
+- `resolved`: as `cumulative`, **after the conflicts have been settled by
+  precedence**. A norm that does not prevail stands against nothing, and what
+  an exception permits is no longer forbidden. The states are the valid norms.
+
+`cumulative` and `separate` answer "what does this norm say?", whatever other norms precede it.
+`resolved` answers "what is the law?", and agrees with `complies`: an action is
+lawful just when its transition is at every state of the model
+(`lawful_transition(M, D, E)`). With the licence of "The laws of O and P",
+where Ann has a licence and Bob has none:
+
+| State | `cumulative` | `resolved` |
+|---|---|---|
+| `crown` | Ann and Bob may hunt | Ann and Bob may hunt |
+| `no_hunting` | neither may hunt | **Ann may hunt**, Bob may not |
+| `licensed` | Ann and Bob may hunt | Ann and Bob may hunt |
+
+So `@ann(◊ hunting)` is valid in the `resolved` model, and `@bob(◊ hunting)` is not.
+Without a precedence the two frames allow the same transitions.
 
 **What the formulas say.** At the state of a norm n:
 
@@ -1200,9 +1219,9 @@ The test also shows:
   `complies` and `violations`, which look at what an agent believes.
 - **Checks.** The content of a `check` or `some` in a norm is not known to the
   logic, and nothing is derived from it; `complies` and `violations` evaluate it.
-- **The model $\mathcal{K}$ knows no precedence.** `kelsen_model` takes each norm with
-  the norms it derives from, so an exception made by precedence is seen by
-  `complies`, not by the model.
+- **Precedence in the model $\mathcal{K}$.** The chapter does not say how precedence bears on
+  $R^n_{a,g}$. The frame `resolved` is our reading; *Pierson v. Post* uses
+  `cumulative`, since it asks what a single norm, such as occupancy, says.
 - **Obligations to act** are checked when asked (`is_obliged`). There is no
   record of past actions, so an unfulfilled obligation to act is not
   reported as a violation; violations are about states.
