@@ -98,7 +98,7 @@ end             ::= '.' ( whitespace | comment | eof )
 - **Logic & Quantifiers:** `pi`, `sigma`, `nu`, `not`, `forall`, `once`, `if`, `then`, `else`, `is`, `true`, `fail`.
 - **Processes (π-calculus):** `spawn`, `bang`, `tau`, `stop`.
 - **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
-- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `under`, `basic`, `precedence`.
+- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `upon`, `under`, `basic`, `precedence`.
 - **Model blocks (context-sensitive):** `model`, `state`, `extends`, `knows`, `sees`, `same`, `holds`, `at`, `in`, `nominal`, `formula`, `and`, `or`, `implies`, `box`, `dia`, `single`.
 - **Nominals (everywhere):** `@`. `@a` is the nominal `a`, and `@a(F)` is the satisfaction operator of hybrid logic (§4).
 - **Goal Formulas:** `some`, `check`.
@@ -392,6 +392,7 @@ Further operators active only inside blocks:
 |---|---|---|---|
 | 1170 | `xfx` | `steps` | agent blocks: `method T N steps S1, S2` |
 | 1165 | `xfx` | `under` | agent and system blocks: `norm ... under N` |
+| 1162 | `xfx` | `upon` | agent and system blocks: `norm ... upon N` (a sanction) |
 | 1155 | `fx` (prefix) | `method`, `moment`, `norm` | agent and system blocks |
 | 1150 | `fy` (prefix) | `basic`, `precedence`, `obeys` | agent and system blocks |
 | 1110 | `xfx` | `obliges`, `permits`, `forbids` | agent and system blocks |
@@ -499,7 +500,8 @@ systemblock ::= 'system' name ':' typeexpr '{' { normitem '.' } '}'
 
 normitem    ::= 'basic' name { ',' name }
             |   'precedence' name '>' name { '>' name }
-            |   'norm' name modality target [ 'when' formula ] [ 'under' name { ',' name } ]
+            |   'norm' name modality target [ 'when' formula ] [ 'upon' name { ',' name } ]
+                [ 'under' name { ',' name } ]
 
 modality    ::= 'obliges' | 'permits' | 'forbids'
 target      ::= formula                         -- ought-to-be (addressed to everyone)
@@ -512,6 +514,7 @@ addressees  ::= name | '[' name { ',' name } ']' | 'anyone'
 
 - `basic N`: a basic norm (*Grundnorm*) of the system, presupposed and not derived.
 - `norm N M T when C under A`: the norm `N` obliges, permits or forbids `T` when `C` holds; it derives its validity from the norm `A`, which may belong to another system (a normative connection).
+- `norm N M T upon D1, D2`: a sanction. The norm applies only once one of the norms `D1`, `D2` (of the module, not basic norms) has been broken (`sanctions`, module `kelsen`).
 - `precedence N1 > N2`: `N1` ranks above `N2`. Precedence is closed reflexively and transitively.
 
 ### 7.2. Models of Intuitionistic Hybrid Logic
@@ -818,7 +821,7 @@ See the [language reference](doxac/docs/reference.md), §8 and §14.2–14.4.
 
 - `karo`: the KARO logic (B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, possible intention, commit, uncommit).
 - `bratman`: Bratman's intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects`.
-- `kelsen`: norms and deontic operators: `valid`, `precedes`, `prevailing`, `antinomy`, `conflicting`, `coherent`, `breaches`, `is_obliged`, `is_permitted`, `is_forbidden`, `complies`, `lawful_actions`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model` (the system as an IHL model, frames `cumulative`, `separate` and `resolved`).
+- `kelsen`: norms and deontic operators: `valid`, `precedes`, `prevailing`, `antinomy`, `conflicting`, `coherent`, `breaches`, `broken`, `outstanding`, `complies_after`, `sanctions`, `is_obliged`, `is_permitted`, `is_forbidden`, `complies`, `lawful_actions`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model` (the system as an IHL model, frames `cumulative`, `separate` and `resolved`).
 - `hybrid`: nominals, @ and time over timelines: `hsat`, `at_moment`, `bel_at`, `well_named`.
 - `cl`: Cohen and Levesque's AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record`.
 - `ihl`: intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.

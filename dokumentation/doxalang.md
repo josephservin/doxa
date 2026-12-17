@@ -1022,6 +1022,67 @@ tenant did [leave], and broke               [notice]
 An obligation does not make the other actions unlawful: whoever must pay may warn
 first. `fulfils` says which actions would fulfil one.
 
+### A course of conduct
+
+What an agent has done in a period is `conduct(K, Done)`: the agent as it was when
+the period began, and the names of its actions since, in order. `did(A, C, C1)`
+adds an action; `done_in(Events, Done)` takes them from the events of `pursue`;
+`now_agent(C, K1)` is the agent with what it believes now. The norms that apply
+are those of the beginning of the period, so a tenant who leaves stays bound by
+the norms for tenants for the rest of the period.
+
+| Question | Predicate |
+|---|---|
+| May it do this, after what it has done? | `complies_after(O, C, A)`, `lawful_after(O, C, As)` |
+| Which norms has it broken for good, whatever it does next? | `broken(O, Ag, W, Done, Ids)` |
+| Which would it break if its time ended now, but can still keep? | `outstanding(O, Ag, W, Done, Ids)` |
+
+```
+after [play_drums]:
+    lawful next          [leave, pay, play_drums, warn]
+    broken for good      []
+    still to do          [rent, silence]
+after [play_drums, pay]:
+    still to do          []
+```
+
+After the drums, the window may no longer be opened (`quiet_hours` forbids both).
+`silence` forbids the drums, but a higher norm `fee` permits them with payment:
+the tenant can still keep `silence` by paying. A norm about actions is about the
+whole period, not about their order: "not (a, b)" forbids doing both, whichever
+comes first. A norm that the past already breaks does not stand against what
+comes next: one who has broken `quiet_hours` may still pay.
+
+### Sanctions
+
+For Kelsen a legal norm attaches a sanction to a delict: if someone breaks a norm,
+an organ ought to apply a sanction. `upon` names the delicts:
+
+```prolog
+system lease : fact {
+    ...
+    norm eviction obliges court does evict upon rent under contract.
+    norm fine     obliges court does fine upon notice, quiet_hours under contract.
+    norm review   obliges judge does review upon eviction under contract.
+}
+```
+
+Until someone breaks `rent`, `eviction` obliges to nothing and stands against
+nothing. `sanctions(O, Cs, O1, Ds)` takes the conducts `Cs` of all the agents, and
+gives the order `O1` with the sanctions in force and the list `Ds` of
+`due(Sanction, Offender, Delict)`. A court that does not evict commits a delict in
+its turn, and `review` is due:
+
+```
+due   [eviction for tenant (rent), fine for tenant (quiet_hours), review for court (eviction)]
+```
+
+The delicts of an agent (`delicts(O, C, Ids)`) are the norms about actions it has
+broken in its period and the norms about states its beliefs now show it has
+infringed. A sanction must be valid, like any norm; and a higher norm may spare the
+offender: with `mercy permits court does (not evict)` above `eviction`, a court
+that does not evict commits no delict.
+
 ### What to keep in mind
 
 These are known properties of OS, not of the library:
@@ -1062,11 +1123,11 @@ system custom : fact {
 | Item | Meaning |
 |---|---|
 | `basic N` | `N` is a basic norm of the system |
-| `norm N obliges\|permits\|forbids T [when C] [under A]` | the norm `N`; `T` is a formula (ought-to-be) or `Who does Action` (ought-to-do, with `Who` a name, a list of names or `anyone`); `C` is a goal formula; `A` is the norm `N` derives its validity from, in this system or another (a normative connection) |
+| `norm N obliges\|permits\|forbids T [when C] [upon D] [under A]` | the norm `N`; `T` is a formula (ought-to-be) or `Who does Action` (ought-to-do, with `Who` a name, a list of names or `anyone`); `C` is a goal formula; with `upon`, `N` is a sanction for a breach of the norm `D` (or of one of several); `A` is the norm `N` derives its validity from, in this system or another (a normative connection) |
 | `precedence N1 > N2 > ...` | `N1` ranks above `N2`, and so on |
 
 A system block `s` defines `s(O)`, its legal order. The compiler checks that
-every norm named after `under` or in `precedence` is declared somewhere in
+every norm named after `under`, after `upon` or in `precedence` is declared somewhere in
 the module.
 
 An agent block can declare which systems the agent is subject to, and norms
@@ -1271,10 +1332,14 @@ The test also shows:
 - **Precedence in the model $\mathcal{K}$.** The chapter does not say how precedence bears on
   $R^n_{a,g}$. The frame `resolved` is our reading; *Pierson v. Post* uses
   `cumulative`, since it asks what a single norm, such as occupancy, says.
-- **Obligations to act.** There is no record of past actions: `complies` looks at
-  the next action alone, and so does the model $\mathcal{K}$. A program that keeps
-  its own list can ask `breaches`, or the status of `to_act` for the actions done
-  and the next one together. `violations` is about states.
+- **Obligations to act.** The record of past actions is kept by the program, as a
+  `conduct`; the agent does not keep one itself. `complies` and the model
+  $\mathcal{K}$ look at the next action alone; `complies_after` at the next one after
+  a conduct. Norms about actions are about the whole period, not the order of the
+  actions: "warn before leaving" cannot be written. `violations` is about states.
+- **Sanctions.** A sanction says what the organ must do, not to whom: the action
+  `evict` is the same whoever is evicted. `due` says who incurred it. The time
+  in which the organ must act is the organ's own period.
 - **Conflicts** are resolved only by precedence (*lex superior*). *Lex
   posterior* and *lex specialis* can be expressed as precedence pairs.
 

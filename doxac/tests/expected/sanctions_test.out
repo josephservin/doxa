@@ -1,0 +1,57 @@
+1. One action after another
+  after []:
+      lawful next                                            [leave, open_window, pay, play_drums, warn]
+      broken for good                                        []
+      still to do                                            [rent]
+  after [play_drums]:
+      lawful next                                            [leave, pay, play_drums, warn]
+      broken for good                                        []
+      still to do                                            [rent, silence]
+  after [play_drums, pay]:
+      lawful next                                            [leave, pay, play_drums, warn]
+      broken for good                                        []
+      still to do                                            []
+  after [play_drums, open_window]:
+      lawful next                                            [leave, open_window, pay, play_drums, warn]
+      broken for good                                        [quiet_hours]
+      still to do                                            [rent, silence]
+  after [leave]:
+      lawful next                                            [leave, open_window, pay, play_drums, warn]
+      broken for good                                        []
+      still to do                                            [notice]
+  after [leave, warn]:
+      lawful next                                            [leave, open_window, pay, play_drums, warn]
+      broken for good                                        []
+      still to do                                            []
+  open_window complies, first                                yes
+  open_window complies, after play_drums                     no
+  the norms against it                                       [quiet_hours]
+  recorded                                                   [play_drums, pay]
+  the tenant believes now that it has paid                   yes
+  from the events of pursue                                  [play_drums, pay]
+  the same as recorded                                       yes
+2. Before a delict, a sanction obliges to nothing
+  O evict, for the court                                     no
+  lawful for the court                                       [evict, fine]
+  coherent                                                   yes
+  due                                                        []
+3. The tenant plays the drums with the window open, and neither pays nor leaves
+  the delicts of the tenant                                  [quiet_hours, rent, silence]
+  due                                                        [eviction for tenant (rent), fine for tenant (quiet_hours), review for court (eviction)]
+  O evict, for the court                                     yes
+  O fine, for the court                                      yes
+  O review, for the judge                                    yes
+  the delicts of the court, which did nothing                [eviction, fine]
+   the court evicts and fines: the judge has nothing to review
+  due                                                        [eviction for tenant (rent), fine for tenant (quiet_hours)]
+   the court fines only, and the judge reviews
+  due                                                        [eviction for tenant (rent), fine for tenant (quiet_hours), review for court (eviction)]
+  the delicts of the court                                   [eviction]
+  the delicts of the judge                                   []
+   the tenant paid the fee for the drums, but left without warning
+  due                                                        [fine for tenant (notice)]
+4. A higher norm spares the tenant
+  due                                                        [eviction for tenant (rent), fine for tenant (quiet_hours)]
+  the delicts of the mild court, which only fined            []
+  O evict, for the mild court                                no
+  P not evict, for the mild court                            yes

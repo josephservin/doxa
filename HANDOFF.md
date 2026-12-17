@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`164 passed, 0 failed`** (52 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 13 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`166 passed, 0 failed`** (53 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 14 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
@@ -209,7 +209,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac
 make -C doxac all
 
-# 2. Run all 164 compiler + standard-library tests
+# 2. Run all 166 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
@@ -253,7 +253,7 @@ sh proofs/check.sh
    - Notice `hybrid.doxa` currently advances single-agent timelines (`run_timeline(K, Names, Acts, H)`) independently across `list (history P)`. Applying the same shared-world + communicative-step pattern would let multi-agent `history P` timelines synchronize shared environmental effects and inter-agent messages across named moments `@t`.
 3. **Remaining Argumentation Objections & Deontic Extensions**:
    - All 30 objections are now in [atkinson/atkinson.doxa](atkinson/atkinson.doxa); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.doxa](atkinson/objections.doxa). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
-   - Extend `doxac/lib/kelsen.doxa` to FIPA ontology translation morphisms (to decide: see [PLAN.md](PLAN.md)). The system OS is done since 2026-12-17: `is_forbidden` is entailment by the forbidden states, with exceptions, `coherent` and `conflicting`; norms about actions are formulas too (`to_act`, `does (a ; b)`), with `breaches` for a finished course of conduct; a conflict does not spread (`banned`). The frame `resolved` of `kelsen_model` takes precedence and exceptions into account and agrees with `complies`; `pierson_post.doxa` keeps `cumulative` on purpose (it asks what occupancy alone says) ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
+   - Extend `doxac/lib/kelsen.doxa` to FIPA ontology translation morphisms (to decide: see [PLAN.md](PLAN.md)). The system OS is done since 2026-12-17: `is_forbidden` is entailment by the forbidden states, with exceptions, `coherent` and `conflicting`; norms about actions are formulas too (`to_act`, `does (a ; b)`), with `breaches` for a finished course of conduct; a conflict does not spread (`banned`). A course of conduct (`conduct`, `complies_after`, `broken`, `outstanding`) and sanctions (`norm ... upon N`, `sanctions`, `delicts`) are done too. The frame `resolved` of `kelsen_model` takes precedence and exceptions into account and agrees with `complies`; `pierson_post.doxa` keeps `cumulative` on purpose (it asks what occupancy alone says) ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
 4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md), "Later")**:
    - Determinism of higher-order calls; extend the Lean models to `pi` and `=>`.
 5. **Communicating Hearing in *Pierson v. Post* (only if the user asks)**:

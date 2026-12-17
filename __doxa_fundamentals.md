@@ -354,7 +354,7 @@ This chapter summarizes the full Doxa compiler, runtime, and standard-library st
 
 1. **Fix macOS SDK version flag in `doxac/Makefile` / `tests/run.sh`.** *(Amended 2026-12-13: Resolved by relinking `doxac` with the active workspace `DOXAC_LIB_DIR`/`DOXAC_RUNTIME_LIB` and `MacOSX.sdk`; `sh doxac/tests/run.sh` passes `35 passed, 0 failed`.)*
 2. **FIPA "strongly translatable" ontology morphisms.** Formalize explicit translation functors between distinct `kind` signatures (e.g., French/English `Fruit` in @VidalLopez2023, p. 85, and Spanish/English constitutional sorts in `doxa/src/lexicon.doxa`).
-3. **OS for actions, and sanctions.** *(Amended 2026-12-17: the laws OS0--OS4 are realized for states of affairs in `kelsen.doxa`, checked by `deontic_test.doxa`.)* Norms about actions follow the same laws (`to_act`, `actions_test.doxa`). Open: normative delegation and sanction triggering.
+3. **OS for actions, and sanctions.** *(Amended 2026-12-17: the laws OS0--OS4 are realized for states of affairs in `kelsen.doxa`, checked by `deontic_test.doxa`.)* Norms about actions follow the same laws (`to_act`, `actions_test.doxa`). Sanctions are triggered by delicts (`upon`, `sanctions`, `sanctions_test.doxa`), and a course of conduct is judged as a whole (`conduct`, `complies_after`). Open: normative delegation, and the order of actions.
 
 
 # References {.unnumbered .unlisted}

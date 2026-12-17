@@ -1,0 +1,12 @@
+-- upon: a sanction is attached to norms of the module, not to basic norms or unknown names
+module norm_upon.
+kind fact ::= p | q.
+system s : fact {
+    basic b.
+    norm rent obliges anyone does pay under b.
+    norm evict obliges court does evict upon rent under b.
+    norm fine obliges court does fine upon rnet under b.
+    norm odd obliges court does nothing upon b under b.
+}
+type main o.
+main :- true.

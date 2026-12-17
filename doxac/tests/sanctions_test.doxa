@@ -1,0 +1,115 @@
+-- A course of conduct and sanctions (module kelsen): what an agent may do after
+-- what it has done; what it has broken for good and what it must still do; the
+-- sanctions its delicts call for, and the delicts of the organs that do not apply
+-- them.
+module sanctions_test.
+accumulate lists, kelsen.
+
+kind fact ::= rented | paid | warned.
+
+system lease : fact {
+    basic contract.
+    norm rent        obliges tenant does (pay ; leave) when rented under contract.
+    norm notice      obliges tenant does (not leave ; warn) under contract.
+    norm quiet_hours forbids anyone does (play_drums, open_window) under contract.
+    norm silence     forbids anyone does play_drums under contract.
+    norm fee         permits anyone does (play_drums, pay) under contract.   -- drums, for a fee
+    precedence fee > silence.
+    norm eviction    obliges [court, mild_court] does evict upon rent under contract.
+    norm fine        obliges [court, mild_court] does fine upon notice, quiet_hours under contract.
+    norm review      obliges judge does review upon eviction under contract.
+    norm lynching    obliges [court, mild_court] does punish upon rent.   -- not valid: under no norm
+}
+-- A higher norm lets the court spare the tenant: then not evicting is no delict
+system clemency : fact {
+    norm mercy permits mild_court does (not evict) under contract.
+    precedence mercy > eviction.
+}
+
+template person : fact {
+    believe rented.
+    action pay post paid.
+    action warn post warned.
+    action leave post not rented.
+    action play_drums.
+    action open_window.
+    obeys lease.
+}
+agent tenant : fact uses person { }
+agent court : fact { action evict. action fine. obeys lease. }
+agent judge : fact { action review. obeys lease. }
+agent mild_court : fact { action evict. action fine. obeys lease, clemency. }
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-58s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+type show  string -> list string -> o.
+show(Q, Xs) :- printf("  %-58s [%s]\n", [s(Q), s(join(", ", Xs))]).
+
+-- after(O, K, Done): what the agent K may do next, has broken, and must still do
+type after_conduct  lorder fact -> agent fact -> list string -> o.
+after_conduct(O, K, Done) :-
+    agent_name(K, Ag), world(K, W), C = conduct(K, Done),
+    printf("  after [%s]:\n", [s(join(", ", Done))]),
+    lawful_after(O, C, L), show("    lawful next", L),
+    broken(O, Ag, W, Done, B), show("    broken for good", B),
+    outstanding(O, Ag, W, Done, U), show("    still to do", U).
+
+type show_dues  list due -> o.
+show_dues(Ds) :-
+    map(D\ S\ sigma I\ sigma Ag\ sigma X\ (D = due(I, Ag, X), S = I ^ " for " ^ Ag ^ " (" ^ X ^ ")"), Ds, Ss),
+    show("due", Ss).
+
+type main o.
+main :-
+    tenant(T), court(Co), judge(J), lease(O),
+
+    print("1. One action after another\n"),
+    after_conduct(O, T, []),
+    after_conduct(O, T, ["play_drums"]),
+    after_conduct(O, T, ["play_drums", "pay"]),
+    after_conduct(O, T, ["play_drums", "open_window"]),
+    after_conduct(O, T, ["leave"]),
+    after_conduct(O, T, ["leave", "warn"]),
+    yes_no("open_window complies, first", complies_after(O, conduct(T, []), "open_window")),
+    yes_no("open_window complies, after play_drums", complies_after(O, conduct(T, ["play_drums"]), "open_window")),
+    solutions(N\ stands_against_after(O, N, conduct(T, ["play_drums"]), "open_window"), Ns),
+    show("the norms against it", Ns),
+    did("pay", conduct(T, ["play_drums"]), C1), C1 = conduct(_, D1), show("recorded", D1),
+    now_agent(C1, T1), world(T1, W1),
+    yes_no("the tenant believes now that it has paid", true_in(W1, lit(paid, 1.0))),
+    done_in([acted("play_drums"), succeeded("music"), acted("pay"), idle], D2), show("from the events of pursue", D2),
+    yes_no("the same as recorded", D1 = D2),
+
+    print("2. Before a delict, a sanction obliges to nothing\n"),
+    world(Co, WC),
+    yes_no("O evict, for the court", is_obliged(O, "court", WC, to_do("evict"))),
+    lawful_actions(O, Co, LC), show("lawful for the court", LC),
+    yes_no("coherent", coherent(O, "court", WC)),
+    sanctions(O, [conduct(T, ["pay", "warn"]), conduct(Co, []), conduct(J, [])], _, D0), show_dues(D0),
+
+    print("3. The tenant plays the drums with the window open, and neither pays nor leaves\n"),
+    Bad = ["play_drums", "open_window"],
+    Cs = [conduct(T, Bad), conduct(Co, []), conduct(J, [])],
+    delicts(O, conduct(T, Bad), Dt), show("the delicts of the tenant", Dt),
+    sanctions(O, Cs, O1, Ds), show_dues(Ds),
+    yes_no("O evict, for the court", is_obliged(O1, "court", WC, to_do("evict"))),
+    yes_no("O fine, for the court", is_obliged(O1, "court", WC, to_do("fine"))),
+    yes_no("O review, for the judge", is_obliged(O1, "judge", WC, to_do("review"))),
+    delicts(O1, conduct(Co, []), Dc), show("the delicts of the court, which did nothing", Dc),
+    print("   the court evicts and fines: the judge has nothing to review\n"),
+    sanctions(O, [conduct(T, Bad), conduct(Co, ["evict", "fine"]), conduct(J, [])], _, Ds2), show_dues(Ds2),
+    print("   the court fines only, and the judge reviews\n"),
+    sanctions(O, [conduct(T, Bad), conduct(Co, ["fine"]), conduct(J, ["review"])], O2, Ds5), show_dues(Ds5),
+    delicts(O2, conduct(Co, ["fine"]), Dc2), show("the delicts of the court", Dc2),
+    delicts(O2, conduct(J, ["review"]), Dj), show("the delicts of the judge", Dj),
+    print("   the tenant paid the fee for the drums, but left without warning\n"),
+    sanctions(O, [conduct(T, ["play_drums", "pay", "leave"]), conduct(Co, []), conduct(J, [])], _, Ds3),
+    show_dues(Ds3),
+
+    print("4. A higher norm spares the tenant\n"),
+    mild_court(MC), mild_court_order(OM),
+    sanctions(OM, [conduct(T, ["open_window", "play_drums"]), conduct(MC, ["fine"]), conduct(J, [])], OM1, Ds4),
+    show_dues(Ds4),
+    delicts(OM1, conduct(MC, ["fine"]), Dm), show("the delicts of the mild court, which only fined", Dm),
+    yes_no("O evict, for the mild court", is_obliged(OM1, "mild_court", WC, to_do("evict"))),
+    yes_no("P not evict, for the mild court", is_permitted(OM1, "mild_court", WC, to_act(lit("evict", -1.0)))).

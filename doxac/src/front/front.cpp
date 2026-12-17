@@ -444,11 +444,12 @@ TermP bodyTerm(const TermP &T, const std::string &File) { return Converter(File)
 
 namespace {
 
-// A norm, as written: norm Id Modality Target [when Cond] [under Authorising]
+// A norm, as written: norm Id Modality Target [when Cond] [upon Delicts] [under Authorising]
 struct NormItem {
   std::string Id, Modality; // obliged, permitted, forbidden
   TermP Target, Cond;       // as written (Cond may be null)
   std::vector<std::string> Under;
+  std::vector<std::string> Upon; // a sanction: the norms whose breach calls for it
   int Line = 0;
 };
 
@@ -1126,7 +1127,7 @@ public:
                        L});
   }
 
-  // Every norm named in precedence or under is declared in some block of the
+  // Every norm named in precedence, under or upon is declared in some block of the
   // module (or is a basic norm)
   void checkNorms() {
     std::set<std::string> Known;
@@ -1148,6 +1149,11 @@ public:
         for (auto &U : N.second.Under) {
           if (!Known.count(U)) {
             error(N.second.Line, "norm " + N.first + " is under " + U + ", which is not a norm or basic norm");
+          }
+        }
+        for (auto &U : N.second.Upon) {
+          if (!Known.count(U) || std::find(S->Basics.begin(), S->Basics.end(), U) != S->Basics.end()) {
+            error(N.second.Line, "norm " + N.first + " is upon " + U + ", which is not a norm");
           }
         }
       }
@@ -1567,10 +1573,11 @@ public:
   }
 
   // basic n1, n2.   precedence n1 > n2 > n3.
-  // norm Id obliges|permits|forbids Target [when Cond] [under Authorising, ...].
+  // norm Id obliges|permits|forbids Target [when Cond] [upon Delict, ...] [under Authorising, ...].
   //   Target: a formula (ought-to-be), or Who does Action (ought-to-do), with
   //   Who a name, a list of names, or anyone, and Action a name, or a formula of
-  //   names in parentheses: (a ; b), (a, b), (not a)
+  //   names in parentheses: (a ; b), (a, b), (not a). With upon, the norm is a
+  //   sanction: it applies once one of the norms named has been broken
   bool normItem(NormSet &S, const TermP &Item) {
     int L = Item->Line;
     if (Item->is("basic", 1)) {
@@ -1593,9 +1600,13 @@ public:
       return true;
     }
     TermP T = Item, When;
-    std::vector<std::string> Under;
+    std::vector<std::string> Under, Upon;
     if (T->is("under", 2)) {
       Under = nameList(T->Args[1], ",");
+      T = T->Args[0];
+    }
+    if (T->is("upon", 2)) {
+      Upon = nameList(T->Args[1], ",");
       T = T->Args[0];
     }
     if (T->is("when", 2)) {
@@ -1607,7 +1618,7 @@ public:
     }
     TermP B = T->Args[0];
     if (!(B->is("obliges", 2) || B->is("permits", 2) || B->is("forbids", 2))) {
-      error(L, "a norm is 'norm Id obliges|permits|forbids Target [when Condition] [under Norm]'");
+      error(L, "a norm is 'norm Id obliges|permits|forbids Target [when Condition] [upon Norm] [under Norm]'");
       return true;
     }
     NormItem N;
@@ -1616,6 +1627,7 @@ public:
     N.Target = B->Args[1];
     N.Cond = When;
     N.Under = Under;
+    N.Upon = Upon;
     N.Line = L;
     putNorm(S, N);
     return true;
@@ -1669,6 +1681,13 @@ public:
                              : Term::app("to_act", {actFormula(Act)}, L);
     } else {
       Target = Term::app("to_be", {Conv.term(formula(N.Target))}, L);
+    }
+    if (!N.Upon.empty()) {
+      std::vector<TermP> Ds;
+      for (auto &D : N.Upon) {
+        Ds.push_back(str(D, L));
+      }
+      Target = Term::app("upon", {mkList(Ds, nullptr, L), Target}, L);
     }
     return Term::app("norm", {str(N.Id, L), str(Sys, L), mkList(Addr, nullptr, L), Term::atom(N.Modality, L),
                               Target, Conv.term(formula(N.Cond))},
