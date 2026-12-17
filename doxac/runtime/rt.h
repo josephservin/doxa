@@ -47,7 +47,8 @@ struct doxaTerm {
   };
   union {
     doxaTerm *ref;
-    int64_t i; // T_INT; a channel's number; the stamp of a pi constant
+    int64_t i; // T_INT; a channel's number; the stamp of a pi constant; a
+               // compound struct and T_LAM: see levelOf in term.cpp
     double f;
     int64_t kind; // closure: see doxa_closure
   };

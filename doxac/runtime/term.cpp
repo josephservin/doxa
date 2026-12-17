@@ -285,6 +285,14 @@ extern "C" int32_t doxa_call_once(doxaTerm *c, doxaTerm **args, int32_t n) {
 // else, so substitution cannot capture. Applying a function value that is
 // still unbound gives a T_APP cell, evaluated by deref once it is bound.
 
+// The newest thing in a compound term or T_LAM: the level of a constant with stamp s
+// is 2s, that of an unbound variable 2s + 1. Solver finds it out, and the cell keeps it
+// in i, where structures without arguments have their stamp: (level + 1) * 2, + 1 if it
+// holds only while the present bindings do. Then it is on the trail, and doxa_undo
+// makes ref the cell itself. -1: not known. Binding a variable cannot raise a level,
+// since the value is not newer than the variable.
+static inline int64_t levelOf(const doxaTerm *t) { return t->i == 0 || t->ref == t ? -1 : (t->i >> 1) - 1; }
+
 // A substitution is done as far as needed. It copies the top of a term; what is
 // below becomes a pending cell, T_APP with arity 0, which deref evaluates like
 // other applications. So opening an abstraction does not cost the size of its body,
@@ -377,6 +385,15 @@ static Env *compose(Env *a, Env *b) {
   return first;
 }
 
+// Are the constants that e replaces newer than all of t? Parameters have stamp 0.
+static bool tooNew(const doxaTerm *t, const Env *e) {
+  int64_t level = levelOf(t);
+  while (level >= 0 && e && 2 * e->from->i > level) {
+    e = e->next;
+  }
+  return level >= 0 && !e;
+}
+
 // How many levels of a term are copied at once (measured with benchmarks/)
 static const int CopyDepth = 4;
 
@@ -397,8 +414,14 @@ static doxaTerm *subst(doxaTerm *t, Env *e, int depth) {
       Env *b = isConst(t) ? lookup(e, t) : nullptr;
       return b ? b->to : t;
     }
+    if (tooNew(t, e)) {
+      return t;
+    }
     break;
   case T_LAM:
+    if (tooNew(t, e)) {
+      return t;
+    }
     for (int32_t i = 0; i < t->arity; ++i) {
       if (lookup(e, t->args[i])) {
         // another copy of the abstraction binds it itself
@@ -590,10 +613,76 @@ struct Solver {
     bindRaw(v, vis.empty() ? w : newApp(w, (int32_t)vis.size(), vis.data()));
   }
 
+  // What has been seen of a term: the level of its newest part, and that of the
+  // newest bound variable on the way, which backtracking may make unbound again
+  // (Always: something else that depends on bindings)
+  static const int64_t Always = INT64_MAX;
+  struct Seen {
+    int64_t level = 0, bound = -1;
+    void part(int64_t l) { level = std::max(level, l); }
+    void through(int64_t l) { bound = std::max(bound, l); }
+  };
+
+  // As deref
+  static doxaTerm *look(doxaTerm *t, Seen &seen) {
+    while (t->tag == T_REF && t->ref != t) {
+      seen.through(2 * t->stamp + 1);
+      t = t->ref;
+    }
+    if (t->tag == T_APP) {
+      seen.through(Always);
+      return deref(t);
+    }
+    return t;
+  }
+
+  void keep(doxaTerm *t, const Seen &seen) {
+    bool sure = seen.bound <= std::max(seen.level, 2 * stamp); // also after backtracking
+    int64_t word = ((sure ? std::max(seen.level, seen.bound) : seen.level) + 1) * 2 + !sure;
+    if (t->i == word) {
+      return;
+    }
+    t->i = word;
+    if (!sure) {
+      currentTrail().push(t);
+    }
+  }
+
   // Make t a possible value for F: no F inside, and only allowed constants
   bool adjust(doxaTerm *t) {
-    for (;;) {
+    Seen seen;
+    return adjust(t, seen);
+  }
+
+  bool adjust(doxaTerm *start, Seen &all) {
+    Seen seen;
+    int64_t length = 0; // of the way to the last arguments, e.g. along a list
+    if (!walk(start, seen, length)) {
+      return false;
+    }
+    for (doxaTerm *t = start; length; --length) {
       t = deref(t);
+      keep(t, seen);
+      t = t->args[t->tag == T_LAM ? t->arity : t->arity - 1];
+    }
+    all.part(seen.level);
+    all.through(seen.bound);
+    return true;
+  }
+
+  bool walk(doxaTerm *t, Seen &seen, int64_t &length) {
+    for (;; ++length) {
+      t = look(t, seen);
+      if (t->tag == T_LAM || (t->tag == T_STRUCT && t->arity)) {
+        int64_t level = levelOf(t);
+        if (level >= 0 && level <= 2 * stamp) { // F has the level 2 * stamp + 1
+          seen.part(level);
+          if (t->i & 1) {
+            seen.through(Always);
+          }
+          return true;
+        }
+      }
       switch (t->tag) {
       case T_REF:
         if (t == F) {
@@ -601,14 +690,21 @@ struct Solver {
         }
         if (t->stamp > stamp) {
           raise(t);
+          anything(seen);
+        } else {
+          seen.part(2 * t->stamp + 1);
         }
         return true;
       case T_STRUCT:
         if (t->arity == 0) {
-          return !isUndefined(t) && (!isConst(t) || allowed(t));
+          if (isConst(t)) {
+            seen.part(2 * t->i);
+            return allowed(t);
+          }
+          return !isUndefined(t);
         }
         for (int32_t i = 0; i + 1 < t->arity; ++i) {
-          if (!adjust(t->args[i])) {
+          if (!adjust(t->args[i], seen)) {
             return false;
           }
         }
@@ -621,7 +717,7 @@ struct Solver {
         int64_t mark = doxa_mark();
         bool ok = true;
         for (int32_t i = 0; i < t->ncap && ok; ++i) {
-          ok = adjust(t->args[i]);
+          ok = adjust(t->args[i], seen);
         }
         if (ok || t->kind != 2) {
           return ok;
@@ -633,18 +729,25 @@ struct Solver {
           p = newConst("x", 0);
         }
         doxaTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
-        if (!r) {
-          return false;
-        }
-        t = r;
-        continue;
+        anything(seen);
+        return r && adjust(r);
       }
       case T_APP:
+        anything(seen);
         return adjustApp(t);
       default:
         return true;
       }
     }
+  }
+
+  // A part that contains at most what F may
+  void anything(Seen &seen) {
+    seen.part(2 * stamp + 1);
+    for (int32_t i = 0; i < n; ++i) {
+      seen.part(2 * cs[i]->i);
+    }
+    seen.through(Always);
   }
 
   bool adjustApp(doxaTerm *t) {

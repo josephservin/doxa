@@ -689,16 +689,16 @@ script includes it.
 | All solutions of the 11 queens | 0.14 | 0.02 | 0.30 | 4.19 |
 | Search tree: 100,000 insertions, 3,000,000 look-ups | 1.02 | 0.33 | 4.65 | > 120 |
 | Symbolic derivatives, 1,000,000 times | 3.04 | 1.10 | 15.75 | 102.5 |
-| Normal forms of λ-terms (Church numerals) | 0.19 | — | — | 0.22 |
-| Types of λ-terms with 60 nested binders | 0.12 | — | — | 0.63 |
+| Normal forms of λ-terms (Church numerals) | 0.10 | — | — | 0.21 |
+| Types of λ-terms with 60 nested binders | 0.13 | — | — | 0.60 |
 
 - Mercury, whose programs declare types, modes and determinism, is 1.7 to 9 times
   faster. It stores a list cell in 16 bytes, and its variables need no trail.
 - Doxa is 1.2 to 40 times faster than SWI-Prolog.
 - ELPI is much slower on first-order programs. On the last two, which use `pi` and
   `=>`, it was faster at first: they took Doxa 0.29 and 1.14 s. Indexing the assumed
-  clauses (see below) brought 0.20 and 0.64 s, and lazy substitution (§6.1) the
-  numbers in the table.
+  clauses (see below) brought 0.20 and 0.64 s, and lazy substitution and
+  remembered scopes (§6.1) the numbers in the table.
 
 **Backtracking.**
 
@@ -819,6 +819,14 @@ visible to $F$ (Miller's pattern fragment).
   argument $d$ that $F$ may not contain (*pruning*).
 - **Fast path.** While no constant was created after a variable, binding it
   needs no scope check and costs what it did before.
+- **Remembered scopes.** Otherwise the whole term must be looked at, and a term that
+  grows step by step under a `pi` would be looked at again at every step. So a
+  compound cell keeps the stamp of the newest constant or unbound variable in it,
+  and a later check stops there if the variable may contain that. Binding a variable
+  never makes the value wrong; undoing a binding may, so a value that depends on one
+  is on the trail. The occurs check is not lost: a term that contains the variable
+  has at least its stamp. Substitution uses the same value to skip subterms that are
+  older than the constant it replaces.
 - **Representation.** A compiled abstraction is a closure, inspected by
   applying it to new constants. A solution is a cell with its own parameters
   and body. Parameters occur nowhere else, so substitution cannot capture.
@@ -1228,6 +1236,12 @@ backtrack. Output and errors were those of the runtime before, again except for 
 names of unbound variables. Seven programs with shapes that might suit it badly (large
 bodies without the variable, long chains, 400 nested binders) were never slower, and
 the nested one five times faster.
+
+Remembered scopes (§6.1) were tested with 1,199 random programs that nest `pi` and
+`sigma`, bind variables of different ages and backtrack, and print after each step
+whether it succeeded, several million times in all. No answer differed from that of
+the runtime before. Of nine mistakes planted on purpose, one turned out to be harmless;
+`doxac/tests/scope.doxa` finds the other eight.
 
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.

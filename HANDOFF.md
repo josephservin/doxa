@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`148 passed, 0 failed`** (46 programs, 11 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 76 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`154 passed, 0 failed`** (47 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
@@ -132,6 +132,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Last calls**: procedures with at most one solution return their last call (`doxa_tail`) to a loop (`doxa_run`). Loops that leave choice points still use stack: write `once`.
 - **Scheduling** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp)): one process at a time, FIFO, preempted after 1,000,000 steps (`--quantum N`, 0: never; still deterministic); `--workers N` runs them in parallel. `doxa_polling` is on only while another process can run.
 - **Lazy substitution** ([doxac/runtime/term.cpp](doxac/runtime/term.cpp), "Abstractions as data"): `subst` copies `CopyDepth` levels and leaves `T_APP` cells of arity 0 (met once: -1) with a term and an `Env`. `deref` evaluates them, so code that derefs before it looks at a tag never sees one.
+- **Remembered scopes** ([doxac/runtime/term.cpp](doxac/runtime/term.cpp), `levelOf`, `Solver::keep`): compound cells keep the newest stamp in them, in `i`. Values that depend on bindings are pushed on the trail, so a trail entry may be a structure, not only a variable.
 - **Assumed clauses** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp), "Assumptions"): the clauses of `=>` are indexed by one argument (`PredDecl::IndexArg`, chosen in codegen) in a persistent hash trie, and skipped by the keys of the others. `keyOf` must give equal keys, or 0, to all terms that unify.
 - **Encrypted connections** ([doxac/runtime/tls.cpp](doxac/runtime/tls.cpp)): OpenSSL, loaded with `dlopen` at the first use; certificates and host names are always checked.
 - **Benchmarks** ([benchmarks/](benchmarks/)): `benchmarks/run.sh` times Doxa, Mercury, SICStus, SWI-Prolog and ELPI. SICStus has not been measured: it needs a licence.
@@ -208,7 +209,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac
 make -C doxac all
 
-# 2. Run all 148 compiler + standard-library tests
+# 2. Run all 154 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites

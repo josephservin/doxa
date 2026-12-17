@@ -48,7 +48,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
@@ -85,7 +85,7 @@ else
 fi
 $DOXAC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
 UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
-for n in patterns procs court logic faults data miller numbers delayed assume substitution; do # compiled for the debugger
+for n in patterns procs court logic faults data miller numbers delayed assume substitution scope; do # compiled for the debugger
   f=tests/$n.doxa; [ -e "$f" ] || f=examples/$n.doxa
   if $DOXAC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null

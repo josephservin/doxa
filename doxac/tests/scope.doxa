@@ -1,0 +1,99 @@
+module scope.
+-- A term remembers its newest constant or variable (runtime/term.cpp, levelOf), so
+-- that binding an older variable need not look at all of it. What it remembers must not
+-- outlive the bindings that it depends on.
+
+kind t  type.
+type a, b  t.
+type f  t -> t.
+type g  t -> t -> t.
+type lam  (t -> t) -> t.
+
+type yes  string -> o -> o.
+yes S G :- print S, ( G -> print ": yes\n" ; print ": no\n" ).
+
+-- T is seen while X is a, and again when X is open or x
+type back  o.
+back :-
+    pi u\ (pi x\ (sigma X\ (sigma T\ (T = g (f X) (g a (f u)),
+      ( X = a, yes "a" (Y1 = T), fail
+      ; X = x, yes "x" (Y2 = T), fail
+      ; yes "open, then x" (Y3 = T, X = x), fail
+      ; yes "open, then u" (Y4 = T, X = u), fail
+      ; X = x, yes "x again" (Y5 = T), fail
+      ; true ))))).
+
+-- Y is between u and x: it may contain u
+type between  o.
+between :-
+    pi u\ (sigma Y\ (sigma Z\ (pi x\ (sigma X\ (sigma T\ (T = g (f X) (g a (f u)),
+      ( X = u, yes "u" (Y = T), fail
+      ; X = x, yes "x" (Y = T), fail
+      ; yes "open" (Y = T, X = u), fail
+      ; yes "open, x" (Y = T, X = x), fail
+      ; Y = T, yes "kept, x" (X = x), yes "kept, u" (X = u), print Y, nl, fail
+      ; X = a, Z = T, yes "twice" (Y = T), yes "equal" (Y = Z), fail
+      ; true ))))))).
+
+-- no variable may become a part of itself
+type occurs  o.
+occurs :-
+    pi x\ (sigma T\ (T = g (f A) b, yes "A = f A" (A = f A), yes "A = T" (A = T), yes "B = T" (B = T),
+           yes "A = B" (A = B), yes "C = B" (C = B), yes "B = g C C" (B = g C C), yes "A = C" (A = C),
+           A = a, yes "B = C" (B = C), print C, nl)).
+
+-- the same when the term has been looked at for another variable of the same age
+type occurs_again  o.
+occurs_again :-
+    pi u\ (sigma A\ (sigma B\ (pi x\ (sigma T\ (T = g (f A) b, yes "B = T" (B = T), yes "then A = T" (A = T)))))).
+
+-- T depends on X by way of a function, and of a part that has been looked at before
+type indirect  o.
+indirect :-
+    pi u\ (sigma Y\ (pi c\ (sigma H\ (sigma T\ (T = f (H c),
+      ( H = (z\ a), yes "H constant" (Y = T), fail
+      ; yes "H open" (Y = T), yes "H identity" (H = (z\ z)), fail
+      ; true )))))),
+    pi u\ (sigma Y\ (pi v\ (sigma K\ (sigma F\ (pi c\ (F c = f (K c)), pi d\ (sigma T\ (T = F d,
+      ( K = (z\ a), yes "K constant" (Y = T), fail
+      ; yes "K open" (Y = T), yes "K identity" (K = (z\ z)), fail
+      ; true )))))))),
+    pi u\ (sigma Y\ (sigma Z\ (pi x\ (sigma X\ (sigma A\ (sigma B\ (A = g (f X) b, B = g A a,
+      ( X = a, yes "part" (Z = A), yes "whole" (Y = B), fail
+      ; yes "whole, open" (Y = B), yes "then x" (X = x), fail
+      ; true )))))))).
+
+-- variables that get a smaller scope, and functions that lose an argument
+type raised  o.
+raised :-
+    pi x\ (sigma X\ (pi y\ (sigma Y\ (sigma T\ (T = g X (f Y),
+      ( Z = T, yes "X = x" (X = x), yes "Y = y" (Y = y), fail
+      ; yes "X = x" (X = x), yes "Y = y" (Y = y), yes "Z = T" (Z = T), fail
+      ; true )))))),
+    pi x\ (pi y\ (F x y = g (H y) (f x))), yes "H" (pi z\ (H z = f z)), print (F a b), nl,
+    ( pi x\ (g a (K x) = M, yes "K x = x" (K x = x)), yes "K = f a" (pi x\ (K x = f a)), print M, nl ).
+
+-- nested: the results of the inner scopes are used in the outer ones
+type copy  t -> t -> o.
+copy a a.
+copy b (f b).
+copy (f X) (f Y) :- copy X Y.
+copy (g X Y) (g U V) :- copy X U, copy Y V.
+copy (lam F) (lam G) :- pi x\ (copy x x => copy (F x) (G x)).
+type nest  int -> t -> t -> o.
+nest N U T :- ( N = 0 -> T = U ; M is N - 1, T = lam B, pi x\ (nest M (g x U) (B x)) ).
+type nested  o.
+nested :-
+    nest 5 (g V b) T, ( V = a ; V = b ; V = lam (x\ (f x)) ), copy T U, print U, nl,
+    ( copy U T -> print "same", nl ; print "other", nl ), fail ; true.
+
+-- lists: the tail of a checked list has been checked
+type from  int -> list int -> o.
+from N L :- ( N = 0 -> L = [] ; M is N - 1, L = N :: K, from M K ).
+type total  list t -> int -> int -> o.
+type sum  list int -> int -> int -> o.
+sum L A S :- ( L = [] -> S = A ; L = X :: K, B is A + X, sum K B S ).
+type lists  o.
+lists :- from 3000 L, pi x\ (sum L 0 S, K = L), print S, nl, sum K 0 R, print R, nl.
+
+main :- back, between, occurs, occurs_again, indirect, raised, nested, lists.
