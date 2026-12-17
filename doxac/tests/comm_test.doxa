@@ -1,0 +1,79 @@
+-- Communication between agents: a sender must know what it says
+-- (comm_ihl_model, comm_problems of the module ihl).
+module comm_test.
+accumulate lists, ihl.
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-58s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+
+type show  list string -> o.
+show([]) :- print("  no problems\n").
+show([P | Ps]) :- forall(member(X, [P | Ps]), printf("  %s\n", [s(X)])).
+
+-- Three worlds: in w1 and w2 it rains; ann sees only whether it is w1
+func worlds  list string.
+worlds = ["w1", "w2", "w3"].
+func val  list (pair string string).
+val = [pr("rain", "w1"), pr("rain", "w2"), pr("dry", "w3"), pr("thunder", "w1")].
+func obs  list (pair string (list string)).
+obs = [pr("ann", ["thunder"]), pr("bob", []), pr("eve", ["rain"])].
+
+type k  ihl_model -> string -> string -> string -> string -> o.
+k(M, S, W, Ag, P) :-
+    yes_no(S ^ ", " ^ W ^ ": K_" ^ Ag ^ " " ^ P, isat(M, S, W, iknow(Ag, iprop(P)))).
+
+type model  list comm_step -> ihl_model -> o.
+model(Steps, M) :- comm_ihl_model("start", worlds, [], val, obs, Steps, [], M).
+
+-- What a sender says it knew before, and its receiver knows afterwards; and
+-- the receiver learns no more than what both knew together. Checked with the
+-- model checker, for every step, world and proposition
+type sound  ihl_model -> list comm_step -> o.
+type sound_from  ihl_model -> string -> list comm_step -> o.
+sound(M, Steps) :- ihl_problems(M, []), sound_from(M, "start", Steps).
+sound_from(_, _, []).
+sound_from(M, S, [comm_step(T, A, B, P) | Steps]) :-
+    forall((member(W, worlds), isat(M, S, W, iknow(A, iprop(P)))), isat(M, T, W, iknow(B, iprop(P)))),
+    forall((member(W, worlds), member(V, worlds), ep_same(M, S, A, W, V), ep_same(M, S, B, W, V)),
+           ep_same(M, T, B, W, V)),
+    sound_from(M, T, Steps).
+
+-- every conversation of N messages between the three
+type conversations  int -> list comm_step -> o.
+conversations(0, []).
+conversations(N, [comm_step("m" ^ int_to_string(N), A, B, P) | Steps]) :-
+    N > 0, member(pr(A, B), [pr("ann", "bob"), pr("bob", "ann"), pr("eve", "bob"), pr("bob", "eve")]),
+    member(P, ["rain", "dry", "thunder"]), conversations(N - 1, Steps).
+
+type main o.
+main :-
+    print("1. A sender who knows the proposition in some worlds only\n"),
+    S1 = [comm_step("told", "ann", "bob", "rain")],
+    model(S1, M1),
+    k(M1, "start", "w1", "ann", "rain"), k(M1, "start", "w2", "ann", "rain"),
+    k(M1, "start", "w1", "bob", "rain"),
+    k(M1, "told", "w1", "bob", "rain"), k(M1, "told", "w2", "bob", "rain"),
+    k(M1, "told", "w1", "bob", "thunder"),
+    print("2. The problems, when the world is w1, and when it is w2\n"),
+    comm_problems("w1", worlds, val, obs, S1, P1), show(P1),
+    comm_problems("w2", worlds, val, obs, S1, P2), show(P2),
+    print("3. A sender who knows nothing cannot speak, until it is told\n"),
+    S3 = [comm_step("a", "bob", "ann", "rain"), comm_step("b", "eve", "bob", "rain"),
+          comm_step("c", "bob", "ann", "rain")],
+    yes_no("there is a model", model(S3, _)),
+    comm_problems("w2", worlds, val, obs, S3, P3), show(P3),
+    S3 = [_ | S4],
+    model(S4, M4), k(M4, "b", "w2", "ann", "rain"), k(M4, "c", "w2", "ann", "rain"),
+    print("4. Agents that Obs does not mention observe nothing\n"),
+    comm_ihl_model("start", worlds, [], val, [pr("eve", ["rain"])],
+                   [comm_step("told", "eve", "dan", "rain")], [], M5),
+    k(M5, "start", "w1", "dan", "rain"), k(M5, "told", "w1", "dan", "rain"),
+    ihl_problems(M5, P5), show(P5),
+    print("5. Every conversation of up to three messages\n"),
+    findall(C\ sigma N\ (member(N, [1, 2, 3]), conversations(N, C)), Cs),
+    filter(C\ sigma M\ model(C, M), Cs, Possible),
+    filter(C\ sigma M\ (model(C, M), sound(M, C)), Possible, Sound),
+    filter(C\ forall(member(D, worlds), not(comm_problems(D, worlds, val, obs, C, []))), Cs, Never),
+    length(Cs, N1), length(Possible, N2), length(Sound, N3), length(Never, N4),
+    printf("  %d conversations, %d have a model, %d of these are sound\n", [i(N1), i(N2), i(N3)]),
+    printf("  %d are honest in no world\n", [i(N4)]).

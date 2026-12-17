@@ -435,6 +435,7 @@ Modules a program gets without writing `accumulate`:
 | `hybrid` | automatically in a module with `moment` items; otherwise `accumulate hybrid.` (nominals, @ and time, chapter 9; it accumulates `karo`) |
 | `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
+| `conversation` | only when written: `accumulate conversation.` (a model of what agents know, from the messages they received; chapter 11; it accumulates `agents`, `ihl` and `lists`) |
 | `processes` | only when written: `accumulate processes.` (watching and cancelling processes, time limits, buffered channels; chapter 12) |
 | `net` | only when written: `accumulate net.` (TCP connections; chapter 13) |
 | `maps`, `arrays`, `json`, `dates` | only when written (chapter 14) |
@@ -1528,24 +1529,61 @@ comm_ihl_model(InitState, Worlds, Edges, Val, Obs, Steps, Noms, M)
 
 1. At each state, the agent Ag cannot tell D from E exactly when D and E
    agree on every proposition Ag observes (`build_ieqs`).
-2. Each `comm_step` makes a new state above the last one, in which `Prop`
-   joins the Receiver's observed propositions. The pairs of worlds the
-   Receiver cannot tell apart are rebuilt; there are now the same or fewer.
+2. An agent says only what it knows. So a `comm_step` can happen only in the
+   worlds where the Sender knows `Prop`, and the Receiver, hearing it, learns
+   that the actual world is one of them. The step makes a new state above
+   the last one, in which the Receiver tells these worlds from the others;
+   the pairs it cannot tell apart are the same or fewer.
 3. So what an agent knows only grows along ≤, and `ihl_problems` checks that
    the result is a model.
 
 Communication therefore does not give the Receiver the Sender's worlds: both
 had the worlds all along. It removes the Receiver's uncertainty between
-them.
+them, and never by more than the Sender knew.
+
+**Who may say what.** If the Sender knows `Prop` in no world, the conversation
+is impossible and `comm_ihl_model` fails. `comm_problems` says why, and also
+checks a conversation against one world, the actual one:
+
+```prolog
+comm_problems("w2", Worlds, Val, Obs, Steps, Ps)
+-- Ps = ["told: ann tells bob rain, which it does not know at w2"]
+```
+
+An agent can pass on what it has been told: after the step in which Eve tells
+Bob that it rains, Bob knows it and may tell Ann.
+
+**From the messages to the model.** The steps need not be written by hand.
+The module `conversation` records what agents hear on their channels:
+
+```prolog
+accumulate lists, ihl, conversation.
+
+type reads  msg -> string -> string -> o.          -- what a message claims, and who claims it
+reads(argue(From, P, C, _), From, Prop) :- claim(P, C, Prop).
+
+    recorder(Rec), trollope(T), livingston(L),
+    serve_recorded(Rec, reads, trollope_handle, T, It),      -- instead of trollope_start(It)
+    serve_recorded(Rec, reads, livingston_handle, L, Il),
+    ...                                                      -- the conversation
+    recorded(Rec, Hs), comm_steps(Hs, Steps)
+```
+
+- `claim` turns a proposition and its certainty into a name: `"malice"`, or
+  `"not_malice"` for a negative certainty. A certainty of 0 claims nothing, and
+  the message is not recorded.
+- The receiver notes a message when it gets it, before it acts on it. So the record
+  holds only messages that arrived, and a message comes after those that led to it.
+- The message must say who sends it, since a channel does not.
 
 **Departures and limits.**
-- The sender is not checked: the model does not require the Sender to know
-  `Prop`, and it does not record who said it.
+- The checks are about knowledge, not belief: they compare what was said with
+  `Obs` and `Val`. An agent whose belief is false can still send it;
+  `comm_problems` then reports the step.
+- `Obs`, what each agent knows at the start, is written by hand.
 - Only a proposition passes. Edges, decisions and values do not change;
   changing an agent's beliefs and intentions belongs to the agent layer
   (`set_belief`, `drop`, `intend`).
-- Nothing turns the messages of the π-calculus into `comm_step`s; a program
-  that wants both must record its messages and build the steps from them.
 
 Example 5 at the end of this manual shows both layers on one exchange
 between two judges.
@@ -2668,15 +2706,15 @@ present Doxa can do it, in both layers. `pierson_post.doxa` is unchanged.
 
 ```prolog
 kind msg ::= confer (channel msg) (channel string)   -- talk to this colleague, then say done
-           | argue fact real (channel string)         -- a colleague's view on a fact
+           | argue string fact real (channel string)  -- who, and its view on a fact
            | report (channel (agent fact)).
 
 template judge : fact receives msg {
     ...
     on(confer(Peer, Done), K, K) :-
-        world K W, cert W malice C,
-        nu ack\ (Peer ! argue malice C ack, ack ? _), Done ! "done".
-    on(argue(P, C, Ack), K, K2) :-
+        agent_name K Me, world K W, cert W malice C,
+        nu ack\ (Peer ! argue Me malice C ack, ack ? _), Done ! "done".
+    on(argue(_, P, C, Ack), K, K2) :-
         world K W, cert W P C0,
         ( C0 = 0.0, not (C = 0.0) ->
             set_belief W P C W1, with_world K W1 K1,
@@ -2706,16 +2744,20 @@ agent livingston : fact uses judge {
 #### The conference and the model
 
 ```prolog
-nu it\ nu il\ (
-    trollope_start it, livingston_start il,
+nu rec\ nu it\ nu il\ (
+    recorder rec, trollope T, livingston L,
+    serve_recorded rec reads trollope_handle T it,
+    serve_recorded rec reads livingston_handle L il,
     nu r\ (il ! report r, r ? L0), show "livingston before" L0,
     nu d\ (it ! confer il d, d ? _),
-    nu r\ (il ! report r, r ? L1), show "livingston after " L1),
+    nu r\ (il ! report r, r ? L1), show "livingston after " L1,
+    recorded rec Hs),
+comm_steps Hs Steps, printf "  heard: %s\n" [s (term_to_string Hs)],
 Worlds = ["w_malice", "w_innocent"],
 Val = [pr "malice" "w_malice", pr "not_malice" "w_innocent"],
 Obs = [pr "trollope" ["malice"], pr "livingston" []],
-comm_ihl_model "before" Worlds [] Val Obs [comm_step "conference" "trollope" "livingston" "malice"]
-               [pr "actual" "w_malice"] M,
+comm_problems "w_malice" Worlds Val Obs Steps [],      -- trollope knew what it said
+comm_ihl_model "before" Worlds [] Val Obs Steps [pr "actual" "w_malice"] M,
 ```
 
 #### The output
@@ -2723,21 +2765,22 @@ comm_ihl_model "before" Worlds [] Val Obs [comm_step "conference" "trollope" "li
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
   livingston after : certainty of malice 1.0, intentions [intention "forPlaintiff" ["findPlaintiff"]]
+  heard: [heard "trollope" "livingston" "malice"]
   IHL model: 0 problems
   at before: K_livingston malice = no
-  at conference: K_livingston malice = yes
+  at message 1: K_livingston malice = yes
 ```
 
 | State | Livingston observes | Livingston tells `w_malice` from `w_innocent` | $K_{\mathit{livingston}}$ malice |
 |---|---|---|---|
 | before | nothing | no | no |
-| conference | malice | yes | yes |
+| message 1 | that Trollope knows malice | yes | yes |
 
 #### What it does not do
 
-- **The two layers are written separately.** The message `it ! confer il d`
-  and the `comm_step` describe the same event, but nothing derives one from
-  the other.
+- **What the judges know at the start is written by hand.** The steps of the
+  model come from the messages, but `Worlds`, `Val` and `Obs` do not come
+  from the judges' beliefs.
 - **The order is fixed by hand.** Messages are synchronous: two judges that
   send to each other at the same moment both wait, and the runtime reports
   a deadlock.

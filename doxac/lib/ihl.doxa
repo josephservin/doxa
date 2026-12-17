@@ -198,9 +198,16 @@ persistent(M, A) :-
 -- Builds an IHL model where states s_0 <= s_1 <= ... represent progressive
 -- inter-agent communication steps. Each agent Ag observes a subset of
 -- propositions Obs(Ag); worlds D, E are epistemically indistinguishable to Ag
--- iff they agree on all propositions currently observed by Ag. When Sender
--- communicates Prop to Receiver (`comm_step(NextState, Sender, Receiver, Prop)`),
--- Prop enters Receiver's observed set, contravariantly refining ≈_{Next, Receiver}.
+-- iff they agree on all propositions currently observed by Ag.
+--
+-- An agent says only what it knows. So `comm_step(Next, Sender, Receiver, Prop)`
+-- can be made just in the worlds where K_Sender Prop holds, and hearing it
+-- Receiver learns that this is one of them: it now tells the worlds where
+-- Sender knows Prop from the others, which refines ≈_{Next, Receiver}
+-- contravariantly. (When Sender can tell at every world whether Prop holds,
+-- these are the worlds where Prop holds.) Receiver never learns more than
+-- Sender knew. If Sender knows Prop in no world there is no such model:
+-- comm_ihl_model fails, and comm_problems says why.
 
 type agree_on_props  list (pair string string) -> list string -> string -> string -> o.
 agree_on_props(_, [], _, _).
@@ -230,19 +237,61 @@ add_obs_prop(Ag, Prop, [pr(A, Ps) | Rest], Out) :-
         (add_obs_prop(Ag, Prop, Rest, Rest1),
          Out = [pr(A, Ps) | Rest1])).
 
+-- what Ag observes
+type comm_observed  list (pair string (list string)) -> string -> list string -> o.
+comm_observed(Obs, Ag, Ps) :- (memb(pr(Ag, Ps0), Obs) -> Ps = Ps0 ; Ps = []).
+
+-- comm_known(Worlds, Val, Obs, Ag, P, Ds): the worlds Ds where Ag knows P
+type comm_known
+    list string -> list (pair string string) -> list (pair string (list string)) ->
+    string -> string -> list string -> o.
+comm_known(Worlds, Val, Obs, Ag, P, Ds) :-
+    comm_observed(Obs, Ag, Ps),
+    filter(D\ forall((member(E, Worlds), agree_on_props(Val, Ps, D, E)), memb(pr(P, E), Val)),
+           Worlds, Ds).
+
+-- Everyone who speaks or hears has an entry in Obs: an agent without one
+-- observes nothing (it would otherwise tell all worlds apart)
+type comm_participants
+    list comm_step -> list (pair string (list string)) -> list (pair string (list string)) -> o.
+type comm_participant
+    string -> list (pair string (list string)) -> list (pair string (list string)) -> o.
+comm_participants([], Obs, Obs).
+comm_participants([comm_step(_, A, B, _) | Steps], Obs, Obs2) :-
+    comm_participant(A, Obs, Obs0), comm_participant(B, Obs0, Obs1),
+    comm_participants(Steps, Obs1, Obs2).
+comm_participant(Ag, Obs, Obs1) :-
+    (memb(pr(Ag, _), Obs) -> Obs1 = Obs ; append(Obs, [pr(Ag, [])], Obs1)).
+
+-- comm_hear(Step, Ds, Val, Obs, Val1, Obs1): Receiver hears Step, which Sender
+-- can say in the worlds Ds. The message is a new proposition, true in Ds, that
+-- Receiver observes; it is used to compute ≈ and is not in the model
+type comm_hear
+    comm_step -> list string -> list (pair string string) -> list (pair string (list string)) ->
+    list (pair string string) -> list (pair string (list string)) -> o.
+comm_hear(comm_step(Next, Sender, Receiver, Prop), Ds, Val, Obs, Val1, Obs1) :-
+    Said = Next ^ ": " ^ Sender ^ " says " ^ Prop,
+    map(D\ V\ V = pr(Said, D), Ds, Vs),
+    append(Vs, Val, Val1),
+    add_obs_prop(Receiver, Said, Obs, Obs1).
+
+-- build_comm_states(S, Worlds, Edges, Val, OVal, Obs, Steps, Order, States):
+-- OVal is Val with the messages heard so far
 type build_comm_states
-    string -> list string -> list iedge -> list (pair string string) ->
+    string -> list string -> list iedge -> list (pair string string) -> list (pair string string) ->
     list (pair string (list string)) -> list comm_step ->
     list (pair string string) -> list kstate -> o.
 
-build_comm_states(_, _, _, _, _, [], [], []).
-build_comm_states(PrevS, Worlds, Edges, Val, Obs0,
-                  [comm_step(NextS, _Sender, Receiver, Prop) | Steps],
+build_comm_states(_, _, _, _, _, _, [], [], []).
+build_comm_states(PrevS, Worlds, Edges, Val, OVal0, Obs0, [Step | Steps],
                   [pr(PrevS, NextS) | RestOrder],
                   [mkstate(NextS, Worlds, [], Edges, Eqs1, Val) | RestStates]) :-
-    add_obs_prop(Receiver, Prop, Obs0, Obs1),
-    build_ieqs(Worlds, Val, Obs1, Eqs1),
-    build_comm_states(NextS, Worlds, Edges, Val, Obs1, Steps, RestOrder, RestStates).
+    Step = comm_step(NextS, Sender, _, Prop),
+    comm_known(Worlds, OVal0, Obs0, Sender, Prop, Ds),
+    not(Ds = []),
+    comm_hear(Step, Ds, OVal0, Obs0, OVal1, Obs1),
+    build_ieqs(Worlds, OVal1, Obs1, Eqs1),
+    build_comm_states(NextS, Worlds, Edges, Val, OVal1, Obs1, Steps, RestOrder, RestStates).
 
 type comm_ihl_model
     string -> list string -> list iedge -> list (pair string string) ->
@@ -251,9 +300,32 @@ type comm_ihl_model
 
 comm_ihl_model(InitS, Worlds, Edges, Val, InitObs, Steps, Noms,
                ihl(Order, [InitKState | LaterStates], Noms)) :-
-    build_ieqs(Worlds, Val, InitObs, Eqs0),
+    comm_participants(Steps, InitObs, Obs),
+    build_ieqs(Worlds, Val, Obs, Eqs0),
     InitKState = mkstate(InitS, Worlds, [], Edges, Eqs0, Val),
-    build_comm_states(InitS, Worlds, Edges, Val, InitObs, Steps, Order, LaterStates).
+    build_comm_states(InitS, Worlds, Edges, Val, Val, Obs, Steps, Order, LaterStates).
+
+-- comm_problems(D, Worlds, Val, Obs, Steps, Ps): the steps whose sender does
+-- not know what it says when D is the actual world: there it cannot have been
+-- said (none: every message can have been sent in D)
+type comm_problems
+    string -> list string -> list (pair string string) -> list (pair string (list string)) ->
+    list comm_step -> list string -> o.
+type comm_problems_from
+    string -> list string -> list (pair string string) -> list (pair string (list string)) ->
+    list comm_step -> list string -> o.
+comm_problems(D, Worlds, Val, InitObs, Steps, Ps) :-
+    comm_participants(Steps, InitObs, Obs),
+    comm_problems_from(D, Worlds, Val, Obs, Steps, Ps).
+comm_problems_from(_, _, _, _, [], []).
+comm_problems_from(D, Worlds, Val, Obs, [Step | Steps], Ps) :-
+    Step = comm_step(Next, A, B, P),
+    comm_known(Worlds, Val, Obs, A, P, Ds),
+    Who = Next ^ ": " ^ A ^ " tells " ^ B ^ " " ^ P,
+    ( Ds = [] -> Ps = [Who ^ ", which it knows in no world" | Ps1], Val1 = Val, Obs1 = Obs
+    ; (memb(D, Ds) -> Ps = Ps1 ; Ps = [Who ^ ", which it does not know at " ^ D | Ps1]),
+      comm_hear(Step, Ds, Val, Obs, Val1, Obs1) ),
+    comm_problems_from(D, Worlds, Val1, Obs1, Steps, Ps1).
 
 -- ---------------------------------------------------------------------------
 -- The conditions on models (Braüner & de Paiva + multi-agent coupling laws)

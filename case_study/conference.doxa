@@ -1,11 +1,13 @@
+-- Two judges in conference: one persuades the other on a channel, and the IHL
+-- model of what they know is built from the messages they sent.
 module conference.
-accumulate lists, ihl.
+accumulate lists, ihl, conversation.
 
 kind fact ::= malice | ownership.
 
 -- messages between the court and the judges, and between judges
 kind msg ::= confer (channel msg) (channel string)   -- talk to this colleague, then say done
-           | argue fact real (channel string)         -- a colleague's view on a fact
+           | argue string fact real (channel string)  -- who, and its view on a fact
            | report (channel (agent fact)).
 
 template judge : fact receives msg {
@@ -15,11 +17,11 @@ template judge : fact receives msg {
     desire forDefendant when not ownership.
     -- tell a colleague my view on malice, directly, on its own inbox
     on(confer(Peer, Done), K, K) :-
-        world K W, cert W malice C,
-        nu ack\ (Peer ! argue malice C ack, ack ? _), Done ! "done".
+        agent_name K Me, world K W, cert W malice C,
+        nu ack\ (Peer ! argue Me malice C ack, ack ? _), Done ! "done".
     -- persuasion rule: a judge with no view (certainty 0) adopts a colleague's view,
     -- and reconsiders its intention
-    on(argue(P, C, Ack), K, K2) :-
+    on(argue(_, P, C, Ack), K, K2) :-
         world K W, cert W P C0,
         ( C0 = 0.0, not (C = 0.0) ->
             set_belief W P C W1, with_world K W1 K1,
@@ -48,24 +50,33 @@ commit_to D P K K1 :- intend D P K K1.
 type with_world  agent fact -> list (belief fact) -> agent fact -> o.
 with_world (agent N _ A D V O I) W (agent N W A D V O I).
 
+-- what a message claims, and who claims it
+type reads  msg -> string -> string -> o.
+reads (argue From P C _) From Prop :- claim P C Prop.
+
 type main o.
 main :-
-    nu it\ nu il\ (
-        trollope_start it, livingston_start il,
+    nu rec\ nu it\ nu il\ (
+        recorder rec, trollope T, livingston L,
+        serve_recorded rec reads trollope_handle T it,
+        serve_recorded rec reads livingston_handle L il,
         nu r\ (il ! report r, r ? L0), show "livingston before" L0,
         -- the conference: the court gives trollope livingston's inbox (name passing);
         -- trollope then talks to livingston directly
         nu d\ (it ! confer il d, d ? _),
-        nu r\ (il ! report r, r ? L1), show "livingston after " L1),
-    -- the same exchange in the IHL model: livingston comes to know malice
+        nu r\ (il ! report r, r ? L1), show "livingston after " L1,
+        recorded rec Hs),
+    -- the same exchange in the IHL model, from the messages that were heard:
+    -- livingston comes to know malice
+    comm_steps Hs Steps, printf "  heard: %s\n" [s (term_to_string Hs)],
     Worlds = ["w_malice", "w_innocent"],
     Val = [pr "malice" "w_malice", pr "not_malice" "w_innocent"],
     Obs = [pr "trollope" ["malice"], pr "livingston" []],
-    comm_ihl_model "before" Worlds [] Val Obs [comm_step "conference" "trollope" "livingston" "malice"]
-                   [pr "actual" "w_malice"] M,
+    comm_problems "w_malice" Worlds Val Obs Steps [],      -- trollope knew what it said
+    comm_ihl_model "before" Worlds [] Val Obs Steps [pr "actual" "w_malice"] M,
     ihl_problems M Ps, length Ps NP,
     printf "  IHL model: %d problems\n" [i NP],
-    forall (member S ["before", "conference"])
+    forall (member S ["before", "message 1"])
         (if (isat M S "w_malice" (iknow "livingston" (iprop "malice")))
          then printf "  at %s: K_livingston malice = yes\n" [s S]
          else printf "  at %s: K_livingston malice = no\n" [s S]).

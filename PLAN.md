@@ -24,11 +24,12 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (112), `make -C atkinson test` (4), `case_study/run.sh` (3) |
+| Tests | done: `doxac/tests/run.sh` (160), `make -C atkinson test` (4), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
 | Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
+| Communication between agents: a sender must know what it says (`comm_ihl_model`, `comm_problems`); the steps of the model come from the messages that agents received (module `conversation`) | done (`doxac/lib/ihl.doxa`, `doxac/lib/conversation.doxa`; `doxac/tests/comm_test.doxa`, `conversation_test.doxa`) |
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/doxalang.md](dokumentation/doxalang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
@@ -61,10 +62,11 @@ The previous version of Doxa is archived in
     (`kelsen`, system blocks);
   - deontic O/P: OS1 done (`kelsen`); the rest of the system OS remains;
   - ontologies as modules of kinds and types (FIPA): remains.
-- Communication in the IHL model:
-  - a `comm_step` should require the sender to know what it sends;
-  - derive `comm_step`s from recorded π-calculus messages;
-  - block syntax for multi-agent models (e.g. `a sees b by ag:act in s`).
+- Communication between agents:
+  - block syntax for multi-agent models (e.g. `a sees b by ag:act in s`);
+  - what the agents know at the start (`Obs`) is still written by hand; it
+    could come from their beliefs, but a belief may be false;
+  - timelines that several agents share (`hybrid`): at present each agent has its own.
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.

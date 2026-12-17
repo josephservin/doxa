@@ -577,6 +577,8 @@ All agents share the worlds of a state. An agent follows only the edges labelled
 
 **Communication.**
 ```prolog
+type comm_problems   string -> list string -> list (pair string string) ->
+                     list (pair string (list string)) -> list comm_step -> list string -> o.
 type comm_ihl_model  string -> list string -> list iedge -> list (pair string string) ->
                      list (pair string (list string)) -> list comm_step ->
                      list (pair string string) -> ihl_model -> o.
@@ -585,17 +587,17 @@ comm_ihl_model InitS Worlds Edges Val Obs Steps Noms M
 
 - `Obs` gives each agent the propositions it observes at `InitS`.
 - At every state, `ieq(Ag, D, E)` holds for D ≠ E exactly when D and E agree on every proposition `Ag` observes there (`build_ieqs`).
-- Each `comm_step(Next, Sender, Receiver, Prop)` makes a state `Next` above the previous one, with the same worlds, edges and valuation, in which `Prop` joins what `Receiver` observes.
+- Each `comm_step(Next, Sender, Receiver, Prop)` makes a state `Next` above the previous one, with the same worlds, edges and valuation. The step can happen only in the worlds where `Sender` knows `Prop`; at `Next`, `Receiver` tells these worlds from the others. If there is no such world, `comm_ihl_model` fails.
+- `comm_problems D Worlds Val Obs Steps Ps` gives the steps whose sender does not know `Prop` when `D` is the actual world.
 
 Indistinguishability therefore only shrinks along ≤ (contravariant) while edges only grow (covariant), and `ihl_problems` checks both conditions. Knowledge $K_{\mathit{Ag}}$ F, once true, stays true. Communication does not give the receiver the sender's worlds, which both share already: it removes the receiver's uncertainty between them.
 
 Restrictions:
 
-- `Sender` is not used: a step does not require the sender to know `Prop`.
 - A step passes a proposition only. Beliefs and intentions of agents change in the module `agents` (`set_belief`, `drop`, `intend`; inside an agent block `intend` is a keyword, so call it through a wrapper defined outside the block).
-- Channel messages (`C ! V`) are not turned into `comm_step`s; a program that wants both layers builds the steps itself.
+- Channel messages (`C ! V`) become `comm_step`s only for agents served with `serve_recorded` (module `conversation`), and only the messages that the program's `Reads` takes as claims.
 
-Example (`case_study/conference.doxa`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "conference" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `conference`.
+Example (`case_study/conference.doxa`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "message 1" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `message 1`.
 
 ### Agent Block Desugaring and Internal Representation
 
@@ -817,7 +819,8 @@ See the [language reference](doxac/docs/reference.md), §8 and §14.2–14.4.
 - `hybrid`: nominals, @ and time over timelines: `hsat`, `at_moment`, `bel_at`, `well_named`.
 - `cl`: Cohen and Levesque's AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record`.
 - `ihl`: intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
-  Multi-agent models and communication (§7.3): `mkstate`, `iedge`, `ieq`, `ibox_act`, `idia_act`, `ibox_ag`, `idia_ag`, `iknow`, `iep_dia`, `comm_step`, `comm_ihl_model`.
+  Multi-agent models and communication (§7.3): `mkstate`, `iedge`, `ieq`, `ibox_act`, `idia_act`, `ibox_ag`, `idia_ag`, `iknow`, `iep_dia`, `comm_step`, `comm_ihl_model`, `comm_problems`.
+- `conversation`: the steps of such a model from the messages received: `recorder`, `serve_recorded`, `recorded`, `claim`, `comm_steps`; `heard(Sender, Receiver, Prop)`.
 
 See [dokumentation/doxalang.md](dokumentation/doxalang.md), chapters 6–11.
 

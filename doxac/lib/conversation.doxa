@@ -1,0 +1,58 @@
+-- conversation: from the messages agents send on channels to a model of what
+-- they come to know.
+--
+--   recorder Rec                           start a recorder
+--   serve_recorded Rec Reads H K Inbox     serve an inbox, as serve_agent, and
+--                                          note what is said in each message
+--   recorded Rec Hs                        what has been heard so far
+--   comm_steps Hs Steps                    the same, as steps for comm_ihl_model
+--
+-- The receiver notes a message when it gets it, before acting on it. So the
+-- record holds only messages that arrived, and a message comes after
+-- those that led to it: if A tells B something and B passes it on to C, A's
+-- message is first.
+module conversation.
+accumulate lists, agents, ihl.
+
+kind heard ::= heard string string string.      -- heard(Sender, Receiver, Prop)
+kind note ::= note heard | notes (channel (list heard)).
+
+type recorder       channel note -> o.
+type recorder_loop  channel note -> list heard -> o.   -- the newest first
+recorder(Rec) :- spawn(recorder_loop(Rec, [])).
+recorder_loop(Rec, Hs) :-
+    Rec ? N,
+    ( N = note(H), recorder_loop(Rec, [H | Hs])
+    ; N = notes(Reply), rev(Hs, Hs1), Reply ! Hs1, recorder_loop(Rec, Hs) ).
+
+-- recorded(Rec, Hs): everything heard so far, the oldest first
+type recorded  channel note -> list heard -> o.
+recorded(Rec, Hs) :- new_channel(C), Rec ! notes(C), C ? Hs.
+
+-- serve_recorded(Rec, Reads, H, K, Inbox): Reads(Msg, Sender, Prop) says what
+-- a message claims and who claims it; a message for which it fails is not a claim, and
+-- is served without a note. H is the handler of the agent (a_handle for an agent block a)
+type serve_recorded
+    channel note -> (M -> string -> string -> o) -> (M -> agent P -> agent P -> o) ->
+    agent P -> channel M -> o.
+serve_recorded(Rec, Reads, H, K, Inbox) :-
+    agent_name(K, Me),
+    serve_agent(Msg\ K0\ K1\ (note_claim(Rec, Reads, Me, Msg), H(Msg, K0, K1)), K, Inbox).
+
+type note_claim  channel note -> (M -> string -> string -> o) -> string -> M -> o.
+note_claim(Rec, Reads, Me, Msg) :-
+    if (Reads(Msg, Sender, Prop)) then Rec ! note(heard(Sender, Me, Prop)) else true.
+
+-- claim(P, C, Prop): the proposition that a certainty C in P claims, named as in
+-- the models of kelsen: "p", or "not_p". A certainty of 0 claims nothing
+type claim  P -> real -> string -> o.
+claim(P, C, Prop) :-
+    ( C > 0.0 -> Prop = term_to_string(P) ; C < 0.0, Prop = "not_" ^ term_to_string(P) ).
+
+-- comm_steps(Hs, Steps): the state after the n-th message is "message n"
+type comm_steps       list heard -> list comm_step -> o.
+type comm_steps_from  int -> list heard -> list comm_step -> o.
+comm_steps(Hs, Steps) :- comm_steps_from(1, Hs, Steps).
+comm_steps_from(_, [], []).
+comm_steps_from(N, [heard(A, B, P) | Hs], [comm_step("message " ^ int_to_string(N), A, B, P) | Steps]) :-
+    comm_steps_from(N + 1, Hs, Steps).

@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`154 passed, 0 failed`** (47 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`160 passed, 0 failed`** (49 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
@@ -82,21 +82,21 @@ Resolved the architectural gap where operational multi-agent communication exist
 
 ### D. Communication Between Judges — Exploratory (program unchanged)
 - In the IHL model of the hearing (`hearing_model`) every state is `mkstate N Worlds nil Edges nil Val`: `ieq` is empty and each judge has only its own `iedge` path (`N@facts` $\to$ `N@levelL`), so **judges do not communicate inside the model**; no judge ever enters another's world. `@` (`iat`) is the observer's operator, not an agent's access.
-- Communication in `comm_ihl_model` works on $\approx$: each agent observes some propositions; $d \approx_g e$ iff $d, e$ agree on them; `comm_step` adds a proposition to the receiver, refining $\approx$, so knowledge only grows. The sender is not checked; only a proposition passes.
+- Communication in `comm_ihl_model` works on $\approx$: each agent observes some propositions; $d \approx_g e$ iff $d, e$ agree on them; `comm_step` refines the receiver's $\approx$, so knowledge only grows; only a proposition passes. Since 2026-12-17 the sender is checked: the receiver learns that the world is one where the sender knows the proposition, `comm_ihl_model` fails when there is none, and `comm_problems` explains. The library `conversation` derives the steps from the messages agents received (the receiver notes a claim before its handler runs, so the record respects causality).
 - [case_study/conference.doxa](case_study/conference.doxa) is a proof of concept: name passing of Livingston's inbox to Trollope, a persuasion rule (`set_belief`, `drop`, `commit_to` — a wrapper because `intend` is a keyword inside agent blocks), and the same exchange as an IHL model (`K_livingston malice`: no $\to$ yes, 0 problems). Conclusion: current Doxa can model communication between judges and changes of beliefs/intentions; it is **not** implemented in `pierson_post.doxa` by the user's decision.
 
 ### E. Documentation
 - Written in full: [doxac/docs/reference.md](doxac/docs/reference.md) (language reference) and [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) (technical report: formalism, compiler, runtime, libraries, case studies, verification, limitations). PLAN.md rows marked done.
 - [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what Doxa can do, 9.4 how a judge reaches other worlds in the IHL model).
 - Technical report §3.5 / §8.2 / new §8.3 / §10 and manual [dokumentation/doxalang.md](dokumentation/doxalang.md) (§11 subsection "Agents and communication", Examples 4 and 5) updated with the court record, the resolution in words and the IHL communication explanation.
-- Language reference [doxac/docs/reference.md](doxac/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; notes (sender unchecked, propositions only, channels not turned into steps, `intend` keyword in agent blocks); the `conference.doxa` example.
+- Language reference [doxac/docs/reference.md](doxac/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; `comm_problems` and the module `conversation`; notes (propositions only, the sender is the one the message names, `intend` keyword in agent blocks); the `conference.doxa` example.
 - Grammar [doxagrammar.md](doxagrammar.md) (formerly two files, `kgrammar.md` and `KLANGUAGEGRAMMAR.md`, merged into one): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.doxa` example. The `ihl` library entry in §9 points to it.
 - Made LaTeX-compatible (YAML header, STIX fonts, `fvextra` line breaking, math outside code, backslash-before-pipe fix) and built to PDF: the technical report, reference, manual, `doxagrammar.md`, `ANALYSIS.md`, the case document, and later `HANDOFF.md` itself (`HANDOFF.pdf`; its title stays the first heading, not in the YAML header).
 - Fixed in `HANDOFF.md`: three lines where earlier edits had turned `$\to$` into a tab and `$\approx$` into a bell character (Python string escapes); the other edited documents were checked and are clean. When inserting LaTeX with Python, use raw strings (`r"""..."""`).
 - Constraint kept: the Mercury mentions in the language documents (`doxagrammar.md`, `doxac/tests/standard.doxa`, `doxalang.md`) stay.
 
 ### F. One Script to Update Everything: [update_all.sh](update_all.sh)
-- Steps: (1) `make -C doxac all`; (2) `doxac/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `conference`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
+- Steps: (1) `make -C doxac all`; (2) `doxac/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `message 1`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
 - A PDF is rebuilt only when its `.md` is newer, unless `--force`. Options: `--docs` (PDFs only), `--tests` (build and tests only), `--help`.
 - A summary line (ok / failed / already current); exit status 1 on any failure; one log per step in `build_logs/`.
 - Never touches expected outputs (accept a new Pierson output deliberately with `sh case_study/run.sh --update`), or any `.doxa`/`.md` source.
@@ -209,7 +209,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac
 make -C doxac all
 
-# 2. Run all 154 compiler + standard-library tests
+# 2. Run all 160 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
@@ -255,7 +255,7 @@ sh proofs/check.sh
    - All 30 objections are now in [atkinson/atkinson.doxa](atkinson/atkinson.doxa); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.doxa](atkinson/objections.doxa). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
    - Extend `doxac/lib/kelsen.doxa` beyond OS1 ($Op \equiv \neg P\neg p$) to the full OS deontic axiom system and FIPA ontology translation morphisms ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
 4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md), "Later")**:
-   - Delay non-pattern equations; determinism of higher-order calls; extend the Lean models to `pi` and `=>`.
+   - Determinism of higher-order calls; extend the Lean models to `pi` and `=>`.
 5. **Communicating Hearing in *Pierson v. Post* (only if the user asks)**:
    - Fill the empty `ieq` field of `hearing_model` (e.g. via `comm_ihl_model` from what each judge observes after the hearing), keeping the `iedge` paths so the paper's decisions stay unchanged; and/or add a conference round in the $\pi$-calculus layer with a case-specific persuasion rule. Either may change results versus Atkinson & Bench-Capon — ask first.
-   - Library gaps found: `comm_step` does not check that the sender knows `Prop`; nothing derives `comm_step`s from recorded $\pi$-calculus messages.
+   - The two library gaps found here are closed (sender check, `conversation`). Still by hand: `Worlds`, `Val` and `Obs` at the start of a conversation.
