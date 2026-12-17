@@ -85,7 +85,7 @@ after `--`, are given by `program_args`:
 | Option | Effect |
 |---|---|
 | `--seed N` | choose at random among the enabled branches of a choice |
-| `--quantum N` | preempt a process after N allocations (§13.3) |
+| `--quantum N` | preempt a process after N steps (§13.3) |
 | `--workers N` | run up to N processes in parallel (§13.3) |
 | `--heap-mb N` | limit the heap |
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
@@ -732,6 +732,16 @@ The compiler infers, for each predicate:
 
 `doxac --dump` prints the inferred procedures.
 
+**Numbers.** Values of type `int` and `real` are kept as machine numbers where
+the compiler knows that they are bound, which makes arithmetic and counting
+loops many times faster. This changes no result: integers have 64 bits and wrap
+around when they overflow, and an unbound variable in an expression is an
+instantiation error. A predicate gains most when:
+
+- its numbers are arguments of their own, not inside a list or another term;
+- it has at most one solution (see above);
+- its conditions do not call predicates that may have several solutions.
+
 ### 13.3 Processes and scheduling
 
 - **Processes.** Each process is a coroutine with its own stack and trail,
@@ -740,8 +750,8 @@ The compiler infers, for each predicate:
 - **Scheduling.** By default exactly one process runs at a time, and control
   passes only when the running process blocks or ends. Waiting processes are
   resumed in FIFO order.
-  - With `--quantum N`, a process is also preempted after N allocations, so
-    one that never communicates cannot starve the others. The enabled
+  - With `--quantum N`, a process is also preempted after N steps
+    (allocations and calls), so one that never communicates cannot starve the others. The enabled
     branches of a choice take turns.
   - With `--workers N`, up to N processes run in parallel on separate cores.
     Spawned processes do, and so do the branches of `P | Q` when all the

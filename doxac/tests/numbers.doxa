@@ -1,0 +1,82 @@
+-- Numbers that the compiler keeps as machine numbers: the cases in which a
+-- variable is also needed as a term, is not bound, or is not a number at all.
+module numbers.
+accumulate lists, processes.
+
+type fib  int -> int -> o.
+fib N R :- ( N < 2 -> R = N ; A is N - 1, B is N - 2, fib A X, fib B Y, R is X + Y ).
+
+type sum  list int -> int -> int -> o.
+sum nil A A.
+sum (X :: L) A S :- B is A + X, sum L B S.
+
+-- the arguments may be unbound, although the list that holds them is known
+type same  int -> int -> string -> o.
+same A B R :- ( A = B -> R = "yes" ; R = "no" ).
+type known  int -> int -> o.
+known X R :- ( X = 5 -> R = 1 ; R = 0 ).
+type each  list int -> o.
+each nil.
+each (X :: L) :- known X R, print X, print " ", print R, print "; ", each L.
+
+-- results that are exchanged, constants, the same variable twice
+type swap  int -> int -> int -> o.
+swap N P Q :- ( N =< 0 -> P = 1, Q = 2 ; M is N - 1, swap M Q P ).
+type both  int -> int -> int -> o.
+both N X Y :- ( N > 3 -> X = N, Y = X ; X = Y, Y is N * 10 ).
+type fact  int -> int -> o.
+fact 0 1.
+fact N R :- N > 0, M is N - 1, fact M S, R is N * S.
+
+-- a result that is not always computed
+type maybe  int -> int -> o.
+maybe N R :- ( N > 0 -> R = N ; true ).
+
+-- two procedures in turn: one needs a condition with several solutions
+type ping  int -> int -> o.
+type pong  int -> int -> o.
+ping N R :- ( N =< 0 -> R = 7 ; M is N - 1, pong M R ).
+pong N R :- ( (member X [1, 2, 3], X > 1) -> M is N - 1, ping M R ; R = 0 ).
+
+type down  int -> real -> real -> o.
+down N X R :- ( N = 0 -> R = X ; M is N - 1, Y is X * 0.5 + 1.0, down M Y R ).
+
+type try  o -> o.
+try G :- ( G -> print "yes" ; print "no" ), print " ".
+
+type job  channel int -> o.
+job C :- ping 300000 R, down 300000 0.0 X, swap 300001 P Q, print [R, P, Q], print " ", print X, nl, C ! 1.
+
+type main  o.
+main :-
+   fib 20 F, print F, nl,
+   sum [1, 2, 3, 4] 0 S, print S, nl,
+   -- in both directions
+   try (fib 10 55), try (fib 10 56), try (sum [1, 2] 0 3), try (fact 5 120), try (fact 5 121), nl,
+   each [5, 6, Free, 5], print Free, nl,
+   findall (x\ x = 1 ; x = 2) L, sum L 0 T, print T, nl,
+   same Free U1 W1, print W1, same 3 4 W2, print W2, nl,
+   swap 0 A B, swap 1 C D, print [A, B, C, D], nl,
+   both 5 E1 E2, both 2 E3 E4, print [E1, E2, E3, E4], nl,
+   maybe 4 M1, maybe 0 M2, M2 = 9, print [M1, M2], nl,
+   -- alternatives, negation and their bindings
+   forall ( (K = 1 ; K = 2 ; K = 3), J is K * K, not (J = 4) ) (print J, print " "), nl,
+   ( not (Z = 1, Z1 is Z + 1, Z1 = 2) -> print "wrong" ; print "ok" ), Z = 8, print Z, nl,
+   -- overflow, the least number, division
+   Big = 9223372036854775807, O1 is Big + 1, print O1, nl,
+   O2 is O1 div (~ 1), O3 is O1 mod (~ 1), O4 is abs O1, print [O2, O3, O4], nl,
+   print [7 div 2, (~ 7) div 2, 7 mod 3, (~ 7) mod 3, 7 mod (~ 3), min 3 (~ 2), max 3 (~ 2)], nl,
+   print [7.0 / 2.0, sqrt 2.0, min 0.5 (~ 0.5), abs (~ 1.5), int_to_real 3], nl,
+   -- a constant of pi has the type int, but no value
+   ( pi c\ ( not (c = 3), known c KC, KC = 0 ) -> print "constant" ; print "none" ), nl,
+   ( pi c\ (Out = c) -> print "wrong" ; print "scope" ), nl,
+   -- messages, conjuncts in parallel
+   nu ch\ ( spawn (ch ! (fact_of 5)), ch ? Got, G1 is Got + 1, print G1, nl ),
+   ( fib 15 V1 | fact 6 V2 ), V3 is V1 + V2, print [V1, V2, V3], nl,
+   nu ch\ ( spawn (job ch), ch ? _ ),
+   -- errors are still errors
+   start (N1 is Free2 + 1, print N1) H1, await H1 R1, print R1, nl,
+   start (N2 is 1 div (G1 - G1), print N2) H2, await H2 R2, print R2, nl.
+
+func fact_of  int -> int.
+fact_of N = R :- fact N R.

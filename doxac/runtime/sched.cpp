@@ -423,10 +423,29 @@ extern "C" int64_t k_tail(KTailFn fn, KTerm **args, int32_t n) {
   return 2;
 }
 
+extern "C" int32_t k_run_pending(void) {
+  Proc *P = self();
+  return k_run(P->tailFn, P->tailArgs);
+}
+
+extern "C" int32_t k_polling = 0;
+
+extern "C" void k_poll(void) {
+  if (--currentWorker()->budget < 0) {
+    budgetExhausted();
+  }
+  if (GcWanted.load(std::memory_order_relaxed) || cancelPending()) {
+    gcSafepoint(false);
+  }
+}
+
 extern "C" int32_t k_run(KTailFn fn, KTerm **args) {
   TraceBox *base = Tracing ? self()->trace.top : nullptr;
   int64_t r = fn(args);
   while (r == 2) {
+    if (k_polling) {
+      k_poll();
+    }
     Proc *P = self();
     fn = P->tailFn;
     args = P->tailArgs;
@@ -1838,6 +1857,8 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
   setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
   heapInit(NumWorkers);
+  // With one worker and no preemption, nothing happens while a process computes
+  k_polling = Quantum || NumWorkers > 1;
   for (int i = 0; i < NumWorkers; ++i) {
     Machine *M = new Machine;
     M->serial = NumWorkers == 1 ? 0 : (uint64_t)(i + 1) << 48;

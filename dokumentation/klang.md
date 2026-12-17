@@ -223,7 +223,7 @@ passes when a process waits for a message or finishes. `P | Q` is therefore
 concurrency (interleaved, taking turns), and runs are deterministic and
 repeatable. Two options of the compiled program change this:
 
-- `--quantum 10000` also interrupts a process after 10000 allocations, so a
+- `--quantum 10000` also interrupts a process after 10000 steps, so a
   busy process cannot starve the others (runs remain repeatable);
 - `--workers 8` runs up to 8 processes at the same time, on several processor
   cores. The order of messages may then differ between runs.

@@ -585,6 +585,50 @@ procedure with at most one solution *returns* its last call (status 2,
 frame is gone. The status travels like a barrier, so this also works from
 inside a conditional or a choice. Recursive servers run in constant stack.
 
+**Numbers.** A term of type `int` or `real` is an object in the heap. Inside a
+clause, the compiler keeps such values as machine numbers for as long as it can:
+
+- At each point of a clause it knows, for every variable of these types, whether
+  the variable is still unused, whether its number is known, and whether it
+  exists as a term. Arithmetic works on the numbers. A term is made only when
+  something needs one: a list, a message, a closure, a call of another kind.
+  Where branches meet again, only what holds in all of them is kept.
+- A procedure with at most one solution, with arguments of these types, and with
+  clauses that need no continuation functions also gets *native entries*:
+
+```
+{i32, numbers..} @proc$n(args..)  -- ground numbers in registers; returns the others
+i32 @proc$b(args..)               -- the same, but the other numbers are terms
+```
+
+- Which results `$n` can return is a greatest fixpoint: all are assumed to be
+  computed, the procedures are compiled, and those that may end without a
+  result lose it, until nothing changes.
+- The last call from one native entry to another is a jump (`musttail`). Where
+  that is not possible, the call is recorded as above and the status is 2.
+- That an argument is inferred to be ground does not prove that it is a number:
+  it may come from a list with an unbound variable in it, or be a constant of
+  `pi`. Unless the number is known, the caller tests it, and calls the ordinary
+  entry if it is not one.
+
+Code like this allocates nothing, so each native entry also checks whether a
+collection, a cancellation or another process is waiting, if there can be any.
+
+With `-g` all this is switched off, so the debugger and the tracer see terms.
+
+The times in seconds, on one core of an Apple M2 Ultra, before and after this
+change, and of the same program in Go 1.27:
+
+| Program | Before | After | Go |
+|---|---|---|---|
+| Fibonacci of 40, 331 million calls | 24.16 | 0.38 | 0.31 |
+| Mandelbrot set, 600 × 600 points, `real` | 3.79 | 0.04 | 0.04 |
+| 1,000,000 messages between two processes | 0.37 | 0.24 | 0.11 |
+| 20,000 processes, one message from each | 0.19 | 0.19 | 0.01 |
+| 8 processes with maps of strings (8 workers) | 2.83 | 2.31 | — |
+
+Programs that mostly search, or work on lists and other terms, gain little.
+
 **Backtracking.**
 
 - Returning 0 from a procedure means "no more solutions".
@@ -730,7 +774,9 @@ longer given back to the system, and collections are rarer when there are 8
 workers or more.
 
 The table gives seconds, before and after these changes, on an Intel Xeon Gold
-6148 with 2 sockets of 20 cores. In *little*, the processes compute and keep
+6148 with 2 sockets of 20 cores. They were measured before numbers were kept in
+registers (§5.5), which by now leaves *little* with almost nothing to collect. In
+*little*, the processes compute and keep
 almost nothing; in *much*, each of 32 processes keeps a map of 20,000 entries;
 in *one*, a single process out of 8 keeps a map of 400,000.
 
@@ -754,7 +800,8 @@ into the sharing on purpose.
 
 A process runs on a worker thread until it waits, ends or is preempted.
 
-- `--quantum N` preempts a process after N allocations. Allocations are
+- `--quantum N` preempts a process after N steps: allocations, and calls that
+  work on machine numbers (§5.5). Steps are
   deterministic, so the execution still is.
 - `--workers N` starts N workers. Each has a queue of ready processes, and an
   idle worker takes from the others. Processes that may share logic variables
@@ -1009,14 +1056,14 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 112 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 120 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
 
 **Compiler and library tests.**
 
-- 40 programs are compared with their expected output. They cover:
+- 41 programs are compared with their expected output. They cover:
   - syntax, kinds, standard notation, comments;
   - logic: `pi`, `sigma`, `=>`, higher order;
   - processes: outcomes, cancellation, time limits, closed channels, TCP;
@@ -1032,14 +1079,23 @@ possible scenario, not implemented.
   - block errors, nominal without parentheses;
   - failure, instantiation error, deadlock, an equation that is not a
     pattern, a process failure that nobody watches.
-- 51 runs repeat some of the programs with the collector at every opportunity,
+- 56 runs repeat some of the programs with the collector at every opportunity,
   with preemption and with parallel workers. The output must not change. The
   test with large maps and arrays (`data_large`) is left out of the runs with the
   collector at every opportunity, where it would take minutes.
 
-- 7 programs are also compiled with `-g`. Their output must not change.
+- 8 programs are also compiled with `-g`, and one with `-O0`. Their output must
+  not change.
 - The trace of one program is compared with the expected one, and the output of
   another must not change when all its calls are traced.
+
+Keeping numbers in registers (§5.5) was also tested with random programs, which
+were compiled with the compiler before and after the change: 8,800 programs with
+numbers as arguments, results and list elements, unbound variables, alternatives,
+negation, processes and errors. About a quarter of them do not end or exhaust the
+stack; the others had the same output and the same errors, except for the numbers
+in the names of unbound variables (`_12`). Four mistakes that were put into the
+compiler on purpose were all found.
 
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.

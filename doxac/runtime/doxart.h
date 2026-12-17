@@ -70,6 +70,21 @@ int32_t k_apply(KTerm *fn, KTerm **args, int32_t n);
 typedef int64_t (*KTailFn)(KTerm **args);
 int64_t k_tail(KTailFn fn, KTerm **args, int32_t n);
 int32_t k_run(KTailFn fn, KTerm **args);
+int32_t k_run_pending(void); /* perform the call that k_tail has recorded */
+
+/* Numbers that compiled code keeps in registers (codegen.cpp, "Numbers") */
+int64_t k_int_value(KTerm *t);   /* an error unless t is a number */
+double k_float_value(KTerm *t);
+KTerm *k_deref(KTerm *t);
+int64_t k_idiv(int64_t x, int64_t d); /* errors if d = 0 */
+int64_t k_imod(int64_t x, int64_t d);
+double k_fdiv(double x, double d);
+
+/* Code that works with such numbers allocates nothing, so it must see in
+   another way that a collection, a cancellation or another process waits: every
+   native entry calls k_poll if k_polling is not 0 */
+extern int32_t k_polling;
+void k_poll(void);
 
 /* the tracer. Code compiled with -g has a KTraceInfo for every predicate of the
    program, and calls these functions for those with on set (see --trace) */

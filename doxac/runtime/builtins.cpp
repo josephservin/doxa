@@ -73,12 +73,36 @@ KFN k_error(KTerm **a) { k_fatal(S(a[0])); }
 KFN k_int_add(KTerm **a) { return retI(a[2], I(a[0]) + I(a[1])); }
 KFN k_int_sub(KTerm **a) { return retI(a[2], I(a[0]) - I(a[1])); }
 KFN k_int_mul(KTerm **a) { return retI(a[2], I(a[0]) * I(a[1])); }
-KFN k_int_div(KTerm **a) {
-  int64_t d = I(a[1]);
+
+extern "C" int64_t k_int_value(KTerm *t) { return I(t); }
+extern "C" double k_float_value(KTerm *t) { return F(t); }
+extern "C" KTerm *k_deref(KTerm *t) { return deref(t); }
+
+// The least int divided by -1 is itself, as it is when numbers overflow
+extern "C" int64_t k_idiv(int64_t x, int64_t d) {
   if (!d) {
     k_fatal("integer division by zero");
   }
-  return retI(a[2], I(a[0]) / d);
+  return d == -1 ? (int64_t)(0 - (uint64_t)x) : x / d;
+}
+extern "C" int64_t k_imod(int64_t x, int64_t d) {
+  if (!d) {
+    k_fatal("integer division by zero");
+  }
+  int64_t m = d == -1 ? 0 : x % d;
+  return m && ((m < 0) != (d < 0)) ? m + d : m;
+}
+extern "C" double k_fdiv(double x, double d) {
+  if (d == 0) {
+    k_fatal("float division by zero");
+  }
+  return x / d;
+}
+
+KFN k_int_div(KTerm **a) {
+  int64_t d = I(a[1]);
+  k_idiv(0, d); // a division by zero is reported first
+  return retI(a[2], k_idiv(I(a[0]), d));
 }
 KFN k_int_rem(KTerm **a) {
   int64_t d = I(a[1]);
@@ -88,15 +112,8 @@ KFN k_int_rem(KTerm **a) {
   return retI(a[2], I(a[0]) % d);
 }
 KFN k_int_mod(KTerm **a) {
-  int64_t x = I(a[0]), d = I(a[1]);
-  if (!d) {
-    k_fatal("integer division by zero");
-  }
-  int64_t m = x % d;
-  if (m && ((m < 0) != (d < 0))) {
-    m += d;
-  }
-  return retI(a[2], m);
+  int64_t x = I(a[0]);
+  return retI(a[2], k_imod(x, I(a[1])));
 }
 KFN k_int_neg(KTerm **a) { return retI(a[1], -I(a[0])); }
 KFN k_int_abs(KTerm **a) { return retI(a[1], llabs(I(a[0]))); }
@@ -123,10 +140,8 @@ KFN k_float_sub(KTerm **a) { return retF(a[2], F(a[0]) - F(a[1])); }
 KFN k_float_mul(KTerm **a) { return retF(a[2], F(a[0]) * F(a[1])); }
 KFN k_float_div(KTerm **a) {
   double d = F(a[1]);
-  if (d == 0) {
-    k_fatal("float division by zero");
-  }
-  return retF(a[2], F(a[0]) / d);
+  k_fdiv(0, d);
+  return retF(a[2], k_fdiv(F(a[0]), d));
 }
 KFN k_float_neg(KTerm **a) { return retF(a[1], -F(a[0])); }
 KFN k_float_abs(KTerm **a) { return retF(a[1], fabs(F(a[0]))); }

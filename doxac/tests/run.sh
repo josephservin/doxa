@@ -44,7 +44,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
@@ -57,7 +57,10 @@ again network --quantum 20 # preemption while a term is decoded
 again many --workers 4
 again data_large --quantum 50 # no --gc-stress: too slow
 again data_large --workers 8 --quantum 100
-for n in patterns procs court logic faults data miller; do # compiled for the debugger
+again numbers --stack-mb 1 # its loops need no stack
+$KC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
+UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
+for n in patterns procs court logic faults data miller numbers; do # compiled for the debugger
   f=tests/$n.doxa; [ -e "$f" ] || f=examples/$n.doxa
   if $KC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null
