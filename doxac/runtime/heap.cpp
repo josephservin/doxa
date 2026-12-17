@@ -233,7 +233,7 @@ void trace(Marker &M, char *obj, uint32_t b) {
   }
   // A false pointer may lead to a free slot with old contents, so nothing in
   // the cell is trusted beyond its own bounds
-  KTerm *t = (KTerm *)obj;
+  doxaTerm *t = (doxaTerm *)obj;
   switch (t->tag) {
   case T_REF:
     mark(M, t->ref);

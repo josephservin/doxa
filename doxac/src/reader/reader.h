@@ -1,5 +1,5 @@
-#ifndef K_READER_H
-#define K_READER_H
+#ifndef DOXA_READER_H
+#define DOXA_READER_H
 
 #include <string>
 #include <utility>

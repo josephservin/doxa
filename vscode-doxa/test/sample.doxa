@@ -6,7 +6,7 @@ kind fact ::= door_open | at string
 kind process type.
 type p', q  list (pair A B) -> channel int -> o.   -- why
 func double  int -> int.
-foreign "k_x" + (in, out) semidet : string -> o.
+foreign "doxa_x" + (in, out) semidet : string -> o.
 double X = X * 1_000_000 + 1.5e-3.
 p' [X | Xs] C :- C ? state, not (state = nil), X \= 'it''s', step' "a ""b"" \n %5.2f%%", D-->X.
 s --> [the], {X is 3 mod 2}, np.

@@ -19,8 +19,8 @@ struct Conn {
   int fd;
   std::atomic<bool> closed;
   SpinLock lock;      // held during calls on fd, which do not block
-  KTerm *reading;     // channels with room for one message, used as locks:
-  KTerm *writing;     // one process at a time reads, and one writes
+  doxaTerm *reading;  // channels with room for one message, used as locks:
+  doxaTerm *writing;  // one process at a time reads, and one writes
   std::string *input; // received, but not yet read
   bool eof;
 };
@@ -28,31 +28,31 @@ struct Conn {
 static const size_t MaxMessage = (size_t)256 << 20;
 static const size_t MaxLine = (size_t)64 << 20;
 
-static int64_t intArg(KTerm *t) {
+static int64_t intArg(doxaTerm *t) {
   t = deref(t);
   if (t->tag != T_INT) {
-    k_fatal("instantiation error: an int is needed");
+    doxa_fatal("instantiation error: an int is needed");
   }
   return t->i;
 }
-static std::string strArg(KTerm *t) {
+static std::string strArg(doxaTerm *t) {
   t = deref(t);
   if (t->tag != T_STR) {
-    k_fatal("instantiation error: a string is needed");
+    doxa_fatal("instantiation error: a string is needed");
   }
   return t->name;
 }
-static Conn *connArg(KTerm *t, HandleKind kind) {
+static Conn *connArg(doxaTerm *t, HandleKind kind) {
   t = deref(t);
   if (t->tag != T_HANDLE || t->ctor != kind) {
-    k_fatal(kind == HD_SOCKET ? "instantiation error: a socket is needed"
+    doxa_fatal(kind == HD_SOCKET ? "instantiation error: a socket is needed"
                               : "instantiation error: a listener is needed");
   }
   return (Conn *)t->name;
 }
 
 static Conn *newConn(int fd) {
-  Conn *C = (Conn *)k_alloc(sizeof(Conn));
+  Conn *C = (Conn *)doxa_alloc(sizeof(Conn));
   C->fd = fd;
   C->reading = newChannel(1);
   C->writing = newChannel(1);
@@ -60,12 +60,12 @@ static Conn *newConn(int fd) {
   return C;
 }
 
-static void lockChan(KTerm *c) {
+static void lockChan(doxaTerm *c) {
   int32_t kind = 1;
-  KTerm *msg = k_int(0);
-  k_select(1, &kind, &c, &msg);
+  doxaTerm *msg = doxa_int(0);
+  doxa_select(1, &kind, &c, &msg);
 }
-static void unlockChan(KTerm *c) { takeLetter(c); } // also when cancelled
+static void unlockChan(doxaTerm *c) { takeLetter(c); } // also when cancelled
 
 // Wait until fd is ready. false: the connection was closed, or this process
 // has been cancelled; it ends when the caller has unlocked the connection.
@@ -121,7 +121,7 @@ template <class F> static int32_t receive(Conn *C, F take) {
   return ok ? 1 : ioFail(error.empty() ? "end of input" : error);
 }
 
-static int32_t receiveLine(Conn *C, KTerm *out) {
+static int32_t receiveLine(Conn *C, doxaTerm *out) {
   std::string s;
   size_t seen = 0;
   int32_t ok = receive(C, [&](std::string &in, bool ended, std::string &error) {
@@ -146,10 +146,10 @@ static int32_t receiveLine(Conn *C, KTerm *out) {
   if (s.find('\0') != std::string::npos) {
     return ioFail("the line contains a null character");
   }
-  return k_unify(out, stringTerm(s));
+  return doxa_unify(out, stringTerm(s));
 }
 
-extern "C" int32_t k_io_read_line(KTerm **a) {
+extern "C" int32_t doxa_io_read_line(doxaTerm **a) {
   static Conn *In = nullptr;
   static std::mutex Mu;
   fflush(stdout);
@@ -174,7 +174,7 @@ static void prepare(int fd) {
   fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
-static KTerm *newSocket(int fd, HandleKind kind) {
+static doxaTerm *newSocket(int fd, HandleKind kind) {
   static std::atomic<int64_t> Counter{0};
   prepare(fd);
   if (kind == HD_SOCKET) {
@@ -212,7 +212,7 @@ static bool lookUp(const std::string &host, int64_t port, bool passive, Addresse
 }
 
 // listen Host Port L; Host "" is every address of this machine
-extern "C" int32_t k_net_listen(KTerm **a) {
+extern "C" int32_t doxa_net_listen(doxaTerm **a) {
   std::string host = strArg(a[0]), error;
   int fd = -1;
   {
@@ -237,11 +237,11 @@ extern "C" int32_t k_net_listen(KTerm **a) {
   if (fd < 0) {
     return ioFail("listen: " + error);
   }
-  return k_unify(a[2], newSocket(fd, HD_LISTENER));
+  return doxa_unify(a[2], newSocket(fd, HD_LISTENER));
 }
 
 // port L P: the port, e.g. the one chosen by the system for port 0
-extern "C" int32_t k_net_port(KTerm **a) {
+extern "C" int32_t doxa_net_port(doxaTerm **a) {
   Conn *C = connArg(a[0], HD_LISTENER);
   sockaddr_storage s;
   socklen_t n = sizeof s;
@@ -251,13 +251,13 @@ extern "C" int32_t k_net_port(KTerm **a) {
     ok = !C->closed && getsockname(C->fd, (sockaddr *)&s, &n) == 0;
   }
   if (!ok) {
-    k_fatal("port: the listener is closed");
+    doxa_fatal("port: the listener is closed");
   }
-  return k_unify(a[1], k_int(ntohs(s.ss_family == AF_INET6 ? ((sockaddr_in6 *)&s)->sin6_port
+  return doxa_unify(a[1], doxa_int(ntohs(s.ss_family == AF_INET6 ? ((sockaddr_in6 *)&s)->sin6_port
                                                           : ((sockaddr_in *)&s)->sin_port)));
 }
 
-extern "C" int32_t k_net_accept(KTerm **a) {
+extern "C" int32_t doxa_net_accept(doxaTerm **a) {
   Conn *C = connArg(a[0], HD_LISTENER);
   for (;;) {
     bool ready = waitConn(C, false);
@@ -270,7 +270,7 @@ extern "C" int32_t k_net_accept(KTerm **a) {
       }
     }
     if (fd >= 0) {
-      return k_unify(a[1], newSocket(fd, HD_SOCKET));
+      return doxa_unify(a[1], newSocket(fd, HD_SOCKET));
     }
     gcSafepoint(false); // ends here if it has been cancelled
     if (C->closed) {
@@ -282,7 +282,7 @@ extern "C" int32_t k_net_accept(KTerm **a) {
   }
 }
 
-extern "C" int32_t k_net_connect(KTerm **a) {
+extern "C" int32_t doxa_net_connect(doxaTerm **a) {
   std::string host = strArg(a[0]), error = "no address";
   int64_t port = intArg(a[1]);
   Addresses A;
@@ -307,7 +307,7 @@ extern "C" int32_t k_net_connect(KTerm **a) {
       }
     }
     if (!e) {
-      return k_unify(a[2], newSocket(fd, HD_SOCKET));
+      return doxa_unify(a[2], newSocket(fd, HD_SOCKET));
     }
     close(fd);
     error = strerror(e);
@@ -358,12 +358,12 @@ static int32_t sendAll(Conn *C, const std::string &s) {
   return error.empty() ? 1 : ioFail("send: " + error);
 }
 
-extern "C" int32_t k_net_send(KTerm **a) { return sendAll(connArg(a[0], HD_SOCKET), strArg(a[1])); }
+extern "C" int32_t doxa_net_send(doxaTerm **a) { return sendAll(connArg(a[0], HD_SOCKET), strArg(a[1])); }
 
-extern "C" int32_t k_net_receive_line(KTerm **a) { return receiveLine(connArg(a[0], HD_SOCKET), a[1]); }
+extern "C" int32_t doxa_net_receive_line(doxaTerm **a) { return receiveLine(connArg(a[0], HD_SOCKET), a[1]); }
 
 // receive_text S N Text: N bytes; fewer only at the end
-extern "C" int32_t k_net_receive(KTerm **a) {
+extern "C" int32_t doxa_net_receive(doxaTerm **a) {
   size_t want = (size_t)std::max<int64_t>(intArg(a[1]), 0);
   std::string s;
   int32_t ok = receive(connArg(a[0], HD_SOCKET), [&](std::string &in, bool ended, std::string &) {
@@ -377,25 +377,25 @@ extern "C" int32_t k_net_receive(KTerm **a) {
   if (ok && s.find('\0') != std::string::npos) {
     return ioFail("the text contains a null character");
   }
-  return ok && k_unify(a[2], stringTerm(s));
+  return ok && doxa_unify(a[2], stringTerm(s));
 }
 
-extern "C" int32_t k_net_close(KTerm **a) {
-  KTerm *t = deref(a[0]);
+extern "C" int32_t doxa_net_close(doxaTerm **a) {
+  doxaTerm *t = deref(a[0]);
   closeConn(connArg(t, t->tag == T_HANDLE && t->ctor == HD_LISTENER ? HD_LISTENER : HD_SOCKET));
   return 1;
 }
 
 // A term on a connection: its length in decimal, a newline, and its encoding
-extern "C" int32_t k_net_send_term(KTerm **a) {
+extern "C" int32_t doxa_net_send_term(doxaTerm **a) {
   std::string s = encodeTerm(a[1]);
   if (s.size() > MaxMessage) {
-    k_fatal("send_term: the term is too large");
+    doxa_fatal("send_term: the term is too large");
   }
   return sendAll(connArg(a[0], HD_SOCKET), std::to_string(s.size()) + "\n" + s);
 }
 
-extern "C" int32_t k_net_receive_term(KTerm **a) {
+extern "C" int32_t doxa_net_receive_term(doxaTerm **a) {
   Conn *C = connArg(a[0], HD_SOCKET);
   std::string s, error;
   int32_t ok = receive(C, [&](std::string &in, bool ended, std::string &error) {
@@ -425,13 +425,13 @@ extern "C" int32_t k_net_receive_term(KTerm **a) {
   if (!ok) {
     return 0;
   }
-  KTerm *t = decodeTerm(s, strArg(a[2]).c_str(), error);
-  return t ? k_unify(a[1], t) : ioFail("receive_term: " + error);
+  doxaTerm *t = decodeTerm(s, strArg(a[2]).c_str(), error);
+  return t ? doxa_unify(a[1], t) : ioFail("receive_term: " + error);
 }
 
-extern "C" int32_t k_encode_term(KTerm **a) { return k_unify(a[1], stringTerm(encodeTerm(a[0]))); }
-extern "C" int32_t k_decode_term(KTerm **a) {
+extern "C" int32_t doxa_encode_term(doxaTerm **a) { return doxa_unify(a[1], stringTerm(encodeTerm(a[0]))); }
+extern "C" int32_t doxa_decode_term(doxaTerm **a) {
   std::string error;
-  KTerm *t = decodeTerm(strArg(a[0]), strArg(a[2]).c_str(), error);
-  return t ? k_unify(a[1], t) : ioFail("decode_term: " + error);
+  doxaTerm *t = decodeTerm(strArg(a[0]), strArg(a[2]).c_str(), error);
+  return t ? doxa_unify(a[1], t) : ioFail("decode_term: " + error);
 }

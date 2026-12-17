@@ -7,7 +7,7 @@
 # every opportunity, preemption, parallel workers): the output must not change.
 # Usage: tests/run.sh [--update]
 cd "$(dirname "$0")/.." || exit 2
-KC=build/doxac
+DOXAC=build/doxac
 OUT=build/tests
 mkdir -p "$OUT"
 limit() { perl -e 'alarm 120; exec @ARGV' "$@"; } # a program that hangs is an error
@@ -28,7 +28,7 @@ check() { # name actual expected
 for f in tests/*.k tests/*.doxa examples/*.k examples/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}
-  if $KC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
+  if $DOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in
     fair) args="--quantum 1000" ;;   # starves without preemption
     memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector
@@ -65,28 +65,28 @@ again numbers --stack-mb 1 # its loops need no stack
 again matching --stack-mb 1 # nor does building a list
 again matching --quantum 50 # no --gc-stress: too slow
 again matching --workers 8 --quantum 100
-$KC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
+$DOXAC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
 UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
 for n in patterns procs court logic faults data miller numbers; do # compiled for the debugger
   f=tests/$n.doxa; [ -e "$f" ] || f=examples/$n.doxa
-  if $KC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
+  if $DOXAC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null
   fi
   UPDATE= check "$n-g" "$OUT/$n-g.out" "tests/expected/$n.out"
 done
-$KC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && { # the tracer
+$DOXAC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && { # the tracer
   limit "$OUT/ports" --trace
   limit "$OUT/ports" --trace=likes/2,append
   limit "$OUT/ports" --trace=like; echo "exit status $?"
   limit "$OUT/hello" --trace; echo "exit status $?"
 } > "$OUT/trace.out" 2>&1
 check trace "$OUT/trace.out" tests/expected/trace.out
-$KC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
+$DOXAC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
 UPDATE= check data-trace "$OUT/data-trace.out" tests/expected/data.out
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}
-  if $KC "$f" -o "$OUT/$n" > "$OUT/$n.err" 2>&1; then
+  if $DOXAC "$f" -o "$OUT/$n" > "$OUT/$n.err" 2>&1; then
     limit "$OUT/$n" > "$OUT/$n.err" 2>&1
     echo "exit status $?" >> "$OUT/$n.err"
   fi

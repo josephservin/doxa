@@ -18,16 +18,16 @@ type finished   outcome.
 type failed     string -> outcome.    -- why
 type cancelled  outcome.
 
-foreign "k_start"         start (in, out) : o -> process -> o.
-foreign "k_watch"         watch (in, in) : process -> channel outcome -> o.
-foreign "k_cancel"        cancel (in) : process -> o.
+foreign "doxa_start"  start (in, out) : o -> process -> o.
+foreign "doxa_watch"  watch (in, in) : process -> channel outcome -> o.
+foreign "doxa_cancel" cancel (in) : process -> o.
 
 -- buffered N C: a channel that holds up to N messages that nobody has received
 -- yet: a sender waits only when it is full
-foreign "k_new_buffered"  buffered (in, out) : int -> channel A -> o.
+foreign "doxa_new_buffered" buffered (in, out) : int -> channel A -> o.
 -- close C: no more messages. Receiving fails once C is closed and empty;
 -- sending on it is an error
-foreign "k_close"         close (in) : channel A -> o.
+foreign "doxa_close" close (in) : channel A -> o.
 
 type await  process -> outcome -> o.
 await P O :- new_channel C, watch P C, C ? O.

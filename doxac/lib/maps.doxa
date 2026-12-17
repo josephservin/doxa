@@ -5,17 +5,17 @@ module maps.
 
 kind map  type -> type -> type.
 
-foreign "k_map_empty"    empty_map (out) : map K V -> o.
+foreign "doxa_map_empty" empty_map (out) : map K V -> o.
 -- put_map K V M M2: M2 is M with the value V for K
-foreign "k_map_put"      put_map (in, in, in, out) : K -> V -> map K V -> map K V -> o.
+foreign "doxa_map_put" put_map (in, in, in, out) : K -> V -> map K V -> map K V -> o.
 -- get_map K M V: V is the value of K; fails if there is none
-foreign "k_map_get"      get_map (in, in, out) semidet : K -> map K V -> V -> o.
-foreign "k_map_remove"   remove_map (in, in, out) : K -> map K V -> map K V -> o.
-foreign "k_map_size"     map_size : map K V -> int.
+foreign "doxa_map_get"    get_map (in, in, out) semidet : K -> map K V -> V -> o.
+foreign "doxa_map_remove" remove_map (in, in, out) : K -> map K V -> map K V -> o.
+foreign "doxa_map_size"   map_size : map K V -> int.
 -- in the order of the keys
-foreign "k_map_to_list"  map_to_list (in, out) : map K V -> list (pair K V) -> o.
-foreign "k_map_keys"     map_keys (in, out) : map K V -> list K -> o.
-foreign "k_map_values"   map_values (in, out) : map K V -> list V -> o.
+foreign "doxa_map_to_list" map_to_list (in, out) : map K V -> list (pair K V) -> o.
+foreign "doxa_map_keys"    map_keys (in, out) : map K V -> list K -> o.
+foreign "doxa_map_values"  map_values (in, out) : map K V -> list V -> o.
 
 -- when a key occurs twice, the last value counts
 type list_to_map  list (pair K V) -> map K V -> o.

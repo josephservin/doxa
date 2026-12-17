@@ -587,7 +587,7 @@ i64 @proc$t(ptr args)            -- its body: 0, 1, or 2 = a last call to perfor
 **Last calls.** A clause passes the address of its frame to the code it
 calls, so LLVM cannot turn its last call into a jump. Instead, the body of a
 procedure with at most one solution *returns* its last call (status 2,
-`k_tail`), and the direct entry performs it in a loop (`k_run`) after the
+`doxa_tail`), and the direct entry performs it in a loop (`doxa_run`) after the
 frame is gone. The status travels like a barrier, so this also works from
 inside a conditional or a choice. Recursive servers run in constant stack.
 
@@ -685,9 +685,9 @@ bound and recorded on the trail.
 
 **Primitives.**
 
-- Unification, term construction, `pi` (`k_fresh`), `=>` (`k_assume`, a
-  context of assumed clauses per predicate), choice (`k_select`) and
-  parallel composition (`k_par_spawn`, `k_par_join`) are calls into the
+- Unification, term construction, `pi` (`doxa_fresh`), `=>` (`doxa_assume`, a
+  context of assumed clauses per predicate), choice (`doxa_select`) and
+  parallel composition (`doxa_par_spawn`, `doxa_par_join`) are calls into the
   runtime.
 
 The module is verified, optimised with the LLVM pass pipeline (`-O2` by
@@ -749,7 +749,7 @@ exactly what it prints otherwise.
   time, until it blocks or ends, in FIFO order. Execution is then
   deterministic. Preemption and parallel execution are options of the
   compiled program.
-- **Channels** are rendezvous points. `k_select` offers several prefixes
+- **Channels** are rendezvous points. `doxa_select` offers several prefixes
   at once and commits to one. A plain send or receive is the one-branch
   case. A channel may have a buffer, and may be closed.
 - **Waiting.** One poller thread wakes the processes that wait for a time or for

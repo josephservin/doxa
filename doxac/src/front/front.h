@@ -1,5 +1,5 @@
-#ifndef K_FRONT_H
-#define K_FRONT_H
+#ifndef DOXA_FRONT_H
+#define DOXA_FRONT_H
 
 #include <map>
 #include <memory>

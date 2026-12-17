@@ -26,7 +26,7 @@
 //     {i32, results..} @proc$n(args..)  takes its ground numbers as machine
 //                                       numbers and returns what it computes
 //     i32 @proc$b(args..)               the same, but the others are variables
-//   They return 1 = success, 0 = failure, or 2 = the call that k_tail has
+//   They return 1 = success, 0 = failure, or 2 = the call that doxa_tail has
 //   recorded is still to be done; numbers are then variables (as integers).
 //   A last call from one native entry to another is a jump. If the clauses have
 //   different constructors for a ground argument, it selects the clause.
@@ -70,20 +70,20 @@ Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 // Runtime functions: 'p' ptr, 'l' i64, 'i' i32, 'd' double, 'v' void
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
-      {"k_var", "p"},          {"k_int", "pl"},           {"k_float", "pd"},
-      {"k_string", "pp"},      {"k_atom", "ppi"},         {"k_struct", "ppiip"},
-      {"k_closure", "pppiipi"}, {"k_unify", "ipp"},        {"k_mark", "l"},
-      {"k_undo", "vl"},        {"k_barrier", "l"},        {"k_ret_barrier", "lp"},
-      {"k_apply", "ippi"}, {"k_tail", "lppi"}, {"k_run", "ipp"},
-      {"k_call", "lppip"},     {"k_call_once", "ippi"},   {"k_det_failed", "vp"},
-      {"k_main", "iipp"},      {"k_select", "iippp"},     {"k_par_spawn", "pppip"},
-      {"k_par_join", "ip"},    {"k_fresh", "p"},
-      {"k_ctx_get", "p"},      {"k_ctx_set", "vp"},       {"k_assume", "vpp"},
-      {"k_assumed", "lppip"},  {"k_traceable", "vpi"},    {"k_trace_call", "lpppp"},
-      {"k_trace_foreign", "ippp"}, {"k_trace_enter", "vpp"},
-      {"k_run_pending", "i"},  {"k_int_value", "lp"},     {"k_float_value", "dp"},
-      {"k_deref", "pp"},       {"k_idiv", "lll"},         {"k_imod", "lll"},
-      {"k_fdiv", "ddd"},       {"k_poll", "v"},
+      {"doxa_var", "p"},          {"doxa_int", "pl"},           {"doxa_float", "pd"},
+      {"doxa_string", "pp"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
+      {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
+      {"doxa_undo", "vl"},        {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
+      {"doxa_apply", "ippi"}, {"doxa_tail", "lppi"}, {"doxa_run", "ipp"},
+      {"doxa_call", "lppip"},     {"doxa_call_once", "ippi"},   {"doxa_det_failed", "vp"},
+      {"doxa_main", "iipp"},      {"doxa_select", "iippp"},     {"doxa_par_spawn", "pppip"},
+      {"doxa_par_join", "ip"},    {"doxa_fresh", "p"},
+      {"doxa_ctx_get", "p"},      {"doxa_ctx_set", "vp"},       {"doxa_assume", "vpp"},
+      {"doxa_assumed", "lppip"},  {"doxa_traceable", "vpi"},    {"doxa_trace_call", "lpppp"},
+      {"doxa_trace_foreign", "ippp"}, {"doxa_trace_enter", "vpp"},
+      {"doxa_run_pending", "i"},  {"doxa_int_value", "lp"},     {"doxa_float_value", "dp"},
+      {"doxa_deref", "pp"},       {"doxa_idiv", "lll"},         {"doxa_imod", "lll"},
+      {"doxa_fdiv", "ddd"},       {"doxa_poll", "v"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -130,7 +130,7 @@ struct DebugInfo {
     // Debuggers have no notion of Doxa; the symbols and values are those of C
     CU = B.createCompileUnit(DISourceLanguageName(dwarf::DW_LANG_C99), file(Main), "doxac", false, "", 0);
     FnTy = B.createSubroutineType(B.getOrCreateTypeArray({}));
-    DIType *Cell = B.createForwardDecl(dwarf::DW_TAG_structure_type, "KTerm", CU, CU->getFile(), 0);
+    DIType *Cell = B.createForwardDecl(dwarf::DW_TAG_structure_type, "doxaTerm", CU, CU->getFile(), 0);
     TermTy = B.createPointerType(Cell, 64);
     FrameTy = B.createPointerType(nullptr, 64);
   }
@@ -144,7 +144,7 @@ struct DebugInfo {
     }
     return F;
   }
-  // Every value is a KTerm *; the type of the program is the name of a typedef
+  // Every value is a doxaTerm *; the type of the program is the name of a typedef
   DIType *type(const std::string &Full) {
     // Type variables are called A, B, ...
     std::string Name;
@@ -179,7 +179,7 @@ struct DebugInfo {
 };
 std::unique_ptr<DebugInfo> Dbg;
 
-// How the runtime may treat a closure of F (see k_closure): 2 when its code
+// How the runtime may treat a closure of F (see doxa_closure): 2 when its code
 // is a single clause that only builds a term
 int closureKind(const PredDecl *F) {
   if (!F->IsLambda || !F->FuncValue) {
@@ -231,7 +231,7 @@ void goalVars(const GoalP &G, std::vector<std::string> &Out) {
   }
 }
 
-std::string procName(const PredDecl *P, int M) { return "k." + P->id() + "#" + std::to_string(M); }
+std::string procName(const PredDecl *P, int M) { return "doxa." + P->id() + "#" + std::to_string(M); }
 
 // ---- numbers -------------------------------------------------------------
 
@@ -409,7 +409,7 @@ struct Next {
     OuterK, // call the procedure's continuation
     Fn,     // call F
     Ret1,   // return 1
-    Tail,   // return 1; a call in this position may become a jump (k_tail)
+    Tail,   // return 1; a call in this position may become a jump (doxa_tail)
     Native  // return 1 and the numbers; a call may become a jump
   } K = OuterK;
   Function *F = nullptr;
@@ -661,7 +661,7 @@ public:
       }
     }
     for (auto &V : G->Vars) {
-      setTerm(V, Builder.CreateCall(rt("k_fresh")));
+      setTerm(V, Builder.CreateCall(rt("doxa_fresh")));
     }
   }
 
@@ -684,11 +684,11 @@ public:
     case Term::Var:
       return term(T->Name);
     case Term::Int:
-      return Builder.CreateCall(rt("k_int"), {i64c(T->I)});
+      return Builder.CreateCall(rt("doxa_int"), {i64c(T->I)});
     case Term::Float:
-      return Builder.CreateCall(rt("k_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
+      return Builder.CreateCall(rt("doxa_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
     case Term::String:
-      return Builder.CreateCall(rt("k_string"), {cstr(T->Name)});
+      return Builder.CreateCall(rt("doxa_string"), {cstr(T->Name)});
     case Term::Functor:
       break;
     }
@@ -701,8 +701,8 @@ public:
       Function *Cps = CpsOf(F, T->ProcIx);
       Function *Dir = DirectOf(F, T->ProcIx);
       Value *DirV = Dir ? (Value *)Dir : (Value *)ConstantPointerNull::get(ptrTy());
-      return Builder.CreateCall(rt("k_closure"), {Cps, DirV, i32c((int)F->arity()),
-                                                  i32c((int)Args.size()), array(Args), i32c(closureKind(F))});
+      return Builder.CreateCall(rt("doxa_closure"), {Cps, DirV, i32c((int)F->arity()),
+                                                     i32c((int)Args.size()), array(Args), i32c(closureKind(F))});
     }
     if (T->R == Term::RFunc || T->R == Term::RApply || T->R == Term::RLambda) {
       LogErrorAt(P.File, T->Line, "internal error: unflattened term " + T->str());
@@ -710,9 +710,9 @@ public:
     std::string Name = T->Ct ? T->Ct->Name : T->Name;
     int Tag = T->Ct ? T->Ct->Index : 0;
     if (Args.empty()) {
-      return Builder.CreateCall(rt("k_atom"), {cstr(Name), i32c(Tag)});
+      return Builder.CreateCall(rt("doxa_atom"), {cstr(Name), i32c(Tag)});
     }
-    return Builder.CreateCall(rt("k_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
+    return Builder.CreateCall(rt("doxa_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
   }
 
   BasicBlock *newBlock(const char *Name) {
@@ -759,7 +759,7 @@ public:
   void failed(BasicBlock *B, Value *Mark) {
     if (Dbg) {
       Builder.SetInsertPoint(B);
-      Builder.CreateCall(rt("k_undo"), {Mark});
+      Builder.CreateCall(rt("doxa_undo"), {Mark});
       return;
     }
     BasicBlock *C = Clean.at(B).second;
@@ -768,7 +768,7 @@ public:
       B->eraseFromParent();
     } else {
       Builder.SetInsertPoint(B);
-      Builder.CreateCall(rt("k_undo"), {Mark});
+      Builder.CreateCall(rt("doxa_undo"), {Mark});
       Builder.CreateBr(C);
     }
     Builder.SetInsertPoint(C);
@@ -798,14 +798,14 @@ public:
   Value *term(const std::string &V) {
     if (!Dbg && !St.V[V].Term) {
       Known &K = St.V[V];
-      Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("k_var"));
+      Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("doxa_var"));
       Builder.CreateStore(T, slotAddr(Slots.at(V)));
       K.Term = true;
     }
     return loadPtrSlot(Slots.at(V));
   }
 
-  Value *makeNum(Value *X, char K) { return Builder.CreateCall(rt(K == 'I' ? "k_int" : "k_float"), {X}); }
+  Value *makeNum(Value *X, char K) { return Builder.CreateCall(rt(K == 'I' ? "doxa_int" : "doxa_float"), {X}); }
   Value *loadNum(const std::string &V) { return Builder.CreateLoad(numTy(Nums.at(V)), slotAddr(NumSlots.at(V))); }
   void setNum(const std::string &V, Value *X) {
     Builder.CreateStore(X, slotAddr(NumSlots.at(V)));
@@ -816,7 +816,7 @@ public:
     St.V[V].Term = true;
   }
 
-  // The fields of KTerm that are read here: see the layout in runtime/rt.h
+  // The fields of doxaTerm that are read here: see the layout in runtime/rt.h
   Value *hasTag(Value *T, char K) {
     return Builder.CreateICmpEQ(Builder.CreateLoad(i32Ty(), T), i32c(K == 'I' ? 1 : 2));
   }
@@ -832,7 +832,7 @@ public:
     Value *X = payload(T, K);
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Slow);
-    Value *Y = Builder.CreateCall(rt(K == 'I' ? "k_int_value" : "k_float_value"), {T});
+    Value *Y = Builder.CreateCall(rt(K == 'I' ? "doxa_int_value" : "doxa_float_value"), {T});
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Done);
     PHINode *P = Builder.CreatePHI(numTy(K), 2);
@@ -881,7 +881,7 @@ public:
     BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("deref");
     Builder.CreateCondBr(isStruct(T), Struct, Deref);
     Builder.SetInsertPoint(Deref);
-    Value *D = Builder.CreateCall(rt("k_deref"), {T});
+    Value *D = Builder.CreateCall(rt("doxa_deref"), {T});
     Builder.CreateCondBr(isStruct(D), Struct, Other);
     Builder.SetInsertPoint(Struct);
     PHINode *P = Builder.CreatePHI(ptrTy(), 2);
@@ -899,7 +899,7 @@ public:
     branchIf(K == 'I' ? Builder.CreateICmpEQ(Y, N) : Builder.CreateFCmpOEQ(Y, N), Fail);
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Slow);
-    branchOn(Builder.CreateCall(rt("k_unify"), {X, makeNum(N, K)}), Fail);
+    branchOn(Builder.CreateCall(rt("doxa_unify"), {X, makeNum(N, K)}), Fail);
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Done);
   }
@@ -907,7 +907,7 @@ public:
   // The term X = T
   void match(Value *X, const TermP &T, BasicBlock *Fail) {
     if (Dbg) {
-      branchOn(Builder.CreateCall(rt("k_unify"), {X, build(T)}), Fail);
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {X, build(T)}), Fail);
     } else if (unused(T)) {
       setTerm(T->Name, X);
     } else if (known(T)) {
@@ -934,13 +934,13 @@ public:
       endArm(Arms);
       Builder.SetInsertPoint(Other);
       St = Before;
-      branchOn(Builder.CreateCall(rt("k_unify"), {D.second, build(T)}), Fail);
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {D.second, build(T)}), Fail);
       endArm(Arms);
       Counts In;
       countTerm(T, In);
       join(Arms, In);
     } else {
-      branchOn(Builder.CreateCall(rt("k_unify"), {X, build(T)}), Fail);
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {X, build(T)}), Fail);
     }
   }
 
@@ -964,15 +964,15 @@ public:
   // An operation of runtime/builtins.cpp on numbers; false if it is another goal
   bool arithmetic(const GoalP &G, BasicBlock *Fail) {
     static const std::map<std::string, std::pair<char, const char *>> Ops = {
-        {"k_int_add", {'I', "+"}},    {"k_int_sub", {'I', "-"}},    {"k_int_mul", {'I', "*"}},
-        {"k_int_div", {'I', "/"}},    {"k_int_mod", {'I', "%"}},    {"k_int_neg", {'I', "~"}},
-        {"k_int_abs", {'I', "a"}},    {"k_int_min", {'I', "m"}},    {"k_int_max", {'I', "M"}},
-        {"k_int_lt", {'I', "<"}},     {"k_int_gt", {'I', ">"}},     {"k_int_le", {'I', "l"}},
-        {"k_int_ge", {'I', "g"}},     {"k_float_add", {'F', "+"}},  {"k_float_sub", {'F', "-"}},
-        {"k_float_mul", {'F', "*"}},  {"k_float_div", {'F', "/"}},  {"k_float_neg", {'F', "~"}},
-        {"k_float_abs", {'F', "a"}},  {"k_float_min", {'F', "m"}},  {"k_float_max", {'F', "M"}},
-        {"k_float_sqrt", {'F', "s"}}, {"k_float_lt", {'F', "<"}},   {"k_float_gt", {'F', ">"}},
-        {"k_float_le", {'F', "l"}},   {"k_float_ge", {'F', "g"}},   {"k_int_to_float", {'I', "r"}},
+        {"doxa_int_add", {'I', "+"}},    {"doxa_int_sub", {'I', "-"}},    {"doxa_int_mul", {'I', "*"}},
+        {"doxa_int_div", {'I', "/"}},    {"doxa_int_mod", {'I', "%"}},    {"doxa_int_neg", {'I', "~"}},
+        {"doxa_int_abs", {'I', "a"}},    {"doxa_int_min", {'I', "m"}},    {"doxa_int_max", {'I', "M"}},
+        {"doxa_int_lt", {'I', "<"}},     {"doxa_int_gt", {'I', ">"}},     {"doxa_int_le", {'I', "l"}},
+        {"doxa_int_ge", {'I', "g"}},     {"doxa_float_add", {'F', "+"}},  {"doxa_float_sub", {'F', "-"}},
+        {"doxa_float_mul", {'F', "*"}},  {"doxa_float_div", {'F', "/"}},  {"doxa_float_neg", {'F', "~"}},
+        {"doxa_float_abs", {'F', "a"}},  {"doxa_float_min", {'F', "m"}},  {"doxa_float_max", {'F', "M"}},
+        {"doxa_float_sqrt", {'F', "s"}}, {"doxa_float_lt", {'F', "<"}},   {"doxa_float_gt", {'F', ">"}},
+        {"doxa_float_le", {'F', "l"}},   {"doxa_float_ge", {'F', "g"}},   {"doxa_int_to_float", {'I', "r"}},
     };
     auto It = Dbg ? Ops.end() : Ops.find(G->Pred->Foreign);
     if (It == Ops.end()) {
@@ -983,7 +983,7 @@ public:
     auto &B = Builder;
     if (Op == '/' && !known(G->Args[0])) {
       Value *D = num(G->Args[1], K); // a division by zero is reported first
-      B.CreateCall(rt(Int ? "k_idiv" : "k_fdiv"), {Constant::getNullValue(numTy(K)), D});
+      B.CreateCall(rt(Int ? "doxa_idiv" : "doxa_fdiv"), {Constant::getNullValue(numTy(K)), D});
     }
     Value *X = num(G->Args[0], K), *R = nullptr;
     if (Op == '~' || Op == 'a' || Op == 's' || Op == 'r') {
@@ -1016,7 +1016,7 @@ public:
       if (auto *C = dyn_cast<ConstantInt>(Y); C && C->getSExtValue() > 0) {
         R = B.CreateSDiv(X, Y);
       } else {
-        R = B.CreateCall(rt(Int ? "k_idiv" : "k_fdiv"), {X, Y});
+        R = B.CreateCall(rt(Int ? "doxa_idiv" : "doxa_fdiv"), {X, Y});
       }
       break;
     default:
@@ -1024,7 +1024,7 @@ public:
         Value *M = B.CreateSRem(X, Y);
         R = B.CreateSelect(B.CreateICmpSLT(M, i64c(0)), B.CreateAdd(M, Y), M);
       } else {
-        R = B.CreateCall(rt("k_imod"), {X, Y});
+        R = B.CreateCall(rt("doxa_imod"), {X, Y});
       }
     }
     assign(G->Args[2], R, K, Fail);
@@ -1150,7 +1150,7 @@ public:
       BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("in.deref"), *Yes = newBlock("in.num");
       Builder.CreateCondBr(hasTag(T, N.In[I]), Yes, Deref);
       Builder.SetInsertPoint(Deref);
-      Value *D = Builder.CreateCall(rt("k_deref"), {T});
+      Value *D = Builder.CreateCall(rt("doxa_deref"), {T});
       Builder.CreateCondBr(hasTag(D, N.In[I]), Yes, NotNumbers);
       Builder.SetInsertPoint(Yes);
       PHINode *P = Builder.CreatePHI(ptrTy(), 2);
@@ -1207,7 +1207,7 @@ public:
     Builder.SetInsertPoint(Not);
     Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(2)), Pending, failTo(Fail));
     Builder.SetInsertPoint(Pending);
-    branchOn(Builder.CreateCall(rt("k_run_pending")), Fail);
+    branchOn(Builder.CreateCall(rt("doxa_run_pending")), Fail);
     std::vector<Value *> Ps;
     for (size_t I = 0; I < Rs.size(); ++I) {
       if (N.Kind[N.Outs[I]] == 'T') {
@@ -1263,7 +1263,7 @@ public:
 
   Value *recordTail(const GoalP &G) {
     Value *Args = callArgs(G, 0);
-    return Builder.CreateCall(rt("k_tail"), {TailOf(G->Pred, G->ModeIx), Args, i32c((int)G->Args.size())});
+    return Builder.CreateCall(rt("doxa_tail"), {TailOf(G->Pred, G->ModeIx), Args, i32c((int)G->Args.size())});
   }
 
   // G is the last goal of a procedure with a direct entry (Next::Tail)
@@ -1412,7 +1412,7 @@ public:
           St.V[V] = Known();
           continue;
         }
-        Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(Slots.at(V)));
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_var")), slotAddr(Slots.at(V)));
       }
       return;
     case Goal::Unify: {
@@ -1442,7 +1442,7 @@ public:
         }
       }
       Value *A = build(G->A), *B = build(G->B);
-      branchOn(Builder.CreateCall(rt("k_unify"), {A, B}), Fail);
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {A, B}), Fail);
       return;
     }
     case Goal::Call:
@@ -1450,7 +1450,7 @@ public:
         return;
       }
       inlineCall(G, Fail);
-      if (!Dbg && (G->Pred->Foreign == "k_error" || G->Pred->Foreign == "k_exit")) {
+      if (!Dbg && (G->Pred->Foreign == "doxa_error" || G->Pred->Foreign == "doxa_exit")) {
         Builder.CreateUnreachable(); // they do not return
         dead();
       }
@@ -1458,7 +1458,7 @@ public:
     case Goal::HOCall: {
       Value *C = build(G->Args[0]);
       Value *Args = callArgs(G, 1);
-      branchOn(Builder.CreateCall(rt(G->Name == "$apply" ? "k_apply" : "k_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
+      branchOn(Builder.CreateCall(rt(G->Name == "$apply" ? "doxa_apply" : "doxa_call_once"), {C, Args, i32c((int)G->Args.size() - 1)}), Fail);
       return;
     }
     case Goal::Conj:
@@ -1477,7 +1477,7 @@ public:
       negation(G, Fail);
       return;
     case Goal::ITE: {
-      Value *Mark = Builder.CreateCall(rt("k_mark"));
+      Value *Mark = Builder.CreateCall(rt("doxa_mark"));
       State Before = St;
       BasicBlock *ElseB = failBlock("else");
       std::vector<Arm> Arms;
@@ -1516,7 +1516,7 @@ public:
   // not G: succeeds (undoing G's bindings) when G has no solution
   void negation(const GoalP &G, BasicBlock *Fail) {
     Function *F = Builder.GetInsertBlock()->getParent();
-    Value *Mark = Builder.CreateCall(rt("k_mark"));
+    Value *Mark = Builder.CreateCall(rt("doxa_mark"));
     std::vector<GoalP> Inner;
     flattenConj(G->Sub[0], Inner);
     bool AllInline = true;
@@ -1532,7 +1532,7 @@ public:
       jump(Bad);
     } else {
       unsigned Slot = BarrierSlots.at(G.get());
-      Value *B = Builder.CreateCall(rt("k_barrier"));
+      Value *B = Builder.CreateCall(rt("doxa_barrier"));
       Builder.CreateStore(B, slotAddr(Slot));
       // The inner goal's success continuation returns the barrier
       Function *NegK = newFn("negk");
@@ -1598,17 +1598,17 @@ public:
         settle(G, true);
         Next R = rest(Gs, I + 1, N);
         unsigned Slot = BarrierSlots.at(G.get());
-        Builder.CreateStore(Builder.CreateCall(rt("k_ctx_get")), slotAddr(Slot));
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_ctx_get")), slotAddr(Slot));
         for (auto &A : G->Assumed) {
-          Builder.CreateCall(rt("k_assume"), {cstr(A.Pred->id()), build(A.Closure)});
+          Builder.CreateCall(rt("doxa_assume"), {cstr(A.Pred->id()), build(A.Closure)});
         }
         Function *AK = newFn("assumek");
         {
           SavedIP S = enter(AK);
-          Value *Inside = Builder.CreateCall(rt("k_ctx_get"));
-          Builder.CreateCall(rt("k_ctx_set"), {loadPtrSlot(Slot)});
+          Value *Inside = Builder.CreateCall(rt("doxa_ctx_get"));
+          Builder.CreateCall(rt("doxa_ctx_set"), {loadPtrSlot(Slot)});
           Value *St = callNext(R);
-          Builder.CreateCall(rt("k_ctx_set"), {Inside});
+          Builder.CreateCall(rt("doxa_ctx_set"), {Inside});
           Builder.CreateRet(St);
           leave(S);
         }
@@ -1619,7 +1619,7 @@ public:
         flattenConj(G->Sub[0], Body);
         Function *Inner = seqFn(Body, AN, "assume");
         Value *St = Builder.CreateCall(Inner, {Frame});
-        Builder.CreateCall(rt("k_ctx_set"), {loadPtrSlot(Slot)});
+        Builder.CreateCall(rt("doxa_ctx_set"), {loadPtrSlot(Slot)});
         Builder.CreateRet(St);
         return;
       }
@@ -1651,7 +1651,7 @@ public:
           St = Builder.CreateCall(CpsOf(G->Pred, G->ModeIx), {callArgs(G, 0), Cont});
         } else {
           Value *C = build(G->Args[0]);
-          St = Builder.CreateCall(rt("k_call"), {C, callArgs(G, 1), i32c((int)G->Args.size() - 1), Cont});
+          St = Builder.CreateCall(rt("doxa_call"), {C, callArgs(G, 1), i32c((int)G->Args.size() - 1), Cont});
         }
         Builder.CreateRet(St);
         return;
@@ -1665,7 +1665,7 @@ public:
           flattenConj(B, Body);
           Bs.push_back(seqFn(Body, R, "or"));
         }
-        Value *Mark = Builder.CreateCall(rt("k_mark"));
+        Value *Mark = Builder.CreateCall(rt("doxa_mark"));
         Function *F = Builder.GetInsertBlock()->getParent();
         for (size_t J = 0; J + 1 < Bs.size(); ++J) {
           Value *St = Builder.CreateCall(Bs[J], {Frame});
@@ -1675,7 +1675,7 @@ public:
           Builder.SetInsertPoint(Ret);
           Builder.CreateRet(St);
           Builder.SetInsertPoint(Nx);
-          Builder.CreateCall(rt("k_undo"), {Mark});
+          Builder.CreateCall(rt("doxa_undo"), {Mark});
         }
         Builder.CreateRet(Builder.CreateCall(Bs.back(), {Frame}));
         return;
@@ -1709,11 +1709,11 @@ public:
           Next One;
           One.K = Next::Ret1;
           Function *PF = seqFn(Body, One, "par");
-          Handles.push_back(Builder.CreateCall(rt("k_par_spawn"), {PF, Frame, i32c((int)Vs.size()), array(Vs)}));
+          Handles.push_back(Builder.CreateCall(rt("doxa_par_spawn"), {PF, Frame, i32c((int)Vs.size()), array(Vs)}));
         }
         Value *Ok = nullptr; // the last join tells
         for (Value *H : Handles) {
-          Ok = Builder.CreateCall(rt("k_par_join"), {H});
+          Ok = Builder.CreateCall(rt("doxa_par_join"), {H});
         }
         BasicBlock *Cont = BasicBlock::Create(TheContext, "par.ok", Builder.GetInsertBlock()->getParent());
         Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Cont, Fail);
@@ -1739,7 +1739,7 @@ public:
     for (auto &S : Cond) {
       CondInline &= isInline(S);
     }
-    Value *Mark = Builder.CreateCall(rt("k_mark"));
+    Value *Mark = Builder.CreateCall(rt("doxa_mark"));
     if (CondInline) {
       BasicBlock *ElseB = failBlock("else");
       State Before = St;
@@ -1756,7 +1756,7 @@ public:
       return;
     }
     unsigned Slot = BarrierSlots.at(G.get());
-    Value *B = Builder.CreateCall(rt("k_barrier"));
+    Value *B = Builder.CreateCall(rt("doxa_barrier"));
     Builder.CreateStore(B, slotAddr(Slot));
     Function *ThenF = seqFn(Then, R, "then");
     // On the first solution of the condition: run Then, then cut the condition
@@ -1790,7 +1790,7 @@ public:
     Builder.SetInsertPoint(Prop);
     Builder.CreateRet(St);
     Builder.SetInsertPoint(ElseB);
-    Builder.CreateCall(rt("k_undo"), {Mark});
+    Builder.CreateCall(rt("doxa_undo"), {Mark});
     seq(Else, 0, R, Fail);
   }
 
@@ -1812,7 +1812,7 @@ public:
         Msgs.push_back(B.Msg ? build(B.Msg) : ConstantPointerNull::get(ptrTy()));
       }
     }
-    Value *Ix = Builder.CreateCall(rt("k_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
+    Value *Ix = Builder.CreateCall(rt("doxa_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
     ++St.Binds;
     return Builder.CreateSwitch(Ix, failTo(Fail), N);
   }
@@ -1949,7 +1949,7 @@ public:
     }
     for (auto &S : Slots) {
       if (Dbg && !Direct.count(S.first)) {
-        Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(S.second));
+        Builder.CreateStore(Builder.CreateCall(rt("doxa_var")), slotAddr(S.second));
       }
     }
     if (Dbg) {
@@ -1995,13 +1995,13 @@ public:
   std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct, TailFns;
 
   std::map<std::pair<const PredDecl *, int>, Native> Natives;
-  std::vector<Constant *> Traced; // -g: the KTraceInfo of every predicate
+  std::vector<Constant *> Traced; // -g: the doxaTraceInfo of every predicate
 
   explicit Generator(Program &P) : Prog(P) {}
 
   // ---- the tracer (doxac -g) ------------------------------------------------
 
-  // The description of P for the runtime (KTraceInfo); null if it is not traced
+  // The description of P for the runtime (doxaTraceInfo); null if it is not traced
   GlobalVariable *traceInfo(const PredDecl &P, bool Library) {
     if (!Dbg || P.IsLambda) {
       return nullptr;
@@ -2079,7 +2079,7 @@ public:
     } else if (Clauses.size() == 1) {
       Builder.CreateRet(Builder.CreateCall(Clauses[0], {Args, K}));
     } else {
-      Value *Mark = Builder.CreateCall(rt("k_mark"));
+      Value *Mark = Builder.CreateCall(rt("doxa_mark"));
       for (size_t I = 0; I + 1 < Clauses.size(); ++I) {
         Value *St = Builder.CreateCall(Clauses[I], {Args, K});
         BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", F);
@@ -2088,7 +2088,7 @@ public:
         Builder.SetInsertPoint(Ret);
         Builder.CreateRet(St);
         Builder.SetInsertPoint(Nx);
-        Builder.CreateCall(rt("k_undo"), {Mark});
+        Builder.CreateCall(rt("doxa_undo"), {Mark});
       }
       Builder.CreateRet(Builder.CreateCall(Clauses.back(), {Args, K}));
     }
@@ -2105,7 +2105,7 @@ public:
       BasicBlock *Go = BasicBlock::Create(TheContext, "clauses", Tail);
       ifTraced(Info, Yes, Go);
       Builder.SetInsertPoint(Yes);
-      Builder.CreateCall(rt("k_trace_enter"), {Info, Tail->getArg(0)});
+      Builder.CreateCall(rt("doxa_trace_enter"), {Info, Tail->getArg(0)});
       Builder.CreateBr(Go);
       Builder.SetInsertPoint(Go);
     }
@@ -2113,7 +2113,7 @@ public:
 
     Function *D = directOf(&P, PM.Index);
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", D));
-    Builder.CreateRet(Builder.CreateCall(rt("k_run"), {Tail, D->getArg(0)}));
+    Builder.CreateRet(Builder.CreateCall(rt("doxa_run"), {Tail, D->getArg(0)}));
 
     callThenContinue(C, D);
   }
@@ -2214,10 +2214,10 @@ public:
     BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F);
     BasicBlock *Poll = BasicBlock::Create(TheContext, "poll", F), *Go = BasicBlock::Create(TheContext, "clauses", F);
     Builder.SetInsertPoint(Entry);
-    Value *Polling = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("k_polling", i32Ty()));
+    Value *Polling = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_polling", i32Ty()));
     Builder.CreateCondBr(Builder.CreateICmpNE(Polling, i32c(0)), Poll, Go);
     Builder.SetInsertPoint(Poll);
-    Builder.CreateCall(rt("k_poll"));
+    Builder.CreateCall(rt("doxa_poll"));
     Builder.CreateBr(Go);
     Builder.SetInsertPoint(Go);
 
@@ -2261,10 +2261,10 @@ public:
       }
       Builder.SetInsertPoint(Other);
       Builder.CreateStore(Builder.getFalse(), Selected);
-      Builder.CreateStore(Builder.CreateCall(rt("k_mark")), MarkSlot);
+      Builder.CreateStore(Builder.CreateCall(rt("doxa_mark")), MarkSlot);
       Builder.CreateStore(T.second, Arg);
     } else if (Count > 1) {
-      Mark = Builder.CreateCall(rt("k_mark"));
+      Mark = Builder.CreateCall(rt("doxa_mark"));
     }
     Builder.CreateBr(Starts[0]);
     for (size_t I = 0; I < Count; ++I) {
@@ -2291,7 +2291,7 @@ public:
             Builder.SetInsertPoint(Next);
           }
           if (B == Fail) {
-            Builder.CreateCall(rt("k_undo"), {Index >= 0 ? Builder.CreateLoad(i64Ty(), MarkSlot) : Mark});
+            Builder.CreateCall(rt("doxa_undo"), {Index >= 0 ? Builder.CreateLoad(i64Ty(), MarkSlot) : Mark});
           }
         }
         Builder.CreateBr(Starts[I + 1]);
@@ -2369,7 +2369,7 @@ public:
       std::string Base = procName(&P, PM.Index);
       if (!P.Foreign.empty()) {
         if (Info) {
-          traceOr(Info, directOf(&P, PM.Index), foreign(P), "k_trace_foreign");
+          traceOr(Info, directOf(&P, PM.Index), foreign(P), "doxa_trace_foreign");
         }
         callThenContinue(C, directOf(&P, PM.Index));
         continue;
@@ -2393,13 +2393,13 @@ public:
       // then the clauses in order
       if (Info) {
         Function *Body = Function::Create(cpsTy(), Function::InternalLinkage, Base + ".body", TheModule.get());
-        traceOr(Info, C, Body, "k_trace_call");
+        traceOr(Info, C, Body, "doxa_trace_call");
         C = Body;
       }
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
       if (P.Dynamic) {
-        Value *St = Builder.CreateCall(rt("k_assumed"), {cstr(P.id()), C->getArg(0),
-                                                         i32c((int)P.arity()), C->getArg(1)});
+        Value *St = Builder.CreateCall(rt("doxa_assumed"), {cstr(P.id()), C->getArg(0),
+                                                            i32c((int)P.arity()), C->getArg(1)});
         BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", C);
         BasicBlock *Nx = BasicBlock::Create(TheContext, "clauses", C);
         Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
@@ -2441,14 +2441,14 @@ public:
     }
     Function *MainOnce = directOf(Main, 0);
     if (!MainOnce) {
-      MainOnce = Function::Create(directTy(), Function::InternalLinkage, "k.main.once", TheModule.get());
+      MainOnce = Function::Create(directTy(), Function::InternalLinkage, "doxa.main.once", TheModule.get());
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", MainOnce));
-      Value *B = Builder.CreateCall(rt("k_barrier"));
+      Value *B = Builder.CreateCall(rt("doxa_barrier"));
       Value *Slot = Builder.CreateAlloca(i64Ty());
       Builder.CreateStore(B, Slot);
       ArrayType *KT = ArrayType::get(ptrTy(), 2);
       Value *K = Builder.CreateAlloca(KT);
-      Builder.CreateStore(rt("k_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
+      Builder.CreateStore(rt("doxa_ret_barrier").getCallee(), Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 0));
       Builder.CreateStore(Slot, Builder.CreateConstInBoundsGEP2_32(KT, K, 0, 1));
       Value *St = Builder.CreateCall(cpsOf(Main, 0), {MainOnce->getArg(0), K});
       Builder.CreateRet(Builder.CreateZExt(Builder.CreateICmpEQ(St, B), i32Ty()));
@@ -2461,9 +2461,9 @@ public:
       ArrayType *T = ArrayType::get(ptrTy(), Traced.size());
       auto *All = new GlobalVariable(*TheModule, T, true, GlobalValue::InternalLinkage, ConstantArray::get(T, Traced),
                                      "trace.all");
-      Builder.CreateCall(rt("k_traceable"), {All, i32c((int)Traced.size())});
+      Builder.CreateCall(rt("doxa_traceable"), {All, i32c((int)Traced.size())});
     }
-    Builder.CreateRet(Builder.CreateCall(rt("k_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
+    Builder.CreateRet(Builder.CreateCall(rt("doxa_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
     return ErrorCount == 0;
   }
 };

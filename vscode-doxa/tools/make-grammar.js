@@ -157,7 +157,7 @@ const grammar = {
               { name: 'storage.modifier.mode.doxa', match: words('in out det semidet multi nondet cc_multi cc_nondet erroneous failure'.split(' ')) },
               ...inc('type-expression')
             ]),
-          comment: 'foreign "k_sym" name (in, out) semidet : string -> int -> o.'
+          comment: 'foreign "doxa_sym" name (in, out) semidet : string -> int -> o.'
         }
       ]
     },

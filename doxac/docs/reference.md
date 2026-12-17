@@ -186,7 +186,7 @@ that type-checks (§15).
 | `type p T1 -> … -> o.` | a predicate (or process) | `type append list A -> list A -> list A -> o.` |
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
-| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "k_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
 

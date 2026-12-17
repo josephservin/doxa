@@ -1,5 +1,5 @@
-#ifndef K_TOKEN_H
-#define K_TOKEN_H
+#ifndef DOXA_TOKEN_H
+#define DOXA_TOKEN_H
 
 #include <string>
 

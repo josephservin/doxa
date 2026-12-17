@@ -1,5 +1,5 @@
-#ifndef K_CODEGEN_H
-#define K_CODEGEN_H
+#ifndef DOXA_CODEGEN_H
+#define DOXA_CODEGEN_H
 
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"

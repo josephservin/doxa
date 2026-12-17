@@ -78,7 +78,7 @@ using Guard = std::lock_guard<SpinLock>;
 // An assumed clause (D => G): a closure for the predicate key
 struct CtxNode {
   const char *key;
-  KTerm *clause;
+  doxaTerm *clause;
   CtxNode *next;
 };
 
@@ -94,7 +94,7 @@ struct Group {
 enum class Outcome { Finished, Failed, Cancelled };
 
 struct Watcher {
-  KTerm *chan;
+  doxaTerm *chan;
   Watcher *next;
 };
 
@@ -105,7 +105,7 @@ struct ProcInfo {
   SpinLock lock;
   bool ended;
   std::atomic<bool> cancelled;
-  KTerm *outcome;
+  doxaTerm *outcome;
   Watcher *watchers;
 };
 
@@ -119,15 +119,15 @@ struct Proc {
   Proc *prev = nullptr, *next = nullptr; // all processes
   Trail trail;
   // what to run
-  KTerm *closure = nullptr;
+  doxaTerm *closure = nullptr;
   int64_t (*fn)(void *) = nullptr;
   void *frame = nullptr;
-  KDirect mainProc = nullptr;
+  doxaDirect mainProc = nullptr;
   // the clauses assumed with =>, newest first
   CtxNode *ctx = nullptr;
-  // a pending last call (k_tail)
-  KTailFn tailFn = nullptr;
-  KTerm **tailArgs = nullptr;
+  // a pending last call (doxa_tail)
+  doxaTailFn tailFn = nullptr;
+  doxaTerm **tailArgs = nullptr;
   TraceState trace;
   uint64_t barrier = 1000;
   // scheduling
@@ -144,7 +144,7 @@ struct Proc {
   // waiting
   std::atomic<int> state{IDLE};
   int fired = -1;
-  KTerm *received = nullptr;
+  doxaTerm *received = nullptr;
   Offer *offers = nullptr;
   int numOffers = 0;
   // ending
@@ -177,7 +177,7 @@ struct Offer {
   int kind; // 0 receive, 1 send, 2 tau, 3 after
   int index;
   bool queued;
-  KTerm *msg;
+  doxaTerm *msg;
   Offer *prev, *next;
 };
 
@@ -338,7 +338,7 @@ static void reportFailures(bool all) {
 
 [[noreturn]] static void endProcess(Outcome o, const std::string &reason, bool isError);
 
-[[noreturn]] void k_fatal(const std::string &msg) {
+[[noreturn]] void doxa_fatal(const std::string &msg) {
   Proc *P = self();
   if (!P || P->mainProc || P->ending) {
     dieWith(msg);
@@ -357,11 +357,11 @@ static void checkCancelled() {
 // Assumptions: D => G adds the clauses D for the duration of G. The context is
 // a persistent list, so saving and restoring it is a pointer copy.
 
-extern "C" void *k_ctx_get(void) { return self()->ctx; }
-extern "C" void k_ctx_set(void *c) { self()->ctx = (CtxNode *)c; }
+extern "C" void *doxa_ctx_get(void) { return self()->ctx; }
+extern "C" void doxa_ctx_set(void *c) { self()->ctx = (CtxNode *)c; }
 
-extern "C" void k_assume(const char *key, KTerm *clause) {
-  CtxNode *N = (CtxNode *)k_alloc(sizeof(CtxNode));
+extern "C" void doxa_assume(const char *key, doxaTerm *clause) {
+  CtxNode *N = (CtxNode *)doxa_alloc(sizeof(CtxNode));
   Proc *P = self();
   N->key = key;
   N->clause = clause;
@@ -370,17 +370,17 @@ extern "C" void k_assume(const char *key, KTerm *clause) {
 }
 
 // Try the assumed clauses for key, newest first
-extern "C" int64_t k_assumed(const char *key, KTerm **args, int32_t n, KCont *k) {
+extern "C" int64_t doxa_assumed(const char *key, doxaTerm **args, int32_t n, doxaCont *k) {
   for (CtxNode *N = self()->ctx; N; N = N->next) {
     if (strcmp(N->key, key)) {
       continue;
     }
-    int64_t mark = k_mark();
-    int64_t st = k_call(N->clause, args, n, k);
+    int64_t mark = doxa_mark();
+    int64_t st = doxa_call(N->clause, args, n, k);
     if (st) {
       return st;
     }
-    k_undo(mark);
+    doxa_undo(mark);
   }
   return 0;
 }
@@ -399,8 +399,8 @@ static CtxNode *copyCtx() {
   VarMap vars;
   CtxNode *First = nullptr, *Last = nullptr;
   for (CtxNode *N = self()->ctx; N; N = N->next) {
-    KTerm *c = copyTermWith(N->clause, vars);
-    CtxNode *C = (CtxNode *)k_alloc(sizeof(CtxNode));
+    doxaTerm *c = copyTermWith(N->clause, vars);
+    CtxNode *C = (CtxNode *)doxa_alloc(sizeof(CtxNode));
     C->key = N->key;
     C->clause = c;
     (Last ? Last->next : First) = C;
@@ -412,8 +412,8 @@ static CtxNode *copyCtx() {
 // ---------------------------------------------------------------------------
 // Last calls
 
-extern "C" int64_t k_tail(KTailFn fn, KTerm **args, int32_t n) {
-  KTerm **a = (KTerm **)k_alloc(sizeof(KTerm *) * (n ? n : 1));
+extern "C" int64_t doxa_tail(doxaTailFn fn, doxaTerm **args, int32_t n) {
+  doxaTerm **a = (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * (n ? n : 1));
   for (int32_t i = 0; i < n; ++i) {
     a[i] = args[i];
   }
@@ -423,14 +423,14 @@ extern "C" int64_t k_tail(KTailFn fn, KTerm **args, int32_t n) {
   return 2;
 }
 
-extern "C" int32_t k_run_pending(void) {
+extern "C" int32_t doxa_run_pending(void) {
   Proc *P = self();
-  return k_run(P->tailFn, P->tailArgs);
+  return doxa_run(P->tailFn, P->tailArgs);
 }
 
-extern "C" int32_t k_polling = 0;
+extern "C" int32_t doxa_polling = 0;
 
-extern "C" void k_poll(void) {
+extern "C" void doxa_poll(void) {
   if (--currentWorker()->budget < 0) {
     budgetExhausted();
   }
@@ -439,12 +439,12 @@ extern "C" void k_poll(void) {
   }
 }
 
-extern "C" int32_t k_run(KTailFn fn, KTerm **args) {
+extern "C" int32_t doxa_run(doxaTailFn fn, doxaTerm **args) {
   TraceBox *base = Tracing ? self()->trace.top : nullptr;
   int64_t r = fn(args);
   while (r == 2) {
-    if (k_polling) {
-      k_poll();
+    if (doxa_polling) {
+      doxa_poll();
     }
     Proc *P = self();
     fn = P->tailFn;
@@ -976,7 +976,7 @@ static void procEntry() {
       dieWith("main failed");
     }
   } else if (P->closure) {
-    ok = k_call_once(P->closure, nullptr, 0);
+    ok = doxa_call_once(P->closure, nullptr, 0);
   } else {
     ok = P->fn(P->frame) != 0;
   }
@@ -1012,7 +1012,7 @@ static Proc *newProc(size_t stackSize, Group *group) {
   P->stack = allocStack(stackSize);
   if (!P->stack.lo) {
     delete P;
-    k_fatal("cannot create a process: no address space for its stack (see --stack-mb)");
+    doxa_fatal("cannot create a process: no address space for its stack (see --stack-mb)");
   }
   P->sp = (char *)newContext(P->stack.lo, P->stack.hi, procEntry);
 #ifdef DOXA_TSAN
@@ -1065,9 +1065,9 @@ static void removeProc(Proc *P) {
 
 // A process with a copy of its closure: it must not see this one undo
 // bindings by backtracking
-static Proc *closureProc(KTerm *closure) {
+static Proc *closureProc(doxaTerm *closure) {
   if (!isGround(closure)) {
-    k_fatal("a new process cannot share the unbound variables of its goal: " + showTerm(closure));
+    doxa_fatal("a new process cannot share the unbound variables of its goal: " + showTerm(closure));
   }
   closure = copyTerm(closure);
   CtxNode *Ctx = ctxGround() && NumWorkers == 1 ? self()->ctx : copyCtx();
@@ -1078,20 +1078,20 @@ static Proc *closureProc(KTerm *closure) {
   return P;
 }
 
-void spawnClosure(KTerm *closure) { launch(closureProc(closure)); }
+void spawnClosure(doxaTerm *closure) { launch(closureProc(closure)); }
 
-KTerm *startProcess(KTerm *closure) {
-  ProcInfo *I = (ProcInfo *)k_alloc(sizeof(ProcInfo)); // all zero
+doxaTerm *startProcess(doxaTerm *closure) {
+  ProcInfo *I = (ProcInfo *)doxa_alloc(sizeof(ProcInfo)); // all zero
   I->parent = self()->scope;
   static std::atomic<int64_t> Counter{0};
-  KTerm *H = newHandle(HD_PROCESS, ++Counter, I);
+  doxaTerm *H = newHandle(HD_PROCESS, ++Counter, I);
   Proc *P = closureProc(closure);
   P->scope = P->info = I;
   launch(P);
   return H;
 }
 
-extern "C" void *k_par_spawn(int64_t (*fn)(void *), void *frame, int32_t n, KTerm **shared) {
+extern "C" void *doxa_par_spawn(int64_t (*fn)(void *), void *frame, int32_t n, doxaTerm **shared) {
   bool Own = NumWorkers > 1 && ctxGround();
   for (int32_t i = 0; i < n && Own; ++i) {
     Own = isGround(shared[i]);
@@ -1149,7 +1149,7 @@ static void joinChild(Proc *P) {
 }
 
 // The last join returns whether all the conjuncts succeeded
-extern "C" int32_t k_par_join(void *handle) {
+extern "C" int32_t doxa_par_join(void *handle) {
   joinChild((Proc *)handle);
   Proc *Me = self();
   if (!Me->children.empty()) {
@@ -1161,12 +1161,12 @@ extern "C" int32_t k_par_join(void *handle) {
   if (!Me->childError.empty()) {
     std::string error;
     error.swap(Me->childError);
-    k_fatal(error);
+    doxa_fatal(error);
   }
   return ok;
 }
 
-static void sendLetter(KTerm *chan, KTerm *msg);
+static void sendLetter(doxaTerm *chan, doxaTerm *msg);
 
 // The running process ends. What is left on its stack is simply dropped.
 [[noreturn]] static void endProcess(Outcome o, const std::string &reason, bool isError) {
@@ -1185,12 +1185,12 @@ static void sendLetter(KTerm *chan, KTerm *msg);
     joinChild(P->children.back());
   }
   if (ProcInfo *I = P->info) {
-    KTerm *t;
+    doxaTerm *t;
     if (o == Outcome::Failed) {
-      KTerm *m = k_string(reason.c_str());
-      t = k_struct("failed", 1, 1, &m);
+      doxaTerm *m = doxa_string(reason.c_str());
+      t = doxa_struct("failed", 1, 1, &m);
     } else {
-      t = k_atom(o == Outcome::Finished ? "finished" : "cancelled", o == Outcome::Finished ? 0 : 2);
+      t = doxa_atom(o == Outcome::Finished ? "finished" : "cancelled", o == Outcome::Finished ? 0 : 2);
     }
     Watcher *W;
     {
@@ -1265,9 +1265,9 @@ static void finishProc(Proc *P) {
 
 [[noreturn]] void stopProcess() { endProcess(Outcome::Finished, "", false); }
 
-KTerm *newHandle(HandleKind kind, int64_t id, void *object) {
-  KTerm *t = (KTerm *)heapAlloc(H_CELL, offsetof(KTerm, args));
-  memset(t, 0, offsetof(KTerm, args));
+doxaTerm *newHandle(HandleKind kind, int64_t id, void *object) {
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, args));
+  memset(t, 0, offsetof(doxaTerm, args));
   t->tag = T_HANDLE;
   t->ctor = kind;
   t->i = id;
@@ -1275,17 +1275,17 @@ KTerm *newHandle(HandleKind kind, int64_t id, void *object) {
   return t;
 }
 
-static ProcInfo *infoOf(KTerm *t) {
+static ProcInfo *infoOf(doxaTerm *t) {
   t = deref(t);
   if (t->tag != T_HANDLE || t->ctor != HD_PROCESS) {
-    k_fatal("not a process: " + showTerm(t));
+    doxa_fatal("not a process: " + showTerm(t));
   }
   return (ProcInfo *)t->name;
 }
 
-void watchProcess(KTerm *process, KTerm *chan) {
+void watchProcess(doxaTerm *process, doxaTerm *chan) {
   ProcInfo *I = infoOf(process);
-  Watcher *W = (Watcher *)k_alloc(sizeof(Watcher));
+  Watcher *W = (Watcher *)doxa_alloc(sizeof(Watcher));
   W->chan = deref(chan);
   bool ended;
   {
@@ -1308,7 +1308,7 @@ void watchProcess(KTerm *process, KTerm *chan) {
   }
 }
 
-void cancelProcess(KTerm *process) {
+void cancelProcess(doxaTerm *process) {
   ProcInfo *I = infoOf(process);
   I->cancelled = true;
   {
@@ -1443,22 +1443,22 @@ static void installOverflowHandler() {
 // ---------------------------------------------------------------------------
 // Channels and guarded choice
 
-KTerm *newChannel(int64_t capacity) {
+doxaTerm *newChannel(int64_t capacity) {
   static std::atomic<int64_t> Counter{0};
-  Channel *C = (Channel *)k_alloc(sizeof(Channel)); // all zero: open, empty
+  Channel *C = (Channel *)doxa_alloc(sizeof(Channel)); // all zero: open, empty
   C->capacity = capacity;
-  KTerm *t = (KTerm *)heapAlloc(H_CELL, offsetof(KTerm, args));
-  memset(t, 0, offsetof(KTerm, args));
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, args));
+  memset(t, 0, offsetof(doxaTerm, args));
   t->tag = T_CHAN;
   t->chan = C;
   t->i = ++Counter;
   return t;
 }
 
-static Channel *chanOf(KTerm *t) {
+static Channel *chanOf(doxaTerm *t) {
   t = deref(t);
   if (t->tag != T_CHAN) {
-    k_fatal("select/send/receive on a value that is not a channel");
+    doxa_fatal("select/send/receive on a value that is not a channel");
   }
   return t->chan;
 }
@@ -1494,7 +1494,7 @@ static Offer *firstLive(Queue &Q) {
 }
 
 // Take the message of the offer O. Woken processes are added to wake.
-static bool take(Channel *C, Offer *O, KTerm *&msg, std::vector<Proc *> &wake) {
+static bool take(Channel *C, Offer *O, doxaTerm *&msg, std::vector<Proc *> &wake) {
   if (O->owner) {
     if (!claim(O->owner)) {
       return false;
@@ -1527,7 +1527,7 @@ static bool take(Channel *C, Offer *O, KTerm *&msg, std::vector<Proc *> &wake) {
 }
 
 // Give msg to the first receiver that waits
-static bool give(Channel *C, KTerm *msg, std::vector<Proc *> &wake) {
+static bool give(Channel *C, doxaTerm *msg, std::vector<Proc *> &wake) {
   while (Offer *O = firstLive(C->q[0])) {
     if (claim(O->owner)) {
       O->owner->fired = O->index;
@@ -1547,9 +1547,9 @@ static void wakeAll(const std::vector<Proc *> &wake) {
 }
 
 // Send without waiting, whatever the capacity
-static void sendLetter(KTerm *chan, KTerm *msg) {
+static void sendLetter(doxaTerm *chan, doxaTerm *msg) {
   Channel *C = chanOf(chan);
-  Offer *O = (Offer *)k_alloc(sizeof(Offer));
+  Offer *O = (Offer *)doxa_alloc(sizeof(Offer));
   O->chan = C;
   O->kind = 1;
   O->msg = msg;
@@ -1564,10 +1564,10 @@ static void sendLetter(KTerm *chan, KTerm *msg) {
   wakeAll(wake);
 }
 
-void takeLetter(KTerm *chan) {
+void takeLetter(doxaTerm *chan) {
   Channel *C = chanOf(chan);
   std::vector<Proc *> wake;
-  KTerm *msg;
+  doxaTerm *msg;
   {
     Guard G(C->lock);
     while (Offer *O = firstLive(C->q[1])) {
@@ -1579,7 +1579,7 @@ void takeLetter(KTerm *chan) {
   wakeAll(wake);
 }
 
-void closeChannel(KTerm *chan) {
+void closeChannel(doxaTerm *chan) {
   Channel *C = chanOf(chan);
   std::vector<Proc *> wake;
   {
@@ -1605,10 +1605,10 @@ void closeChannel(KTerm *chan) {
 // kinds: 0 receive, 1 send, 2 tau, 3 after (msgs[i]: milliseconds). Returns the
 // branch that fired, or -1 if every branch receives on a channel that is
 // closed and empty.
-extern "C" int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **msgs) {
+extern "C" int32_t doxa_select(int32_t n, int32_t *kinds, doxaTerm **chans, doxaTerm **msgs) {
   checkCancelled();
   Proc *P = self();
-  Offer *Os = (Offer *)k_alloc(sizeof(Offer) * (size_t)(n ? n : 1));
+  Offer *Os = (Offer *)doxa_alloc(sizeof(Offer) * (size_t)(n ? n : 1));
   std::vector<Channel *> locks;
   int timer = -1;
   int64_t ms = 0;
@@ -1621,15 +1621,15 @@ extern "C" int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **ms
     }
     if (kinds[i] == 1) {
       if (!isGround(msgs[i])) {
-        k_fatal("a message sent on a channel must be ground");
+        doxa_fatal("a message sent on a channel must be ground");
       }
-      KTerm *m = copyTerm(msgs[i]);
+      doxaTerm *m = copyTerm(msgs[i]);
       Os[i].msg = m;
     }
     if (kinds[i] == 3) {
-      KTerm *t = deref(msgs[i]);
+      doxaTerm *t = deref(msgs[i]);
       if (t->tag != T_INT) {
-        k_fatal("after needs a number of milliseconds, found " + showTerm(t));
+        doxa_fatal("after needs a number of milliseconds, found " + showTerm(t));
       }
       if (timer < 0 || t->i < ms) {
         timer = i;
@@ -1657,7 +1657,7 @@ extern "C" int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **ms
   std::vector<int> enabled;
   std::vector<Proc *> wake;
   int Fired = -1;
-  KTerm *Received = nullptr;
+  doxaTerm *Received = nullptr;
   bool expired = timer >= 0 && ms <= 0;
   while (Fired < 0) {
     checkCancelled();
@@ -1685,7 +1685,7 @@ extern "C" int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **ms
       }
       if (sendsToClosed) {
         unlockAll();
-        k_fatal("send on a closed channel");
+        doxa_fatal("send on a closed channel");
       }
       if (enabled.empty()) {
         if (!hope) {
@@ -1775,11 +1775,11 @@ extern "C" int32_t k_select(int32_t n, int32_t *kinds, KTerm **chans, KTerm **ms
   if (kinds[Fired] == 0) {
     // A private name may leave the scope of its pi through a channel: the
     // variable is bound whatever its stamp
-    KTerm *m = deref(msgs[Fired]);
+    doxaTerm *m = deref(msgs[Fired]);
     if (m->tag == T_REF) {
       bindRaw(m, Received);
-    } else if (!k_unify(m, Received)) {
-      k_fatal("received message does not match");
+    } else if (!doxa_unify(m, Received)) {
+      doxa_fatal("received message does not match");
     }
   }
   return Fired;
@@ -1808,7 +1808,7 @@ static void runtimeUsage(const char *Bad) {
   exit(2);
 }
 
-extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
+extern "C" int doxa_main(int argc, char **argv, doxaDirect main_proc) {
   for (int i = 1; i < argc; ++i) {
     std::string A = argv[i];
     auto number = [&]() -> long long {
@@ -1846,7 +1846,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
       ProgramArgs.push_back(A);
     }
   }
-  if (const char *S = getenv("K_STACK_MB")) {
+  if (const char *S = getenv("DOXA_STACK_MB")) {
     ProcStack = (size_t)std::max(atol(S), 1L) << 20;
   }
   MainStack = std::max(MainStack, ProcStack);
@@ -1858,7 +1858,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
   heapInit(NumWorkers);
   // With one worker and no preemption, nothing happens while a process computes
-  k_polling = Quantum || NumWorkers > 1;
+  doxa_polling = Quantum || NumWorkers > 1;
   for (int i = 0; i < NumWorkers; ++i) {
     Machine *M = new Machine;
     M->serial = NumWorkers == 1 ? 0 : (uint64_t)(i + 1) << 48;

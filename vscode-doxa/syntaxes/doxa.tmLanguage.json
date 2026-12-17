@@ -271,7 +271,7 @@
               "include": "#type-expression"
             }
           ],
-          "comment": "foreign \"k_sym\" name (in, out) semidet : string -> int -> o."
+          "comment": "foreign \"doxa_sym\" name (in, out) semidet : string -> int -> o."
         }
       ]
     },

@@ -1,5 +1,5 @@
-#ifndef K_LEXER_H
-#define K_LEXER_H
+#ifndef DOXA_LEXER_H
+#define DOXA_LEXER_H
 
 #include <string>
 #include <vector>

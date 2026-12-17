@@ -6,7 +6,7 @@
 //   kind  tree  type -> type.        type  node  tree A -> A -> tree A -> tree A.
 //   type  append  list A -> list A -> list A -> o.
 //   typeabbrev  name  string.
-//   foreign "k_int_add" + : int -> int -> int.
+//   foreign "doxa_int_add" + : int -> int -> int.
 //   append nil L L.
 //   append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
 //   agent livingston : fact receives command uses case { ... }

@@ -137,7 +137,7 @@ predicates written in Doxa, the compiler infers the modes (which arguments are
 inputs and which outputs) and the determinism (how many solutions a call
 can have) from the clauses. A foreign predicate is implemented in C, so the
 compiler cannot see its code, and the declaration has to state them. For
-example, `foreign "k_str_to_int" string_to_int (in, out) semidet : string ->
+example, `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string ->
 int -> o.` (in `builtin.doxa`) says that the first argument is an input, the
 second an output, and that a call has at most one solution.
 
@@ -153,7 +153,7 @@ second an output, and that a call has at most one solution.
 | `type C T1 -> ... -> K.` | Declares a data constructor of kind `K` | `type node tree A -> A -> tree A -> tree A.` |
 | `func F T1 -> ... -> Tn.` | Declares an evaluated function defined by equations | `func square int -> int.` |
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
-| `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "k_int_add" + : int -> int -> int.` |
+| `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "doxa_int_add" + : int -> int -> int.` |
 
 ### Constructor Definitions (BNF Style)
 

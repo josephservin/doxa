@@ -321,7 +321,7 @@ theorem commit_correct (P : Prog S) (n : Nat) (g : Goal S) (s : S) (l : List S)
 /-! ### Procedures with at most one solution: last calls in a loop
 
 The direct entry of such a procedure runs its body; a call in the last position
-is not made but returned (status 2, `k_tail`), and `k_run` performs it after
+is not made but returned (status 2, `doxa_tail`), and `doxa_run` performs it after
 the frame of the body is gone. -/
 
 inductive Res (S : Type) where
@@ -360,7 +360,7 @@ mutual
       | none => none
   termination_by n g => (n, sizeOf g + 1, 1)
 
-  /-- `k_run`: the loop. -/
+  /-- `doxa_run`: the loop. -/
   def run (P : Prog S) : Nat → Nat → S → Option (Option S)
     | 0, _, _ => none
     | n + 1, p, s => dir P n (P p) s

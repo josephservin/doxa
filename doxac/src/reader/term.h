@@ -1,5 +1,5 @@
-#ifndef K_TERM_H
-#define K_TERM_H
+#ifndef DOXA_TERM_H
+#define DOXA_TERM_H
 
 #include <memory>
 #include <string>

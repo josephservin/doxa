@@ -1,5 +1,5 @@
 /-
-The trail (runtime/term.cpp: bindRaw, k_mark, k_undo) and the collector's
+The trail (runtime/term.cpp: bindRaw, doxa_mark, doxa_undo) and the collector's
 treatment of it (runtime/sched.cpp: collect).
 
 Compiled code updates bindings in place. These theorems justify reading the

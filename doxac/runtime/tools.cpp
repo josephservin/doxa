@@ -3,9 +3,9 @@
 // the predicates that --trace switches on.
 //
 // A predicate that may have several solutions runs the rest of the program in
-// its continuation, so k_trace_call sees all four events. One with at most one
-// solution may end in a jump to another (k_tail), and both end together: its
-// open calls form a list, which k_run closes.
+// its continuation, so doxa_trace_call sees all four events. One with at most one
+// solution may end in a jump to another (doxa_tail), and both end together: its
+// open calls form a list, which doxa_run closes.
 #include "rt.h"
 
 #include <cstdio>
@@ -14,13 +14,13 @@
 
 bool Tracing = false;
 
-static KTraceInfo **Infos = nullptr;
+static doxaTraceInfo **Infos = nullptr;
 static int32_t NumInfos = 0;
 static bool TraceProgram = false, TraceAll = false;
 static std::string TraceNames;
 static std::atomic<uint64_t> CallCounter{0};
 
-extern "C" void k_traceable(KTraceInfo **infos, int32_t n) {
+extern "C" void doxa_traceable(doxaTraceInfo **infos, int32_t n) {
   Infos = infos;
   NumInfos = n;
 }
@@ -61,7 +61,7 @@ void traceStart() {
     }
     bool found = false;
     for (int32_t i = 0; i < NumInfos; ++i) {
-      KTraceInfo *I = Infos[i];
+      doxaTraceInfo *I = Infos[i];
       if (name == I->name || name == std::string(I->name) + "/" + std::to_string(I->arity)) {
         I->on = 1;
         found = true;
@@ -101,9 +101,9 @@ static void report(const char *port, const TraceBox *b) {
   fwrite(line.data(), 1, line.size(), stderr);
 }
 
-static void open(TraceBox *b, KTraceInfo *info, KTerm **args) {
+static void open(TraceBox *b, doxaTraceInfo *info, doxaTerm **args) {
   TraceState &T = traceState();
-  *b = {T.top, info, args, k_mark(), ++CallCounter, T.top ? T.top->depth + 1 : 0};
+  *b = {T.top, info, args, doxa_mark(), ++CallCounter, T.top ? T.top->depth + 1 : 0};
   T.top = b;
   report("call", b);
 }
@@ -111,13 +111,13 @@ static void open(TraceBox *b, KTraceInfo *info, KTerm **args) {
 // The bindings since the call are void; whoever tries the next clause would
 // undo them anyway
 static void failed(TraceBox *b) {
-  k_undo(b->mark);
+  doxa_undo(b->mark);
   report("fail", b);
 }
 
-extern "C" void k_trace_enter(KTraceInfo *info, KTerm **args) {
+extern "C" void doxa_trace_enter(doxaTraceInfo *info, doxaTerm **args) {
   if (!traceState().mute) {
-    open((TraceBox *)k_alloc(sizeof(TraceBox)), info, args);
+    open((TraceBox *)doxa_alloc(sizeof(TraceBox)), info, args);
   }
 }
 
@@ -129,7 +129,7 @@ void traceClose(TraceBox *base, bool ok) {
   }
 }
 
-extern "C" int32_t k_trace_foreign(KTraceInfo *info, KDirect proc, KTerm **args) {
+extern "C" int32_t doxa_trace_foreign(doxaTraceInfo *info, doxaDirect proc, doxaTerm **args) {
   if (traceState().mute) {
     return proc(args);
   }
@@ -143,31 +143,31 @@ extern "C" int32_t k_trace_foreign(KTraceInfo *info, KDirect proc, KTerm **args)
 
 struct TracedCont {
   TraceBox box;
-  KCont *k;
+  doxaCont *k;
 };
 
 static int64_t solution(void *env) {
   TracedCont *c = (TracedCont *)env;
   report("exit", &c->box);
   traceState().top = c->box.parent; // the rest of the caller
-  int64_t mark = k_mark();
+  int64_t mark = doxa_mark();
   int64_t r = c->k->fn(c->k->env);
   if (!r) {
-    k_undo(mark);
+    doxa_undo(mark);
     traceState().top = &c->box;
     report("redo", &c->box);
   }
   return r; // not 0: the caller wants no more solutions
 }
 
-extern "C" int64_t k_trace_call(KTraceInfo *info, KProc proc, KTerm **args, KCont *k) {
+extern "C" int64_t doxa_trace_call(doxaTraceInfo *info, doxaProc proc, doxaTerm **args, doxaCont *k) {
   if (traceState().mute) {
     return proc(args, k);
   }
   TracedCont c;
   c.k = k;
   open(&c.box, info, args);
-  KCont mine = {solution, &c};
+  doxaCont mine = {solution, &c};
   int64_t r = proc(args, &mine);
   if (!r) {
     failed(&c.box);

@@ -5,13 +5,13 @@ module dates.
 kind date      ::= date int int int.                  -- year, month, day
 kind datetime  ::= datetime date int int int.         -- date, hour, minute, second
 
-foreign "k_time_now"        now (out) : int -> o.
+foreign "doxa_time_now" now (out) : int -> o.
 -- stopwatch T: microseconds from some fixed moment; only for differences
-foreign "k_time_clock"      stopwatch (out) : int -> o.
+foreign "doxa_time_clock" stopwatch (out) : int -> o.
 -- local_offset T M: at the time T, local time is M minutes ahead of UTC
-foreign "k_time_offset"     local_offset (in, out) : int -> int -> o.
-foreign "k_days_from_date"  days_of (in, in, in, out) semidet : int -> int -> int -> int -> o.
-foreign "k_date_from_days"  of_days (in, out, out, out) : int -> int -> int -> int -> o.
+foreign "doxa_time_offset"    local_offset (in, out) : int -> int -> o.
+foreign "doxa_days_from_date" days_of (in, in, in, out) semidet : int -> int -> int -> int -> o.
+foreign "doxa_date_from_days" of_days (in, out, out, out) : int -> int -> int -> int -> o.
 
 -- date_to_days D N: N days since 1970-01-01; fails if there is no such date
 type date_to_days  date -> int -> o.

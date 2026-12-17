@@ -62,9 +62,9 @@ const Schema &schemaOf(const char *s) {
 
 const int MaxDepth = 100000; // of nesting; long lists do not count
 
-void encode(KTerm *t, std::string &out, int depth) {
+void encode(doxaTerm *t, std::string &out, int depth) {
   if (depth > MaxDepth) {
-    k_fatal("the term to be sent is nested too deeply");
+    doxa_fatal("the term to be sent is nested too deeply");
   }
   for (;;) {
     t = deref(t);
@@ -87,7 +87,7 @@ void encode(KTerm *t, std::string &out, int depth) {
       }
       // fall through
     default:
-      k_fatal("a term to be sent must be ground data, found " + showTerm(t));
+      doxa_fatal("a term to be sent must be ground data, found " + showTerm(t));
     }
     out += "c" + std::to_string(strlen(t->name)) + ":" + t->name + std::to_string(t->arity) + ";";
     if (!t->arity) {
@@ -139,7 +139,7 @@ struct Decoder {
   }
 
   // Stores the term in *where, which the collector can see
-  bool term(size_t type, KTerm **where, int depth) {
+  bool term(size_t type, doxaTerm **where, int depth) {
     if (depth > MaxDepth) {
       return bad("the term is nested too deeply");
     }
@@ -181,7 +181,7 @@ struct Decoder {
           return bad("malformed number");
         }
         at = end + 1;
-        *where = c == 'i' ? k_int(i) : k_float(d);
+        *where = c == 'i' ? doxa_int(i) : doxa_float(d);
         return true;
       }
       std::string name;
@@ -196,9 +196,9 @@ struct Decoder {
         return bad("unexpected constructor " + name + "/" + std::to_string(arity));
       }
       const CtorDesc &C = T.ctors[k];
-      KTerm *none = k_atom("none", 0);
-      KVec args(arity, none);
-      KTerm *t = k_struct(C.name.c_str(), (int32_t)k, (int32_t)arity, args.data());
+      doxaTerm *none = doxa_atom("none", 0);
+      doxaVec args(arity, none);
+      doxaTerm *t = doxa_struct(C.name.c_str(), (int32_t)k, (int32_t)arity, args.data());
       *where = t;
       if (!arity) {
         return true;
@@ -216,16 +216,16 @@ struct Decoder {
 
 } // namespace
 
-std::string encodeTerm(KTerm *t) {
+std::string encodeTerm(doxaTerm *t) {
   std::string out;
   encode(t, out, 0);
   return out;
 }
 
 // nullptr, and error, if the text is not a term of the type
-KTerm *decodeTerm(const std::string &text, const char *schema, std::string &error) {
+doxaTerm *decodeTerm(const std::string &text, const char *schema, std::string &error) {
   Decoder D{schemaOf(schema), text, 0, ""};
-  KTerm *root[1] = {nullptr};
+  doxaTerm *root[1] = {nullptr};
   if (D.term(0, root, 0) && D.at != text.size()) {
     D.bad("text after the term");
   }
@@ -260,23 +260,23 @@ static void jsonString(const char *s, std::string &out) {
   out += '"';
 }
 
-static KTerm *jsonArg(KTerm *t, int i, int tag) {
+static doxaTerm *jsonArg(doxaTerm *t, int i, int tag) {
   t = deref(t);
   if (t->tag != T_STRUCT || t->arity <= i) {
-    k_fatal("json: the value is not ground");
+    doxa_fatal("json: the value is not ground");
   }
   t = deref(t->args[i]);
   if (tag >= 0 && t->tag != tag) {
-    k_fatal("json: the value is not ground");
+    doxa_fatal("json: the value is not ground");
   }
   return t;
 }
 
 // indent < 0: on one line
-static void jsonWrite(KTerm *t, std::string &out, int indent, int depth) {
+static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
   t = deref(t);
   if (t->tag != T_STRUCT || depth > MaxDepth) {
-    k_fatal("json: the value is not ground");
+    doxa_fatal("json: the value is not ground");
   }
   auto line = [&](int d) {
     if (indent >= 0) {
@@ -291,7 +291,7 @@ static void jsonWrite(KTerm *t, std::string &out, int indent, int depth) {
   case J_REAL: {
     double v = jsonArg(t, 0, T_FLOAT)->f;
     if (!std::isfinite(v)) {
-      k_fatal("json: infinities and NaN have no JSON form");
+      doxa_fatal("json: infinities and NaN have no JSON form");
     }
     char buf[40];
     for (int p = 15; p <= 17; ++p) { // the shortest that reads back as v
@@ -310,9 +310,9 @@ static void jsonWrite(KTerm *t, std::string &out, int indent, int depth) {
   default:
     break;
   }
-  KVec xs;
+  doxaVec xs;
   if (!listToVector(t->args[0], xs)) {
-    k_fatal("json: the value is not ground");
+    doxa_fatal("json: the value is not ground");
   }
   bool obj = t->ctor == J_OBJ;
   out += obj ? '{' : '[';
@@ -338,7 +338,7 @@ struct JsonReader {
   const char *s, *p;
   std::string error;
 
-  KTerm *bad(const char *what) {
+  doxaTerm *bad(const char *what) {
     if (error.empty()) {
       int line = 1;
       for (const char *q = s; q < p; ++q) {
@@ -434,7 +434,7 @@ struct JsonReader {
     ++p;
     return true;
   }
-  KTerm *number() {
+  doxaTerm *number() {
     const char *q = p;
     bool real = false;
     q += *q == '-';
@@ -448,52 +448,52 @@ struct JsonReader {
     std::string n(p, (size_t)(q - p));
     char *end;
     errno = 0;
-    KTerm *v;
+    doxaTerm *v;
     int64_t i = strtoll(n.c_str(), &end, 10);
     if (!real && !*end && !errno) {
-      v = k_int(i);
+      v = doxa_int(i);
     } else {
       real = true; // also integers that do not fit
-      v = k_float(strtod(n.c_str(), &end));
+      v = doxa_float(strtod(n.c_str(), &end));
     }
     if (*end || n.back() == '.') {
       return bad("malformed number");
     }
     p = q;
-    return k_struct(real ? "jreal" : "jint", real ? J_REAL : J_INT, 1, &v);
+    return doxa_struct(real ? "jreal" : "jint", real ? J_REAL : J_INT, 1, &v);
   }
-  KTerm *value(int depth) {
+  doxaTerm *value(int depth) {
     if (depth > 10000) {
       return bad("nested too deeply");
     }
     space();
     if (word("null")) {
-      return k_atom("jnull", J_NULL);
+      return doxa_atom("jnull", J_NULL);
     }
     if (word("true")) {
-      return k_atom("jtrue", J_TRUE);
+      return doxa_atom("jtrue", J_TRUE);
     }
     if (word("false")) {
-      return k_atom("jfalse", J_FALSE);
+      return doxa_atom("jfalse", J_FALSE);
     }
     if (*p == '"') {
       std::string o;
       if (!string(o)) {
         return nullptr;
       }
-      KTerm *v = stringTerm(o);
-      return k_struct("jstr", J_STR, 1, &v);
+      doxaTerm *v = stringTerm(o);
+      return doxa_struct("jstr", J_STR, 1, &v);
     }
     if (*p != '[' && *p != '{') {
       return number();
     }
     bool obj = *p == '{';
     char close = obj ? '}' : ']';
-    KVec xs;
+    doxaVec xs;
     ++p;
     space();
     while (*p != close || !xs.empty()) {
-      KTerm *a[2];
+      doxaTerm *a[2];
       if (obj) {
         std::string k;
         space();
@@ -514,7 +514,7 @@ struct JsonReader {
       if (!a[1]) {
         return nullptr;
       }
-      xs.push_back(obj ? k_struct("pr", 0, 2, a) : a[1]);
+      xs.push_back(obj ? doxa_struct("pr", 0, 2, a) : a[1]);
       space();
       if (*p == ',') {
         ++p;
@@ -526,31 +526,31 @@ struct JsonReader {
       break;
     }
     ++p;
-    KTerm *l = k_list(xs);
-    return k_struct(obj ? "jobj" : "jarr", obj ? J_OBJ : J_ARR, 1, &l);
+    doxaTerm *l = doxa_list(xs);
+    return doxa_struct(obj ? "jobj" : "jarr", obj ? J_OBJ : J_ARR, 1, &l);
   }
 };
 } // namespace
 
-extern "C" int32_t k_json_write(KTerm **a) {
+extern "C" int32_t doxa_json_write(doxaTerm **a) {
   std::string out;
   jsonWrite(a[0], out, -1, 0);
-  return k_unify(a[1], stringTerm(out));
+  return doxa_unify(a[1], stringTerm(out));
 }
 
-extern "C" int32_t k_json_pretty(KTerm **a) {
+extern "C" int32_t doxa_json_pretty(doxaTerm **a) {
   std::string out;
   jsonWrite(a[0], out, 2, 0);
-  return k_unify(a[1], stringTerm(out + "\n"));
+  return doxa_unify(a[1], stringTerm(out + "\n"));
 }
 
-extern "C" int32_t k_json_read(KTerm **a) {
-  KTerm *t = deref(a[0]);
+extern "C" int32_t doxa_json_read(doxaTerm **a) {
+  doxaTerm *t = deref(a[0]);
   if (t->tag != T_STR) {
-    k_fatal("string_to_json: the text is not known");
+    doxa_fatal("string_to_json: the text is not known");
   }
   JsonReader R{t->name, t->name, ""};
-  KTerm *v = R.value(0);
+  doxaTerm *v = R.value(0);
   R.space();
   if (v && *R.p) {
     v = R.bad("text after the value");
@@ -558,5 +558,5 @@ extern "C" int32_t k_json_read(KTerm **a) {
   if (!v) {
     return ioFail("JSON, " + R.error);
   }
-  return k_unify(a[1], v);
+  return doxa_unify(a[1], v);
 }

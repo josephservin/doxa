@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-enum KTag : int32_t {
+enum doxaTag : int32_t {
   T_REF,     // a logic variable: ref is itself when unbound
   T_INT,
   T_FLOAT,
@@ -29,7 +29,7 @@ enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER };
 struct Channel;
 
 // Cells are allocated only as long as their tag needs (see term.cpp).
-struct KTerm {
+struct doxaTerm {
   int32_t tag;
   int32_t arity; // struct: number of arguments; closure: total arity of the
                  // procedure; lam: parameters; app: length of args
@@ -41,10 +41,10 @@ struct KTerm {
     uint64_t serial; // T_REF: age, for the standard order and for printing
   };
   union {
-    KTerm *ref;
+    doxaTerm *ref;
     int64_t i; // T_INT; a channel's number; the stamp of a pi constant
     double f;
-    int64_t kind; // closure: see k_closure
+    int64_t kind; // closure: see doxa_closure
   };
   union {
     const char *name; // struct functor, string contents
@@ -52,17 +52,17 @@ struct KTerm {
                       // with a stamp <= this
     Channel *chan;
   };
-  KTerm **args; // the arguments, stored behind the cell itself
-  KProc cps;
-  KDirect direct;
+  doxaTerm **args; // the arguments, stored behind the cell itself
+  doxaProc cps;
+  doxaDirect direct;
 };
-static_assert(offsetof(KTerm, ctor) == 8 && offsetof(KTerm, ref) == 16 && offsetof(KTerm, name) == 24 &&
-                  offsetof(KTerm, args) == 32 && offsetof(KTerm, cps) == 40 && T_HANDLE == 9,
+static_assert(offsetof(doxaTerm, ctor) == 8 && offsetof(doxaTerm, ref) == 16 && offsetof(doxaTerm, name) == 24 &&
+                  offsetof(doxaTerm, args) == 32 && offsetof(doxaTerm, cps) == 40 && T_HANDLE == 9,
               "debug/doxa_lldb.py reads terms with this layout");
 
-KTerm *normApp(KTerm *t);
+doxaTerm *normApp(doxaTerm *t);
 
-static inline KTerm *deref(KTerm *t) {
+static inline doxaTerm *deref(doxaTerm *t) {
   for (;;) {
     while ((t->tag == T_REF || t->tag == T_APP) && t->ref != t) {
       t = t->ref;
@@ -71,7 +71,7 @@ static inline KTerm *deref(KTerm *t) {
       return t;
     }
     // F(X): evaluate it if F has been bound in the meantime
-    KTerm *n = normApp(t);
+    doxaTerm *n = normApp(t);
     if (n == t) {
       return t;
     }
@@ -80,12 +80,12 @@ static inline KTerm *deref(KTerm *t) {
 }
 
 // A constant introduced by pi (or by comparing two abstractions)
-static inline bool isConst(const KTerm *t) { return t->tag == T_STRUCT && t->ctor == -1 && t->arity == 0; }
-static inline bool isFunVal(const KTerm *t) { return t->tag == T_LAM || (t->tag == T_CLOSURE && t->kind); }
+static inline bool isConst(const doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -1 && t->arity == 0; }
+static inline bool isFunVal(const doxaTerm *t) { return t->tag == T_LAM || (t->tag == T_CLOSURE && t->kind); }
 
 // An error of the running process: the process ends with it. In the main
 // process, or before processes run, the program does.
-[[noreturn]] void k_fatal(const std::string &msg);
+[[noreturn]] void doxa_fatal(const std::string &msg);
 [[noreturn]] void dieWith(const std::string &msg); // ends the program
 
 // ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ struct AllocCache {
 struct AtomSlot {
   const char *name = nullptr;
   int32_t tag = 0;
-  KTerm *atom = nullptr;
+  doxaTerm *atom = nullptr;
 };
 
 struct Worker {
@@ -117,7 +117,7 @@ struct Worker {
 };
 
 void *heapAlloc(HeapKind kind, size_t n);
-static inline void *k_alloc(size_t n) { return heapAlloc(H_PTRS, n); }
+static inline void *doxa_alloc(size_t n) { return heapAlloc(H_PTRS, n); }
 
 struct Marker;
 void heapMarkRoot(Marker &M, const void *p);                   // p may point anywhere
@@ -141,12 +141,12 @@ template <class T> struct HeapAllocator {
   using value_type = T;
   HeapAllocator() = default;
   template <class U> HeapAllocator(const HeapAllocator<U> &) {}
-  T *allocate(size_t n) { return (T *)k_alloc(n * sizeof(T)); }
+  T *allocate(size_t n) { return (T *)doxa_alloc(n * sizeof(T)); }
   void deallocate(T *, size_t) {}
   template <class U> bool operator==(const HeapAllocator<U> &) const { return true; }
   template <class U> bool operator!=(const HeapAllocator<U> &) const { return false; }
 };
-using KVec = std::vector<KTerm *, HeapAllocator<KTerm *>>;
+using doxaVec = std::vector<doxaTerm *, HeapAllocator<doxaTerm *>>;
 
 // ---------------------------------------------------------------------------
 // Terms (term.cpp)
@@ -155,27 +155,27 @@ using KVec = std::vector<KTerm *, HeapAllocator<KTerm *>>;
 // dead variables without invalidating the marks kept in compiled code.
 struct TrailEntry {
   int64_t pos;
-  KTerm *var;
+  doxaTerm *var;
 };
 struct Trail {
   std::vector<TrailEntry> entries;
   int64_t top = 0;
-  void push(KTerm *v) { entries.push_back({top++, v}); }
+  void push(doxaTerm *v) { entries.push_back({top++, v}); }
 };
 Trail &currentTrail();
 
-void bindRaw(KTerm *v, KTerm *t); // bind and trail, without a scope check
-bool isGround(KTerm *t);
+void bindRaw(doxaTerm *v, doxaTerm *t); // bind and trail, without a scope check
+bool isGround(doxaTerm *t);
 // Copies t with new variables; copies made with one map share them
-using VarMap = std::vector<KTerm *, HeapAllocator<KTerm *>>; // old, new, old, new, ...
-KTerm *copyTerm(KTerm *t);
-KTerm *copyTermWith(KTerm *t, VarMap &vars);
-int compareTerms(KTerm *a, KTerm *b);
-std::string showTerm(KTerm *t, bool quoteStrings = true);
+using VarMap = std::vector<doxaTerm *, HeapAllocator<doxaTerm *>>; // old, new, old, new, ...
+doxaTerm *copyTerm(doxaTerm *t);
+doxaTerm *copyTermWith(doxaTerm *t, VarMap &vars);
+int compareTerms(doxaTerm *a, doxaTerm *b);
+std::string showTerm(doxaTerm *t, bool quoteStrings = true);
 
-KTerm *k_list(const KVec &elems);
-KTerm *stringTerm(const std::string &s);
-bool listToVector(KTerm *l, KVec &out);
+doxaTerm *doxa_list(const doxaVec &elems);
+doxaTerm *stringTerm(const std::string &s);
+bool listToVector(doxaTerm *l, doxaVec &out);
 
 // ---------------------------------------------------------------------------
 // Scheduler (sched.cpp)
@@ -209,14 +209,14 @@ bool waitFd(int fd, bool write, std::atomic<bool> *closed);
 void closeFd(int fd);
 void gcRoot(void *p); // a heap object that is never collected
 
-KTerm *newHandle(HandleKind kind, int64_t id, void *object);
-KTerm *newChannel(int64_t capacity);
-void closeChannel(KTerm *chan);
-void takeLetter(KTerm *chan);             // drop the first buffered message
-void spawnClosure(KTerm *closure);
-KTerm *startProcess(KTerm *closure);          // as spawn; its handle
-void watchProcess(KTerm *process, KTerm *chan); // send its outcome on chan
-void cancelProcess(KTerm *process);
+doxaTerm *newHandle(HandleKind kind, int64_t id, void *object);
+doxaTerm *newChannel(int64_t capacity);
+void closeChannel(doxaTerm *chan);
+void takeLetter(doxaTerm *chan);             // drop the first buffered message
+void spawnClosure(doxaTerm *closure);
+doxaTerm *startProcess(doxaTerm *closure);          // as spawn; its handle
+void watchProcess(doxaTerm *process, doxaTerm *chan); // send its outcome on chan
+void cancelProcess(doxaTerm *process);
 bool cancelPending();                    // is some running process cancelled?
 [[noreturn]] void stopProcess();
 [[noreturn]] void exitProgram(int code);
@@ -224,14 +224,14 @@ extern unsigned RtSeed;
 extern std::vector<std::string> ProgramArgs;
 
 // Maps and arrays (data.cpp): terms that print as their contents
-bool isMap(KTerm *t);
-void mapItems(KTerm *m, KVec &out); // key, value, key, value, ...
-bool isArray(KTerm *t);
-void arrayItems(KTerm *a, KVec &out);
+bool isMap(doxaTerm *t);
+void mapItems(doxaTerm *m, doxaVec &out); // key, value, key, value, ...
+bool isArray(doxaTerm *t);
+void arrayItems(doxaTerm *a, doxaVec &out);
 
 // Terms as text (codec.cpp)
-std::string encodeTerm(KTerm *t);
-KTerm *decodeTerm(const std::string &text, const char *schema, std::string &error);
+std::string encodeTerm(doxaTerm *t);
+doxaTerm *decodeTerm(const std::string &text, const char *schema, std::string &error);
 
 std::string &ioError();                  // of the running process
 int32_t ioFail(const std::string &what); // set it; returns 0
@@ -240,8 +240,8 @@ int32_t ioFail(const std::string &what); // set it; returns 0
 // is in the heap or on the C stack.
 struct TraceBox {
   TraceBox *parent;
-  KTraceInfo *info;
-  KTerm **args;
+  doxaTraceInfo *info;
+  doxaTerm **args;
   int64_t mark; // of the trail, when the call began
   uint64_t number;
   int64_t depth;
@@ -256,7 +256,7 @@ extern bool Tracing;
 bool traceOption(const std::string &option); // is it one of the tracer's?
 void traceStart();
 void traceClose(TraceBox *base, bool ok); // calls that end together
-std::string showCall(const KTraceInfo *info, KTerm **args);
+std::string showCall(const doxaTraceInfo *info, doxaTerm **args);
 
 // Profiling (tools.cpp)
 extern bool Profiling;

@@ -1,8 +1,8 @@
 // The high-level data structures of the Doxa compiler: types, constructors,
 // predicates with their procedures (modes and determinism, inferred),
 // clauses and goals.
-#ifndef K_HLDS_H
-#define K_HLDS_H
+#ifndef DOXA_HLDS_H
+#define DOXA_HLDS_H
 
 #include <map>
 #include <memory>

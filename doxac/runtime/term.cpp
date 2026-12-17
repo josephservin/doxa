@@ -18,54 +18,54 @@
 // to terms whose constants are not newer: the scope condition of pi.
 static std::atomic<int64_t> Stamp{0};
 
-static const size_t SmallCell = offsetof(KTerm, args);
-static const size_t StructCell = offsetof(KTerm, cps);
+static const size_t SmallCell = offsetof(doxaTerm, args);
+static const size_t StructCell = offsetof(doxaTerm, cps);
 
 // Inlined, so that size is a constant and clearing the cell is a few stores
-__attribute__((always_inline)) static inline KTerm *newCell(int32_t tag, size_t size, int32_t nargs) {
-  KTerm *t = (KTerm *)heapAlloc(H_CELL, size + sizeof(KTerm *) * nargs);
+__attribute__((always_inline)) static inline doxaTerm *newCell(int32_t tag, size_t size, int32_t nargs) {
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, size + sizeof(doxaTerm *) * nargs);
   memset(t, 0, size);
   t->tag = tag;
   if (size > SmallCell) {
-    t->args = (KTerm **)((char *)t + size);
+    t->args = (doxaTerm **)((char *)t + size);
   }
   return t;
 }
 
 // The caller stores the arguments before it allocates again
-static void copyArgs(KTerm *t, KTerm **args, int32_t n) {
+static void copyArgs(doxaTerm *t, doxaTerm **args, int32_t n) {
   switch (n) { // most terms are small: no call of memcpy
   case 3: t->args[2] = args[2]; [[fallthrough]];
   case 2: t->args[1] = args[1]; [[fallthrough]];
   case 1: t->args[0] = args[0]; break;
-  default: memcpy(t->args, args, sizeof(KTerm *) * n);
+  default: memcpy(t->args, args, sizeof(doxaTerm *) * n);
   }
 }
 
-static KTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
-  KTerm *t = newCell(tag, size, nargs);
-  memset((char *)t + size, 0, sizeof(KTerm *) * nargs);
+static doxaTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
+  doxaTerm *t = newCell(tag, size, nargs);
+  memset((char *)t + size, 0, sizeof(doxaTerm *) * nargs);
   return t;
 }
 
-static KTerm *varWithStamp(int64_t stamp) {
-  KTerm *t = newCell(T_REF, SmallCell, 0);
+static doxaTerm *varWithStamp(int64_t stamp) {
+  doxaTerm *t = newCell(T_REF, SmallCell, 0);
   t->ref = t;
   t->stamp = stamp;
   t->serial = ++currentWorker()->serial;
   return t;
 }
 
-extern "C" KTerm *k_var(void) { return varWithStamp(Stamp.load(std::memory_order_relaxed)); }
+extern "C" doxaTerm *doxa_var(void) { return varWithStamp(Stamp.load(std::memory_order_relaxed)); }
 
-extern "C" KTerm *k_int(int64_t v) {
-  KTerm *t = newCell(T_INT, SmallCell, 0);
+extern "C" doxaTerm *doxa_int(int64_t v) {
+  doxaTerm *t = newCell(T_INT, SmallCell, 0);
   t->i = v;
   return t;
 }
 
-extern "C" KTerm *k_float(double v) {
-  KTerm *t = newCell(T_FLOAT, SmallCell, 0);
+extern "C" doxaTerm *doxa_float(double v) {
+  doxaTerm *t = newCell(T_FLOAT, SmallCell, 0);
   t->f = v;
   return t;
 }
@@ -77,17 +77,17 @@ static const char *heapString(const char *s, size_t n) {
   return c;
 }
 
-extern "C" KTerm *k_string(const char *s) {
+extern "C" doxaTerm *doxa_string(const char *s) {
   // the copy is made first: while the cell is built it is on the stack
   const char *c = heapString(s, strlen(s));
-  KTerm *t = newTerm(T_STR, SmallCell);
+  doxaTerm *t = newTerm(T_STR, SmallCell);
   t->name = c;
   return t;
 }
 
-KTerm *stringTerm(const std::string &s) { return k_string(s.c_str()); }
+doxaTerm *stringTerm(const std::string &s) { return doxa_string(s.c_str()); }
 
-extern "C" KTerm *k_atom(const char *name, int32_t tag) {
+extern "C" doxaTerm *doxa_atom(const char *name, int32_t tag) {
   // Constants are shared and never collected. Names are static strings, so
   // a small cache by address avoids most look-ups.
   AtomSlot &C = currentWorker()->atoms[(((uintptr_t)name >> 2) ^ (uintptr_t)tag * 31) & 1023];
@@ -95,11 +95,11 @@ extern "C" KTerm *k_atom(const char *name, int32_t tag) {
     return C.atom;
   }
   static std::mutex Mu;
-  static std::map<std::pair<std::string, int32_t>, KTerm *> Atoms;
+  static std::map<std::pair<std::string, int32_t>, doxaTerm *> Atoms;
   std::lock_guard<std::mutex> L(Mu);
-  KTerm *&a = Atoms[{name, tag}];
+  doxaTerm *&a = Atoms[{name, tag}];
   if (!a) {
-    a = (KTerm *)calloc(1, sizeof(KTerm));
+    a = (doxaTerm *)calloc(1, sizeof(doxaTerm));
     a->tag = T_STRUCT;
     a->name = strdup(name);
     a->ctor = tag;
@@ -109,9 +109,9 @@ extern "C" KTerm *k_atom(const char *name, int32_t tag) {
 }
 
 // A constant equal only to itself
-static KTerm *newConst(const char *name, int64_t stamp) {
+static doxaTerm *newConst(const char *name, int64_t stamp) {
   const char *c = heapString(name, strlen(name));
-  KTerm *t = newTerm(T_STRUCT, StructCell);
+  doxaTerm *t = newTerm(T_STRUCT, StructCell);
   t->name = c;
   t->ctor = -1;
   t->i = stamp;
@@ -119,18 +119,18 @@ static KTerm *newConst(const char *name, int64_t stamp) {
 }
 
 // pi x\ G: a new constant
-extern "C" KTerm *k_fresh(void) {
+extern "C" doxaTerm *doxa_fresh(void) {
   static std::atomic<int> Counter{0};
   char buf[32];
   snprintf(buf, sizeof buf, "c%d", ++Counter);
   return newConst(buf, ++Stamp);
 }
 
-extern "C" KTerm *k_struct(const char *name, int32_t tag, int32_t arity, KTerm **args) {
+extern "C" doxaTerm *doxa_struct(const char *name, int32_t tag, int32_t arity, doxaTerm **args) {
   if (arity == 0) {
-    return k_atom(name, tag);
+    return doxa_atom(name, tag);
   }
-  KTerm *t = newCell(T_STRUCT, StructCell, arity);
+  doxaTerm *t = newCell(T_STRUCT, StructCell, arity);
   t->name = name;
   t->ctor = tag;
   t->arity = arity;
@@ -138,39 +138,40 @@ extern "C" KTerm *k_struct(const char *name, int32_t tag, int32_t arity, KTerm *
   return t;
 }
 
-extern "C" KTerm *k_closure(KProc cps, KDirect direct, int32_t arity, int32_t ncap, KTerm **cap, int32_t kind) {
-  KTerm *t = newTerm(T_CLOSURE, sizeof(KTerm), ncap);
+extern "C" doxaTerm *doxa_closure(doxaProc cps, doxaDirect direct, int32_t arity, int32_t ncap, doxaTerm **cap,
+                                 int32_t kind) {
+  doxaTerm *t = newTerm(T_CLOSURE, sizeof(doxaTerm), ncap);
   t->cps = cps;
   t->direct = direct;
   t->arity = arity;
   t->ncap = ncap;
   t->kind = kind;
   if (ncap) {
-    memcpy(t->args, cap, sizeof(KTerm *) * ncap);
+    memcpy(t->args, cap, sizeof(doxaTerm *) * ncap);
   }
   return t;
 }
 
 // F(args), F unbound
-static KTerm *newApp(KTerm *f, int32_t n, KTerm **args) {
-  KTerm *t = newTerm(T_APP, StructCell, n + 1);
+static doxaTerm *newApp(doxaTerm *f, int32_t n, doxaTerm **args) {
+  doxaTerm *t = newTerm(T_APP, StructCell, n + 1);
   t->ref = t;
   t->arity = n + 1;
   t->args[0] = f;
-  memcpy(t->args + 1, args, sizeof(KTerm *) * n);
+  memcpy(t->args + 1, args, sizeof(doxaTerm *) * n);
   return t;
 }
 
-KTerm *k_list(const KVec &elems) {
-  KTerm *l = k_atom("nil", 0);
+doxaTerm *doxa_list(const doxaVec &elems) {
+  doxaTerm *l = doxa_atom("nil", 0);
   for (size_t i = elems.size(); i-- > 0;) {
-    KTerm *a[2] = {elems[i], l};
-    l = k_struct("::", 1, 2, a);
+    doxaTerm *a[2] = {elems[i], l};
+    l = doxa_struct("::", 1, 2, a);
   }
   return l;
 }
 
-bool listToVector(KTerm *l, KVec &out) {
+bool listToVector(doxaTerm *l, doxaVec &out) {
   for (l = deref(l);; l = deref(l->args[1])) {
     if (l->tag != T_STRUCT) {
       return false;
@@ -188,49 +189,49 @@ bool listToVector(KTerm *l, KVec &out) {
 // ---------------------------------------------------------------------------
 // The trail
 
-static bool sameClosure(KTerm *a, KTerm *b);
+static bool sameClosure(doxaTerm *a, doxaTerm *b);
 
-void bindRaw(KTerm *v, KTerm *t) {
+void bindRaw(doxaTerm *v, doxaTerm *t) {
   v->ref = t;
   currentTrail().push(v);
 }
 
-extern "C" int64_t k_mark(void) { return currentTrail().top; }
+extern "C" int64_t doxa_mark(void) { return currentTrail().top; }
 
-extern "C" void k_undo(int64_t mark) {
+extern "C" void doxa_undo(int64_t mark) {
   std::vector<TrailEntry> &tr = currentTrail().entries;
   while (!tr.empty() && tr.back().pos >= mark) {
-    KTerm *v = tr.back().var;
+    doxaTerm *v = tr.back().var;
     tr.pop_back();
     v->ref = v;
   }
 }
 
-extern "C" int64_t k_barrier(void) { return (int64_t)nextBarrier(); }
+extern "C" int64_t doxa_barrier(void) { return (int64_t)nextBarrier(); }
 
-extern "C" int64_t k_ret_barrier(void *env) { return *(int64_t *)env; }
+extern "C" int64_t doxa_ret_barrier(void *env) { return *(int64_t *)env; }
 
-extern "C" KTerm *k_arg(KTerm *t, int32_t i) {
+extern "C" doxaTerm *doxa_arg(doxaTerm *t, int32_t i) {
   t = deref(t);
   if (t->tag != T_STRUCT || i >= t->arity) {
-    k_fatal("bad type class dictionary");
+    doxa_fatal("bad type class dictionary");
   }
   return t->args[i];
 }
 
-extern "C" void k_det_failed(const char *proc) {
-  k_fatal(std::string("det procedure ") + proc + " failed");
+extern "C" void doxa_det_failed(const char *proc) {
+  doxa_fatal(std::string("det procedure ") + proc + " failed");
 }
 
 // ---------------------------------------------------------------------------
 // Higher-order calls
 
-static KTerm **closureArgs(KTerm *c, KTerm **args, int32_t n) {
+static doxaTerm **closureArgs(doxaTerm *c, doxaTerm **args, int32_t n) {
   if (c->ncap + n != c->arity) {
-    k_fatal("higher-order call with " + std::to_string(n) + " arguments to a closure expecting " +
-            std::to_string(c->arity - c->ncap));
+    doxa_fatal("higher-order call with " + std::to_string(n) + " arguments to a closure expecting " +
+               std::to_string(c->arity - c->ncap));
   }
-  KTerm **all = (KTerm **)k_alloc(sizeof(KTerm *) * (c->arity ? c->arity : 1));
+  doxaTerm **all = (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * (c->arity ? c->arity : 1));
   for (int32_t i = 0; i < c->ncap; ++i) {
     all[i] = c->args[i];
   }
@@ -240,27 +241,27 @@ static KTerm **closureArgs(KTerm *c, KTerm **args, int32_t n) {
   return all;
 }
 
-extern "C" int64_t k_call(KTerm *c, KTerm **args, int32_t n, KCont *k) {
+extern "C" int64_t doxa_call(doxaTerm *c, doxaTerm **args, int32_t n, doxaCont *k) {
   c = deref(c);
   if (c->tag != T_CLOSURE) {
-    k_fatal("call of a value that is not a closure");
+    doxa_fatal("call of a value that is not a closure");
   }
   return c->cps(closureArgs(c, args, n), k);
 }
 
-static int32_t callClosure(KTerm *c, KTerm **all) {
+static int32_t callClosure(doxaTerm *c, doxaTerm **all) {
   if (c->direct) {
     return c->direct(all);
   }
-  int64_t b = k_barrier();
-  KCont k = {k_ret_barrier, &b};
+  int64_t b = doxa_barrier();
+  doxaCont k = {doxa_ret_barrier, &b};
   return c->cps(all, &k) == b;
 }
 
-extern "C" int32_t k_call_once(KTerm *c, KTerm **args, int32_t n) {
+extern "C" int32_t doxa_call_once(doxaTerm *c, doxaTerm **args, int32_t n) {
   c = deref(c);
   if (c->tag != T_CLOSURE) {
-    k_fatal("call of a value that is not a closure");
+    doxa_fatal("call of a value that is not a closure");
   }
   return callClosure(c, closureArgs(c, args, n));
 }
@@ -274,7 +275,7 @@ extern "C" int32_t k_call_once(KTerm *c, KTerm **args, int32_t n) {
 // still unbound gives a T_APP cell, evaluated by deref once it is bound.
 
 // t with the constants from[i] replaced by to[i]
-static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
+static doxaTerm *subst(doxaTerm *t, int32_t n, doxaTerm **from, doxaTerm **to) {
   t = deref(t);
   switch (t->tag) {
   case T_STRUCT:
@@ -292,7 +293,7 @@ static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
       for (int32_t j = 0; j < n; ++j) {
         if (t->args[i] == deref(from[j])) {
           // another copy of the abstraction binds from[j] itself
-          KVec f, g;
+          doxaVec f, g;
           for (int32_t k = 0; k < n; ++k) {
             if (k != j) {
               f.push_back(from[k]);
@@ -311,7 +312,7 @@ static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
     return t;
   }
   int32_t k = t->tag == T_CLOSURE ? t->ncap : t->tag == T_LAM ? t->arity + 1 : t->arity;
-  KVec a(k);
+  doxaVec a(k);
   bool changed = false;
   for (int32_t i = 0; i < k; ++i) {
     a[i] = subst(t->args[i], n, from, to);
@@ -322,13 +323,13 @@ static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
   }
   switch (t->tag) {
   case T_STRUCT:
-    return k_struct(t->name, t->ctor, t->arity, a.data());
+    return doxa_struct(t->name, t->ctor, t->arity, a.data());
   case T_CLOSURE:
-    return k_closure(t->cps, t->direct, t->arity, t->ncap, a.data(), (int32_t)t->kind);
+    return doxa_closure(t->cps, t->direct, t->arity, t->ncap, a.data(), (int32_t)t->kind);
   case T_LAM: {
-    KTerm *l = newTerm(T_LAM, StructCell, k);
+    doxaTerm *l = newTerm(T_LAM, StructCell, k);
     l->arity = t->arity;
-    memcpy(l->args, a.data(), sizeof(KTerm *) * k);
+    memcpy(l->args, a.data(), sizeof(doxaTerm *) * k);
     return l;
   }
   default:
@@ -337,13 +338,13 @@ static KTerm *subst(KTerm *t, int32_t n, KTerm **from, KTerm **to) {
 }
 
 // c1\ ... cn\ t, with new parameters for the constants ci
-static KTerm *newLam(int32_t n, KTerm **consts, KTerm *t) {
-  KVec ps(n);
+static doxaTerm *newLam(int32_t n, doxaTerm **consts, doxaTerm *t) {
+  doxaVec ps(n);
   for (int32_t i = 0; i < n; ++i) {
     ps[i] = newConst("x", 0);
   }
-  KTerm *body = subst(t, n, consts, ps.data());
-  KTerm *l = newTerm(T_LAM, StructCell, n + 1);
+  doxaTerm *body = subst(t, n, consts, ps.data());
+  doxaTerm *l = newTerm(T_LAM, StructCell, n + 1);
   l->arity = n;
   for (int32_t i = 0; i < n; ++i) {
     l->args[i] = ps[i];
@@ -352,10 +353,10 @@ static KTerm *newLam(int32_t n, KTerm **consts, KTerm *t) {
   return l;
 }
 
-static int32_t params(KTerm *f) { return f->tag == T_LAM ? f->arity : f->arity - f->ncap - 1; }
+static int32_t params(doxaTerm *f) { return f->tag == T_LAM ? f->arity : f->arity - f->ncap - 1; }
 
 // The value of F(args): null when the function is undefined there
-static KTerm *applyVal(KTerm *f, KTerm **args, int32_t n) {
+static doxaTerm *applyVal(doxaTerm *f, doxaTerm **args, int32_t n) {
   f = deref(f);
   if (n == 0) {
     return f;
@@ -364,33 +365,33 @@ static KTerm *applyVal(KTerm *f, KTerm **args, int32_t n) {
     return newApp(f, n, args);
   }
   if (f->tag == T_APP) {
-    KVec a(f->args + 1, f->args + f->arity);
+    doxaVec a(f->args + 1, f->args + f->arity);
     a.insert(a.end(), args, args + n);
     return newApp(f->args[0], (int32_t)a.size(), a.data());
   }
   if (!isFunVal(f)) {
-    k_fatal("application of a value that is not a function: " + showTerm(f));
+    doxa_fatal("application of a value that is not a function: " + showTerm(f));
   }
   int32_t m = params(f);
-  KTerm *r;
+  doxaTerm *r;
   if (f->tag == T_LAM) {
     int32_t k = std::min(n, m);
     r = subst(f->args[m], k, f->args, args);
     if (n < m) {
-      KTerm *l = newTerm(T_LAM, StructCell, m - n + 1);
+      doxaTerm *l = newTerm(T_LAM, StructCell, m - n + 1);
       l->arity = m - n;
-      memcpy(l->args, f->args + n, sizeof(KTerm *) * (m - n));
+      memcpy(l->args, f->args + n, sizeof(doxaTerm *) * (m - n));
       l->args[m - n] = r;
       return l;
     }
   } else {
     if (n < m) {
-      KVec a(f->args, f->args + f->ncap);
+      doxaVec a(f->args, f->args + f->ncap);
       a.insert(a.end(), args, args + n);
-      return k_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), (int32_t)f->kind);
+      return doxa_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), (int32_t)f->kind);
     }
-    KVec a(args, args + m);
-    a.push_back(r = k_var());
+    doxaVec a(args, args + m);
+    a.push_back(r = doxa_var());
     if (!callClosure(f, closureArgs(f, a.data(), m + 1))) {
       return nullptr;
     }
@@ -399,18 +400,18 @@ static KTerm *applyVal(KTerm *f, KTerm **args, int32_t n) {
 }
 
 // The value of a function where it is undefined: equal to nothing
-static KTerm *undefined() { return k_atom("$undefined", -2); }
-static bool isUndefined(KTerm *t) { return t->tag == T_STRUCT && t->ctor == -2; }
+static doxaTerm *undefined() { return doxa_atom("$undefined", -2); }
+static bool isUndefined(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -2; }
 
 // An application met by deref: evaluate it if its function is known now. The
 // value is kept in the cell, and on the trail, like a binding.
-KTerm *normApp(KTerm *t) {
-  KTerm *f = deref(t->args[0]);
+doxaTerm *normApp(doxaTerm *t) {
+  doxaTerm *f = deref(t->args[0]);
   if (f->tag == T_REF) {
     return t;
   }
   NoPreempt N;
-  KTerm *r = applyVal(f, t->args + 1, t->arity - 1);
+  doxaTerm *r = applyVal(f, t->args + 1, t->arity - 1);
   r = r ? r : undefined();
   if (r != t) {
     bindRaw(t, r);
@@ -418,13 +419,13 @@ KTerm *normApp(KTerm *t) {
   return r;
 }
 
-extern "C" int32_t k_apply(KTerm *f, KTerm **args, int32_t n) {
+extern "C" int32_t doxa_apply(doxaTerm *f, doxaTerm **args, int32_t n) {
   f = deref(f);
   if (f->tag == T_CLOSURE && f->ncap + n == f->arity) {
     return callClosure(f, closureArgs(f, args, n));
   }
-  KTerm *r = applyVal(f, args, n - 1);
-  return r && k_unify(args[n - 1], r);
+  doxaTerm *r = applyVal(f, args, n - 1);
+  return r && doxa_unify(args[n - 1], r);
 }
 
 // ---------------------------------------------------------------------------
@@ -435,19 +436,19 @@ extern "C" int32_t k_apply(KTerm *f, KTerm **args, int32_t n) {
 // newer than F, has the most general solution F = c1\ ... cn\ t provided the
 // constants of t are visible to F or among the ci.
 
-static void nonPattern(KTerm *a, KTerm *b) {
-  k_fatal("unification outside the higher-order pattern fragment: " + showTerm(a) + " = " + showTerm(b) +
-          "\n  (an unbound function may only be applied to distinct constants introduced by pi)");
+static void nonPattern(doxaTerm *a, doxaTerm *b) {
+  doxa_fatal("unification outside the higher-order pattern fragment: " + showTerm(a) + " = " + showTerm(b) +
+             "\n  (an unbound function may only be applied to distinct constants introduced by pi)");
 }
 
 struct Solver {
-  KTerm *F;      // the unbound variable being solved
+  doxaTerm *F;   // the unbound variable being solved
   int64_t stamp; // what it may contain
   int32_t n;     // and the constants it is applied to
-  KTerm **cs;
+  doxaTerm **cs;
   bool failPattern = false;
 
-  bool allowed(KTerm *c) const {
+  bool allowed(doxaTerm *c) const {
     if (c->i <= stamp) {
       return true;
     }
@@ -461,19 +462,19 @@ struct Solver {
 
   // Give the variable v the scope of F; what it could see of the ci it keeps
   // as arguments: v = v'(ci...)
-  void raise(KTerm *v) {
-    KVec vis;
+  void raise(doxaTerm *v) {
+    doxaVec vis;
     for (int32_t i = 0; i < n; ++i) {
       if (cs[i]->i <= v->stamp) {
         vis.push_back(cs[i]);
       }
     }
-    KTerm *w = varWithStamp(stamp);
+    doxaTerm *w = varWithStamp(stamp);
     bindRaw(v, vis.empty() ? w : newApp(w, (int32_t)vis.size(), vis.data()));
   }
 
   // Make t a possible value for F: no F inside, and only allowed constants
-  bool adjust(KTerm *t) {
+  bool adjust(doxaTerm *t) {
     for (;;) {
       t = deref(t);
       switch (t->tag) {
@@ -500,7 +501,7 @@ struct Solver {
         t = t->args[t->arity];
         continue;
       case T_CLOSURE: {
-        int64_t mark = k_mark();
+        int64_t mark = doxa_mark();
         bool ok = true;
         for (int32_t i = 0; i < t->ncap && ok; ++i) {
           ok = adjust(t->args[i]);
@@ -509,12 +510,12 @@ struct Solver {
           return ok;
         }
         // The function may ignore what it captures: look at its values
-        k_undo(mark);
-        KVec ps(params(t));
+        doxa_undo(mark);
+        doxaVec ps(params(t));
         for (auto &p : ps) {
           p = newConst("x", 0);
         }
-        KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+        doxaTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
         if (!r) {
           return false;
         }
@@ -529,8 +530,8 @@ struct Solver {
     }
   }
 
-  bool adjustApp(KTerm *t) {
-    KTerm *g = deref(t->args[0]);
+  bool adjustApp(doxaTerm *t) {
+    doxaTerm *g = deref(t->args[0]);
     if (g == F) {
       return false;
     }
@@ -540,7 +541,7 @@ struct Solver {
       g = deref(t->args[0]);
     }
     int32_t m = t->arity - 1;
-    KVec as(t->args + 1, t->args + t->arity), ps(m), kept;
+    doxaVec as(t->args + 1, t->args + t->arity), ps(m), kept;
     bool pruned = false;
     for (int32_t i = 0; i < m; ++i) {
       as[i] = deref(as[i]);
@@ -557,8 +558,8 @@ struct Solver {
       }
     }
     if (pruned) {
-      KTerm *h = varWithStamp(g->stamp);
-      KTerm *body = kept.empty() ? h : newApp(h, (int32_t)kept.size(), kept.data());
+      doxaTerm *h = varWithStamp(g->stamp);
+      doxaTerm *body = kept.empty() ? h : newApp(h, (int32_t)kept.size(), kept.data());
       bindRaw(g, newLam(m, ps.data(), body));
     }
     return !failPattern;
@@ -566,14 +567,14 @@ struct Solver {
 };
 
 // Are the arguments of the application t distinct constants newer than F?
-static bool isPattern(KTerm *t, KVec &cs) {
-  KTerm *F = deref(t->args[0]);
+static bool isPattern(doxaTerm *t, doxaVec &cs) {
+  doxaTerm *F = deref(t->args[0]);
   for (int32_t i = 1; i < t->arity; ++i) {
-    KTerm *c = deref(t->args[i]);
+    doxaTerm *c = deref(t->args[i]);
     if (!isConst(c) || c->i <= F->stamp) {
       return false;
     }
-    for (KTerm *d : cs) {
+    for (doxaTerm *d : cs) {
       if (c == d) {
         return false;
       }
@@ -584,16 +585,16 @@ static bool isPattern(KTerm *t, KVec &cs) {
 }
 
 // F(cs) = t: 1 solved, 0 no solution, -1 not a pattern
-static int solveApp(KTerm *a, KTerm *t) {
-  KVec cs;
+static int solveApp(doxaTerm *a, doxaTerm *t) {
+  doxaVec cs;
   if (!isPattern(a, cs)) {
     return -1;
   }
-  KTerm *F = deref(a->args[0]);
+  doxaTerm *F = deref(a->args[0]);
   int32_t n = (int32_t)cs.size();
   if (t->tag == T_APP && deref(t->args[0]) == F) {
     // F(c...) = F(d...): F ignores the arguments that differ
-    KVec ds, kept;
+    doxaVec ds, kept;
     if (!isPattern(t, ds) || ds.size() != cs.size()) {
       return -1;
     }
@@ -603,7 +604,7 @@ static int solveApp(KTerm *a, KTerm *t) {
       }
     }
     if ((int32_t)kept.size() < n) {
-      KTerm *h = varWithStamp(F->stamp);
+      doxaTerm *h = varWithStamp(F->stamp);
       bindRaw(F, newLam(n, cs.data(), kept.empty() ? h : newApp(h, (int32_t)kept.size(), kept.data())));
     }
     return 1;
@@ -617,31 +618,31 @@ static int solveApp(KTerm *a, KTerm *t) {
 }
 
 // Is the function value t the variable v itself: X1\ ... Xn\ v(X1, ..., Xn)?
-static bool isEta(KTerm *v, KTerm *t) {
+static bool isEta(doxaTerm *v, doxaTerm *t) {
   if (t->tag == T_CLOSURE && t->kind != 2) {
     return false; // it computes: do not run it on a symbolic argument
   }
-  int64_t mark = k_mark();
-  KVec ps(params(t));
+  int64_t mark = doxa_mark();
+  doxaVec ps(params(t));
   for (auto &p : ps) {
     p = newConst("x", 0);
   }
-  KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+  doxaTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
   bool ok = r && r->tag == T_APP && deref(r->args[0]) == v && r->arity == (int32_t)ps.size() + 1;
   for (size_t i = 0; ok && i < ps.size(); ++i) {
     ok = deref(r->args[i + 1]) == ps[i];
   }
-  k_undo(mark);
+  doxa_undo(mark);
   return ok;
 }
 
-static int32_t bindVar(KTerm *v, KTerm *t) {
+static int32_t bindVar(doxaTerm *v, doxaTerm *t) {
   if (isFunVal(t) || t->tag == T_APP || v->stamp < Stamp.load(std::memory_order_relaxed)) {
     NoPreempt N;
-    int64_t mark = k_mark();
+    int64_t mark = doxa_mark();
     Solver S{v, v->stamp, 0, nullptr};
     if (!S.adjust(t)) {
-      k_undo(mark);
+      doxa_undo(mark);
       if (isFunVal(t) && isEta(v, t)) {
         return 1;
       }
@@ -656,22 +657,22 @@ static int32_t bindVar(KTerm *v, KTerm *t) {
   return 1;
 }
 
-static int32_t unifyApp(KTerm *a, KTerm *b) {
+static int32_t unifyApp(doxaTerm *a, doxaTerm *b) {
   NoPreempt N;
-  int64_t mark = k_mark();
+  int64_t mark = doxa_mark();
   if (a->tag == T_APP) {
     int r = solveApp(a, b);
     if (r >= 0) {
       return r;
     }
-    k_undo(mark);
+    doxa_undo(mark);
   }
   if (b->tag == T_APP) {
     int r = solveApp(b, a);
     if (r >= 0) {
       return r;
     }
-    k_undo(mark);
+    doxa_undo(mark);
   }
   if (compareTerms(a, b) == 0) {
     return 1;
@@ -681,7 +682,7 @@ static int32_t unifyApp(KTerm *a, KTerm *b) {
 }
 
 // The same code with the same captured arguments
-static bool sameClosure(KTerm *a, KTerm *b) {
+static bool sameClosure(doxaTerm *a, doxaTerm *b) {
   if (a->tag != T_CLOSURE || b->tag != T_CLOSURE || a->cps != b->cps || a->ncap != b->ncap) {
     return false;
   }
@@ -694,29 +695,29 @@ static bool sameClosure(KTerm *a, KTerm *b) {
 }
 
 // Two functions are equal when they agree on new constants
-static int32_t unifyFun(KTerm *a, KTerm *b) {
+static int32_t unifyFun(doxaTerm *a, doxaTerm *b) {
   if (sameClosure(a, b)) {
     return 1;
   }
-  KVec cs(std::max(params(a), params(b)));
+  doxaVec cs(std::max(params(a), params(b)));
   for (auto &c : cs) {
     c = newConst("x", ++Stamp);
   }
-  KTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
-  KTerm *y = x ? applyVal(b, cs.data(), (int32_t)cs.size()) : nullptr;
-  return y && k_unify(x, y);
+  doxaTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
+  doxaTerm *y = x ? applyVal(b, cs.data(), (int32_t)cs.size()) : nullptr;
+  return y && doxa_unify(x, y);
 }
 
 // Predicates cannot be inspected: they are equal when they are the same code
 // with the same captured arguments
-static int32_t unifyPred(KTerm *a, KTerm *b) {
+static int32_t unifyPred(doxaTerm *a, doxaTerm *b) {
   if (!sameClosure(a, b)) {
-    k_fatal("attempt to unify two higher-order values (two different predicates)");
+    doxa_fatal("attempt to unify two higher-order values (two different predicates)");
   }
   return 1;
 }
 
-extern "C" int32_t k_unify(KTerm *a, KTerm *b) {
+extern "C" int32_t doxa_unify(doxaTerm *a, doxaTerm *b) {
   for (;;) {
     a = deref(a);
     b = deref(b);
@@ -757,7 +758,7 @@ extern "C" int32_t k_unify(KTerm *a, KTerm *b) {
         return 1;
       }
       for (int32_t i = 0; i + 1 < a->arity; ++i) {
-        if (!k_unify(a->args[i], b->args[i])) {
+        if (!doxa_unify(a->args[i], b->args[i])) {
           return 0;
         }
       }
@@ -780,7 +781,7 @@ extern "C" int32_t k_unify(KTerm *a, KTerm *b) {
 // ---------------------------------------------------------------------------
 // Ground terms, copying, standard order
 
-bool isGround(KTerm *t) {
+bool isGround(doxaTerm *t) {
   for (;;) {
     t = deref(t);
     int32_t n = 0;
@@ -812,7 +813,7 @@ bool isGround(KTerm *t) {
   }
 }
 
-KTerm *copyTermWith(KTerm *t, VarMap &vars) {
+doxaTerm *copyTermWith(doxaTerm *t, VarMap &vars) {
   t = deref(t);
   int32_t n = 0;
   switch (t->tag) {
@@ -822,7 +823,7 @@ KTerm *copyTermWith(KTerm *t, VarMap &vars) {
         return vars[i + 1];
       }
     }
-    KTerm *v = varWithStamp(t->stamp);
+    doxaTerm *v = varWithStamp(t->stamp);
     vars.push_back(t);
     vars.push_back(v);
     return v;
@@ -843,34 +844,34 @@ KTerm *copyTermWith(KTerm *t, VarMap &vars) {
   if (n == 0) {
     return t;
   }
-  KVec a(n);
+  doxaVec a(n);
   for (int32_t i = 0; i < n; ++i) {
     a[i] = copyTermWith(t->args[i], vars);
   }
   switch (t->tag) {
   case T_STRUCT:
-    return k_struct(t->name, t->ctor, n, a.data());
+    return doxa_struct(t->name, t->ctor, n, a.data());
   case T_APP:
     return newApp(a[0], n - 1, a.data() + 1);
   case T_CLOSURE:
-    return k_closure(t->cps, t->direct, t->arity, n, a.data(), (int32_t)t->kind);
+    return doxa_closure(t->cps, t->direct, t->arity, n, a.data(), (int32_t)t->kind);
   default: {
-    KTerm *l = newTerm(T_LAM, StructCell, n);
+    doxaTerm *l = newTerm(T_LAM, StructCell, n);
     l->arity = t->arity;
-    memcpy(l->args, a.data(), sizeof(KTerm *) * n);
+    memcpy(l->args, a.data(), sizeof(doxaTerm *) * n);
     return l;
   }
   }
 }
 
-KTerm *copyTerm(KTerm *t) {
+doxaTerm *copyTerm(doxaTerm *t) {
   VarMap vars;
   return copyTermWith(t, vars);
 }
 
 template <class T> static int cmp(T a, T b) { return a < b ? -1 : a > b ? 1 : 0; }
 
-int compareTerms(KTerm *a, KTerm *b) {
+int compareTerms(doxaTerm *a, doxaTerm *b) {
   for (;;) {
     a = deref(a);
     b = deref(b);
@@ -882,12 +883,12 @@ int compareTerms(KTerm *a, KTerm *b) {
         return 0;
       }
       NoPreempt N;
-      KVec cs(std::max(params(a), params(b)));
+      doxaVec cs(std::max(params(a), params(b)));
       for (auto &c : cs) {
         c = newConst("x", 0);
       }
-      KTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
-      KTerm *y = applyVal(b, cs.data(), (int32_t)cs.size());
+      doxaTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
+      doxaTerm *y = applyVal(b, cs.data(), (int32_t)cs.size());
       if (!x || !y) {
         return cmp(x != nullptr, y != nullptr);
       }
@@ -946,7 +947,7 @@ int compareTerms(KTerm *a, KTerm *b) {
       return cmp(a->i, b->i);
     case T_CLOSURE: {
       if (!sameClosure(a, b)) {
-        k_fatal("attempt to compare higher-order values (two different predicates)");
+        doxa_fatal("attempt to compare higher-order values (two different predicates)");
       }
       return 0;
     }
@@ -1021,11 +1022,11 @@ static std::string showFloat(double f) {
   return buf;
 }
 
-static std::string showArg(KTerm *t);
+static std::string showArg(doxaTerm *t);
 
 // Can a function value be shown as x1\ t? Only if evaluating it on symbolic
 // arguments does nothing but build a term
-static bool printable(KTerm *t) {
+static bool printable(doxaTerm *t) {
   t = deref(t);
   if (t->tag == T_LAM) {
     return true; // its body is shown in turn
@@ -1044,7 +1045,7 @@ static bool printable(KTerm *t) {
   return true;
 }
 
-std::string showTerm(KTerm *t, bool quoteStrings) {
+std::string showTerm(doxaTerm *t, bool quoteStrings) {
   t = deref(t);
   switch (t->tag) {
   case T_REF: {
@@ -1065,18 +1066,18 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
     }
     NoPreempt N;
     static thread_local int Depth = 0;
-    int64_t mark = k_mark();
+    int64_t mark = doxa_mark();
     std::string s;
-    KVec ps(params(t));
+    doxaVec ps(params(t));
     for (auto &p : ps) {
       std::string x = "x" + std::to_string(++Depth);
       p = newConst(x.c_str(), 0);
       s += x + "\\ ";
     }
-    KTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
+    doxaTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
     s += r ? showTerm(r) : "fail";
     Depth -= (int)ps.size();
-    k_undo(mark);
+    doxa_undo(mark);
     return s;
   }
   case T_APP: {
@@ -1100,7 +1101,7 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
   }
   if (!strcmp(t->name, "::") && t->arity == 2) {
     std::string s = "[" + showTerm(t->args[0]);
-    KTerm *r = deref(t->args[1]);
+    doxaTerm *r = deref(t->args[1]);
     while (r->tag == T_STRUCT && r->arity == 2 && !strcmp(r->name, "::")) {
       s += ", " + showTerm(r->args[0]);
       r = deref(r->args[1]);
@@ -1114,7 +1115,7 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
     return "map []";
   }
   if (isMap(t) || isArray(t)) {
-    KVec xs;
+    doxaVec xs;
     bool map = isMap(t);
     map ? mapItems(t, xs) : arrayItems(t, xs);
     std::string s = map ? "map [" : "array [";
@@ -1146,7 +1147,7 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
   return s;
 }
 
-std::string showCall(const KTraceInfo *info, KTerm **args) {
+std::string showCall(const doxaTraceInfo *info, doxaTerm **args) {
   std::string s = info->name;
   int32_t n = info->arity - (info->func != 0);
   for (int32_t i = 0; i < n; ++i) {
@@ -1156,7 +1157,7 @@ std::string showCall(const KTraceInfo *info, KTerm **args) {
 }
 
 // An argument of an application: compound terms are parenthesised
-static std::string showArg(KTerm *t) {
+static std::string showArg(doxaTerm *t) {
   t = deref(t);
   bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name, "::") && strcmp(t->name, "{}")) ||
                   (t->tag == T_INT && t->i < 0) || (t->tag == T_FLOAT && t->f < 0);

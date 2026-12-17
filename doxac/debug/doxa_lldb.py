@@ -174,10 +174,10 @@ def term_summary(value, _dict):
 
 
 # ---------------------------------------------------------------------------
-# Functions that come from clauses. Symbols: k.<module>.<name>/<n>#<mode>.<part>
+# Functions that come from clauses. Symbols: doxa.<module>.<name>/<n>#<mode>.<part>
 # where the part is clause<i> for the beginning of a clause
 
-SYMBOL = re.compile(r"^k\.(.*?)\.([^.]*/\d+)#(\d+)(?:\.(.*))?$|^k\.(.*)$")
+SYMBOL = re.compile(r"^doxa\.(.*?)\.([^.]*/\d+)#(\d+)(?:\.(.*))?$|^doxa\.(.*)$")
 
 
 def symbol(function):
@@ -226,7 +226,7 @@ class Activation:
 
 def from_clause(frame):
     f = frame.GetFunction()
-    return f.IsValid() and symbol(f).startswith("k.") and frame.FindVariable("__frame").IsValid()
+    return f.IsValid() and symbol(f).startswith("doxa.") and frame.FindVariable("__frame").IsValid()
 
 
 def activations(thread):
@@ -291,7 +291,7 @@ def functions(target):
         module = target.GetModuleAtIndex(0)
         found = []
         for s in module:
-            if (s.GetMangledName() or s.GetName() or "").startswith("k."):
+            if (s.GetMangledName() or s.GetName() or "").startswith("doxa."):
                 f = s.GetStartAddress().GetFunction()
                 if f.IsValid():
                     found.append(f)
@@ -438,7 +438,7 @@ def parked_at(target, mem, sp):
     for _ in range(200):
         a = target.ResolveLoadAddress(pc - 1)
         f = a.GetFunction()
-        if f.IsValid() and symbol(f).startswith("k.") and not is_library(f):
+        if f.IsValid() and symbol(f).startswith("doxa.") and not is_library(f):
             e = a.GetLineEntry()
             return "%s at %s:%d" % (predicate(f), e.GetFileSpec().GetFilename(), e.GetLine())
         if not fp:
@@ -602,7 +602,7 @@ def doxa(debugger, line, result, _dict):
 
 def errors(debugger, result):
     target = debugger.GetSelectedTarget()
-    for name in ("k_fatal", "dieWith"):
+    for name in ("doxa_fatal", "dieWith"):
         b = target.BreakpointCreateByName(name)
         b.SetScriptCallbackFunction(__name__ + ".at_error")
         b.AddName("doxa_errors")
@@ -612,8 +612,8 @@ def errors(debugger, result):
 
 def at_error(frame, _location, _dict):
     if frame.GetThread().GetFrameAtIndex(1).GetFunctionName() and \
-            "k_fatal" in frame.GetThread().GetFrameAtIndex(1).GetFunctionName():
-        return False  # dieWith from k_fatal: the same error
+            "doxa_fatal" in frame.GetThread().GetFrameAtIndex(1).GetFunctionName():
+        return False  # dieWith from doxa_fatal: the same error
     message = frame.FindVariable("msg").GetSummary()
     print("Doxa error: %s" % (message or "").strip('"'))
     stack = activations(frame.GetThread())
@@ -643,7 +643,7 @@ def __lldb_init_module(debugger, _dict):
     run = debugger.HandleCommand
     run("command unalias b")
     run("command script add -f %s.set_breakpoint b" % __name__)
-    run('type summary add -w doxa -F %s.term_summary "KTerm *"' % __name__)
+    run('type summary add -w doxa -F %s.term_summary "doxaTerm *"' % __name__)
     run("type category enable doxa")
     # so that the output of the program appears when it is written
     run("settings set target.env-vars DOXA_LINE_BUFFERED=1")

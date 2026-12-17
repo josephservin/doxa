@@ -9,9 +9,9 @@ kind json ::= jnull | jtrue | jfalse
             | jobj (list (pair string json)).   -- in the order of the text
 
 -- string_to_json T J: fails if T is not JSON; io_error tells where
-foreign "k_json_read"    string_to_json (in, out) semidet : string -> json -> o.
-foreign "k_json_write"   json_to_string (in, out) : json -> string -> o.
-foreign "k_json_pretty"  json_to_text (in, out) : json -> string -> o.   -- indented
+foreign "doxa_json_read"   string_to_json (in, out) semidet : string -> json -> o.
+foreign "doxa_json_write"  json_to_string (in, out) : json -> string -> o.
+foreign "doxa_json_pretty" json_to_text (in, out) : json -> string -> o.   -- indented
 
 -- member_json Name Object V
 type member_json  string -> json -> json -> o.
