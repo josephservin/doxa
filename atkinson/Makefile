@@ -1,5 +1,5 @@
-# Atkinson's theory of practical reasoning in K.
-# Requires the K compiler (../doxac): cd ../doxac && make
+# Atkinson's theory of practical reasoning in Doxa.
+# Requires the Doxa compiler (../doxac): cd ../doxac && make
 KC ?= ../doxac/build/doxac
 RUNTIME = $(wildcard ../doxac/build/libdoxart.a) # linked into every program
 PROGRAMS = diet pierson trains objections

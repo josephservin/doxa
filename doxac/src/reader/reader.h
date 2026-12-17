@@ -21,7 +21,7 @@ bool modelPrefixOp(const std::string &Name, OpDef &Out);
 bool infixOp(const std::string &Name, OpDef &Out);
 bool prefixOp(const std::string &Name, OpDef &Out);
 
-// Reads K terms in lambdaProlog syntax:
+// Reads Doxa terms in lambdaProlog syntax:
 //   application by juxtaposition   append (X :: L1) L2 (X :: L3)
 //   abstraction                    x\ p x       X\ Y\ q X Y
 //   lists                          [1, 2 | T]   nil   X :: L

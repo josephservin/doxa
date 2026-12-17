@@ -77,7 +77,7 @@ header-includes:
     \makeatletter
     \newcounter{nbapp}
     \AtBeginDocument{%
-      \def\shorttitle{K Fundamentals}%
+      \def\shorttitle{Doxa Fundamentals}%
       \gdef\@shortchap{\shorttitle}%
       \renewcommand{\chaptermark}[1]{%
         \ifx\@secnumber\@empty \gdef\@shortchap{#1}%
@@ -146,7 +146,7 @@ Every `[checked]` claim below records what was compiled with `doxac/build/doxac`
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}p{0.29\linewidth}>{\raggedright\arraybackslash}p{0.38\linewidth}@{}}
 \caption{Complete realization of \textit{Towards a Formal Language in Law} (Vidal-L\'opez et al., 2023) in Doxa.}\\
 \toprule
-\textbf{TFLL Element (pp.~80--88)} & \textbf{K Implementation} & \textbf{Realization Status \& Semantics} \\
+\textbf{TFLL Element (pp.~80--88)} & \textbf{Doxa Implementation} & \textbf{Realization Status \& Semantics} \\
 \midrule
 \endhead
 Many-sorted FO language; geometric axioms $\forall(\phi\to\psi)$ & \texttt{kind}, \texttt{type}, hereditary Harrop clauses (\texttt{doxac}) & \textbf{Realized.} Higher-order $\lambda$Prolog (Miller \& Nadathur 2012) compiled via LLVM; geometric Horn fragment executable by resolution. \\

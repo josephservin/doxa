@@ -1,4 +1,4 @@
--- Logic programming in K: kinds, constructors, clauses, backtracking,
+-- Logic programming in Doxa: kinds, constructors, clauses, backtracking,
 -- abstractions as arguments, all-solutions, negation, the lists library.
 module logic.
 accumulate lists.

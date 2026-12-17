@@ -35,7 +35,7 @@ static std::string shortName(const std::string &N) {
   return Dot == std::string::npos ? N : N.substr(Dot + 1);
 }
 
-// K notation: list int, int -> int -> o, (A -> B) -> list A -> list B -> o
+// Doxa notation: list int, int -> int -> o, (A -> B) -> list A -> list B -> o
 static std::string arg(const Type &T) {
   bool Simple = T.K == Type::Var || (T.K == Type::Con && (T.Args.empty() || T.Name == "{}")) ||
                 (T.K == Type::Pred && T.Args.empty());

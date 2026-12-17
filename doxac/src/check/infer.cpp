@@ -1,6 +1,6 @@
 // Mode and determinism inference.
 //
-// K programs declare no modes and no determinism. Goals run left to right,
+// Doxa programs declare no modes and no determinism. Goals run left to right,
 // as in lambdaProlog, and the compiler infers what it needs to compile them
 // well:
 //

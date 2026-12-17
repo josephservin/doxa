@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pierson v. Post as posed by Atkinson & Bench-Capon (2005), solved in K with
+# Pierson v. Post as posed by Atkinson & Bench-Capon (2005), solved in Doxa with
 # the multi-agent model of "Towards a Formal Language in Law".
 #
 #   ./run.sh            build pierson_post.doxa with doxac, run it, and check

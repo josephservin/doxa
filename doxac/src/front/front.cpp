@@ -1,6 +1,6 @@
 // The front end: from terms to declarations, clauses, goals and agents.
 //
-// A K module (see kgrammar.md):
+// A Doxa module (see doxagrammar.md):
 //
 //   module m.                        accumulate lists.
 //   kind  tree  type -> type.        type  node  tree A -> A -> tree A -> tree A.
@@ -806,7 +806,7 @@ public:
       return Term::app("call", {B, S0, S}, L);
     }
     if (B->K == Term::String) {
-      error(L, "a string is not a list in K; write the terminals as a list [a, b] in a DCG rule");
+      error(L, "a string is not a list in Doxa; write the terminals as a list [a, b] in a DCG rule");
       return Term::atom("fail", L);
     }
     if (B->K != Term::Functor) {

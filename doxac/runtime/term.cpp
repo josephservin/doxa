@@ -956,7 +956,7 @@ int compareTerms(KTerm *a, KTerm *b) {
 }
 
 // ---------------------------------------------------------------------------
-// Printing in K syntax (as io.write does)
+// Printing in Doxa syntax (as io.write does)
 
 static bool isOpName(const char *n) {
   static const char *Ops[] = {"-", "+", "*", "/", "=", "<", ">", "=<", ">=", "::", "^", "->",
@@ -1138,7 +1138,7 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
   if (t->arity == 0) {
     return !strcmp(t->name, "nil") ? "[]" : quoteName(t->name);
   }
-  // application by juxtaposition, as K writes it: f a (g b)
+  // application by juxtaposition, as Doxa writes it: f a (g b)
   std::string s = quoteName(t->name);
   for (int32_t i = 0; i < t->arity; ++i) {
     s += " " + showArg(t->args[i]);

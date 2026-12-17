@@ -2,7 +2,7 @@
 //
 //   source --lexer--> tokens --reader--> terms --front end--> declarations,
 //   clauses, goals --resolve/typecheck/flatten/infer--> HLDS
-//   --codegen--> LLVM IR --optimizer--> object file --link + K runtime-->
+//   --codegen--> LLVM IR --optimizer--> object file --link + Doxa runtime-->
 //   native executable
 //
 // The structure follows the LLVM Kaleidoscope tutorial (lexer, parser, AST

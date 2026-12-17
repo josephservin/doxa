@@ -1,4 +1,4 @@
--- Clauses in K, in the standard notation: name(Arg1, ..., ArgN).
+-- Clauses in Doxa, in the standard notation: name(Arg1, ..., ArgN).
 --
 -- A predicate is declared with a type ending in o and defined by clauses
 --   head.              a fact

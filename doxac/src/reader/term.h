@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// A term as read from the source. K programs are read as terms, as in
+// A term as read from the source. Doxa programs are read as terms, as in
 // lambdaProlog: clauses, goals, declarations and types are all terms,
 // which later phases interpret.
 struct Term;
@@ -46,7 +46,7 @@ struct Term {
   }
   size_t arity() const { return Args.size(); }
 
-  std::string str() const; // print in K syntax
+  std::string str() const; // print in Doxa syntax
 };
 
 // Collect the variable names of a term (in order of first occurrence)

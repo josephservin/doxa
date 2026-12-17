@@ -1,8 +1,8 @@
 -- The finite pi-calculus as specified by D. Miller and G. Nadathur,
--- "Programming with Higher-Order Logic" (2012), chapter 11, written in K.
+-- "Programming with Higher-Order Logic" (2012), chapter 11, written in Doxa.
 --
 -- Figure 11.1: process syntax with lambda-tree syntax. The binders of x(y).P
--- and (y)P are K abstractions from names to processes (X\ P).
+-- and (y)P are Doxa abstractions from names to processes (X\ P).
 -- Figure 11.2: the one-step transition relation, free (one) and bound (onep).
 -- Figures 11.3, 11.4: traces and complete traces.
 --

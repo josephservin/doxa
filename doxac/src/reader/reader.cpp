@@ -1,4 +1,4 @@
-// The K term reader: operator precedence with application by juxtaposition
+// The Doxa term reader: operator precedence with application by juxtaposition
 // and lambdaProlog abstractions.
 #include "reader/reader.h"
 #include "logger/logger.h"

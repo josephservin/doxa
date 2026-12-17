@@ -1,4 +1,4 @@
-// The high-level data structures of the K compiler: types, constructors,
+// The high-level data structures of the Doxa compiler: types, constructors,
 // predicates with their procedures (modes and determinism, inferred),
 // clauses and goals.
 #ifndef K_HLDS_H

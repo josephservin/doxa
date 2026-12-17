@@ -1,4 +1,4 @@
--- builtin: the kinds, constants and predicates every K module sees.
+-- builtin: the kinds, constants and predicates every Doxa module sees.
 module builtin.
 
 -- ---------------------------------------------------------------------------
@@ -91,9 +91,9 @@ foreign "k_str_index"      string_index (in, in, out) semidet : string -> string
 -- ---------------------------------------------------------------------------
 -- Output
 
--- print X: a string as it is, any other term in K syntax
+-- print X: a string as it is, any other term in Doxa syntax
 foreign "k_io_print"        print   : A -> o.
--- write X: X in K syntax (strings quoted)
+-- write X: X in Doxa syntax (strings quoted)
 foreign "k_io_write"        write   : A -> o.
 foreign "k_io_nl"           nl      : o.
 foreign "k_io_format"       printf  : string -> list poly -> o.

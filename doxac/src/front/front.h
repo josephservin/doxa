@@ -7,7 +7,7 @@
 
 #include "hlds/hlds.h"
 
-// Read a K source file and build its module: kinds, type declarations,
+// Read a Doxa source file and build its module: kinds, type declarations,
 // foreign bindings, agent blocks and clauses with their bodies converted to
 // goals. Type names are resolved later (check/resolve.cpp).
 std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary);
