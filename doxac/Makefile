@@ -44,7 +44,7 @@ $(BUILD)/src/%.o: src/%.cpp $(DOXAC_HEADERS)
 	$(CXX) $(DOXAC_CXXFLAGS) -c $< -o $@
 
 test: all
-	./tests/run.sh
+	sh tests/run.sh
 
 test-debugger: all
 	./tests/debugger.sh
