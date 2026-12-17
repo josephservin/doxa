@@ -773,6 +773,11 @@ A loop that leaves choice points keeps its data, because it may backtrack to
 them. Calls to unknown predicates count as such: write `once (map P L M)` in a
 long-running loop when only the first solution is needed.
 
+A collection stops every process. With `--workers N`, the workers share its
+work. With 8 workers or more, collections are rarer, so a program uses more
+memory: in one test with 16 workers, 248 MB instead of 76 MB. `--heap-mb`
+limits this.
+
 ### 13.5 Agents
 
 An agent runs as a process that receives messages on its inbox (§10). The

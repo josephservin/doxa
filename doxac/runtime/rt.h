@@ -119,10 +119,12 @@ struct Worker {
 void *heapAlloc(HeapKind kind, size_t n);
 static inline void *k_alloc(size_t n) { return heapAlloc(H_PTRS, n); }
 
-void heapMarkRoot(const void *p);                 // p may point anywhere
-void heapMarkRange(const void *lo, const void *hi); // every word of [lo, hi)
+struct Marker;
+void heapMarkRoot(Marker &M, const void *p);                   // p may point anywhere
+void heapMarkRange(Marker &M, const void *lo, const void *hi); // every word of [lo, hi)
+void heapMark(const std::function<void(Marker &, size_t)> &markRoots);
 bool heapIsLive(const void *p);                   // after marking
-void heapInit();
+void heapInit(int workers);
 
 struct HeapStats {
   uint64_t collections = 0, live = 0, peak = 0;
@@ -130,7 +132,7 @@ struct HeapStats {
 extern HeapStats Stats;
 extern bool GcStress;
 extern size_t HeapLimitMb; // 0: the default address range
-void heapBeginMark();
+void heapBeginMark(size_t roots, bool shared);
 void heapSweep(size_t scanned);
 
 // A vector of terms whose elements the collector sees: its storage is in the

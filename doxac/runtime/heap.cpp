@@ -13,11 +13,13 @@
 #include "rt.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <sys/mman.h>
+#include <thread>
 
 namespace {
 
@@ -31,6 +33,7 @@ struct Block {
   BlockState state;
   uint8_t kind;
   uint8_t cls;
+  bool returned;  // free: its pages have been given back to the system
   uint32_t size;  // small: object size
   uint32_t count; // small: objects; large: blocks in the run
   uint32_t back;  // cont: distance to the first block of the run
@@ -50,8 +53,6 @@ size_t MinThreshold = (size_t)32 << 20;
 uint32_t ClassSize[SizeClasses];
 uint8_t ClassOf[MaxSmall / 16 + 1];
 int NumClasses = 0;
-
-std::vector<std::pair<char *, uint32_t>> MarkStack; // object, block
 
 void *reserve(size_t n) {
   void *p = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -178,28 +179,55 @@ bool find(const void *p, uint32_t &b, uint32_t &ix) {
   return false;
 }
 
-void mark(const void *p) {
+} // namespace
+
+// Marks objects; every worker that takes part has one of its own
+struct Marker {
+  std::vector<std::pair<char *, uint32_t>> stack; // objects to trace, and their blocks
+  bool shared = false;                            // others are marking too
+};
+
+namespace {
+
+// Marking in parallel. A worker that has nothing to do takes objects that others
+// have put into Pool. All is marked when nobody works and nothing is left.
+std::mutex PoolMu;
+std::vector<std::vector<std::pair<char *, uint32_t>>> Pool;
+std::atomic<size_t> PoolSize{0};
+std::atomic<int> Idle{0}; // workers that look for work
+int Active = 0;           // workers that may still add some (PoolMu)
+size_t NumRoots = 0, NextRoot = 0; // (PoolMu)
+bool SharedMarking = false;
+
+void mark(Marker &M, const void *p) {
   uint32_t b, ix;
   if (!find(p, b, ix)) {
     return;
   }
   Block &B = Blocks[b];
   uint64_t bit = (uint64_t)1 << (ix % 64);
-  if (B.marks[ix / 64] & bit) {
+  uint64_t *word = &B.marks[ix / 64];
+  if (M.shared) {
+    // only the worker that sets the bit traces the object
+    if (__atomic_load_n(word, __ATOMIC_RELAXED) & bit || __atomic_fetch_or(word, bit, __ATOMIC_RELAXED) & bit) {
+      return;
+    }
+  } else if (*word & bit) {
     return;
+  } else {
+    *word |= bit;
   }
-  B.marks[ix / 64] |= bit;
   if (B.kind != H_DATA) {
-    MarkStack.push_back({Base + ((size_t)b << BlockBits) + (B.state == B_SMALL ? (size_t)ix * B.size : 0), b});
+    M.stack.push_back({Base + ((size_t)b << BlockBits) + (B.state == B_SMALL ? (size_t)ix * B.size : 0), b});
   }
 }
 
-void trace(char *obj, uint32_t b) {
+void trace(Marker &M, char *obj, uint32_t b) {
   Block &B = Blocks[b];
   size_t size = B.state == B_SMALL ? B.size : (size_t)B.count << BlockBits;
   if (B.kind == H_PTRS) {
     for (char *p = obj; p + sizeof(void *) <= obj + size; p += sizeof(void *)) {
-      mark(*(void **)p);
+      mark(M, *(void **)p);
     }
     return;
   }
@@ -208,18 +236,18 @@ void trace(char *obj, uint32_t b) {
   KTerm *t = (KTerm *)obj;
   switch (t->tag) {
   case T_REF:
-    mark(t->ref);
+    mark(M, t->ref);
     return;
   case T_STR:
   case T_CHAN:
   case T_HANDLE:
-    mark(t->name);
+    mark(M, t->name);
     return;
   case T_APP:
-    mark(t->ref);
+    mark(M, t->ref);
     break;
   case T_STRUCT:
-    mark(t->name);
+    mark(M, t->name);
     break;
   case T_CLOSURE:
   case T_LAM:
@@ -231,16 +259,51 @@ void trace(char *obj, uint32_t b) {
   char *a = (char *)t->args;
   if (n > 0 && a >= obj && a + n * (int64_t)sizeof(void *) <= obj + size) {
     for (int64_t i = 0; i < n; ++i) {
-      mark(t->args[i]);
+      mark(M, t->args[i]);
     }
   }
 }
 
-void drain() {
-  while (!MarkStack.empty()) {
-    auto [obj, b] = MarkStack.back();
-    MarkStack.pop_back();
-    trace(obj, b);
+// Give half of the stack away: the older half, which tends to lead to more
+void donate(Marker &M) {
+  auto half = M.stack.begin() + (std::ptrdiff_t)(M.stack.size() / 2);
+  std::lock_guard<std::mutex> L(PoolMu);
+  Pool.emplace_back(M.stack.begin(), half);
+  PoolSize = Pool.size();
+  M.stack.erase(M.stack.begin(), half);
+}
+
+void drain(Marker &M) {
+  const size_t WorthGiving = 16;
+  while (!M.stack.empty()) {
+    if (M.shared && M.stack.size() >= WorthGiving &&
+        (size_t)Idle.load(std::memory_order_relaxed) > PoolSize.load(std::memory_order_relaxed)) {
+      donate(M);
+    }
+    auto [obj, b] = M.stack.back();
+    M.stack.pop_back();
+    trace(M, obj, b);
+  }
+}
+
+// Give the pages of free blocks back to the system, except for those that will be
+// used before the next collection: the lowest ones, which are taken first. This
+// is slow, and so is using the pages again. (FreeBlocks in ascending order)
+void returnPages() {
+  const size_t MinRun = 16;
+  size_t keep = Threshold / BlockSize, n = FreeBlocks.size();
+  for (size_t i = keep; i < n;) {
+    size_t end = i;
+    while (end < n && FreeBlocks[end] == FreeBlocks[i] + (end - i) && !Blocks[FreeBlocks[end]].returned) {
+      ++end;
+    }
+    if (end - i >= MinRun) {
+      madvise(Base + ((size_t)FreeBlocks[i] << BlockBits), (end - i) << BlockBits, MADV_FREE);
+      for (size_t j = i; j < end; ++j) {
+        Blocks[FreeBlocks[j]].returned = true;
+      }
+    }
+    i = std::max(end, i + 1);
   }
 }
 
@@ -250,17 +313,17 @@ HeapStats Stats;
 bool GcStress = false;
 size_t HeapLimitMb = 0;
 
-void heapMarkRoot(const void *p) {
-  mark(p);
-  drain();
+void heapMarkRoot(Marker &M, const void *p) {
+  mark(M, p);
+  drain(M);
 }
 
-__attribute__((no_sanitize("address"))) void heapMarkRange(const void *lo, const void *hi) {
+__attribute__((no_sanitize("address"))) void heapMarkRange(Marker &M, const void *lo, const void *hi) {
   uintptr_t a = ((uintptr_t)lo + 7) & ~(uintptr_t)7;
   for (; a + sizeof(void *) <= (uintptr_t)hi; a += sizeof(void *)) {
-    mark(*(void *const *)a);
-    if (!MarkStack.empty()) {
-      drain();
+    mark(M, *(void *const *)a);
+    if (!M.stack.empty()) {
+      drain(M);
     }
   }
 }
@@ -271,13 +334,58 @@ bool heapIsLive(const void *p) {
 }
 
 // Called by the scheduler with every process stopped
-void heapBeginMark() {
+void heapBeginMark(size_t roots, bool shared) {
+  NumRoots = roots;
+  NextRoot = 0;
+  SharedMarking = shared;
   for (size_t b = 0; b < UsedBlocks; ++b) {
     if (Blocks[b].state == B_SMALL) {
       memset(Blocks[b].marks, 0, sizeof Blocks[b].marks);
     } else if (Blocks[b].state == B_LARGE) {
       Blocks[b].marks[0] = 0;
     }
+  }
+}
+
+// Take part in marking until everything is marked. markRoots(M, i) marks from the
+// i-th group of roots, for i below the number given to heapBeginMark.
+void heapMark(const std::function<void(Marker &, size_t)> &markRoots) {
+  Marker M;
+  M.shared = SharedMarking;
+  std::unique_lock<std::mutex> L(PoolMu);
+  for (int tries = 0;;) {
+    if (NextRoot < NumRoots || !Pool.empty()) {
+      ++Active;
+      if (NextRoot < NumRoots) {
+        size_t i = NextRoot++;
+        L.unlock();
+        markRoots(M, i);
+      } else {
+        M.stack = std::move(Pool.back());
+        Pool.pop_back();
+        PoolSize = Pool.size();
+        L.unlock();
+        drain(M);
+      }
+      L.lock();
+      --Active;
+      tries = 0;
+      continue;
+    }
+    if (Active == 0) {
+      return;
+    }
+    L.unlock();
+    ++Idle;
+    // short waits: there is work again soon, or the end is near
+    while (PoolSize.load(std::memory_order_relaxed) == 0 && tries++ % 64 != 63) {
+      std::this_thread::yield();
+    }
+    if (tries > 1024) {
+      std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    --Idle;
+    L.lock();
   }
 }
 
@@ -289,13 +397,6 @@ void heapSweep(size_t scanned) {
       C.clear();
     }
   }
-  size_t run = 0; // free blocks seen since the last used one
-  auto release = [&](size_t end) {
-    if (run >= 16) {
-      madvise(Base + ((end - run) << BlockBits), run << BlockBits, MADV_FREE);
-    }
-    run = 0;
-  };
   for (size_t b = 0; b < UsedBlocks;) {
     Block &B = Blocks[b];
     size_t n = 1;
@@ -315,28 +416,29 @@ void heapSweep(size_t scanned) {
       used = B.marks[0] & 1;
       live += used ? n << BlockBits : 0;
     }
-    if (used) {
-      release(b);
-    } else {
-      for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < n && !used; ++i) {
+      if (Blocks[b + i].state != B_FREE) {
         Blocks[b + i].state = B_FREE;
-        FreeBlocks.push_back((uint32_t)(b + i));
+        Blocks[b + i].returned = false;
       }
-      run += n;
+      FreeBlocks.push_back((uint32_t)(b + i));
     }
     b += n;
   }
-  release(UsedBlocks);
-  std::reverse(FreeBlocks.begin(), FreeBlocks.end());
   ++Stats.collections;
   Stats.live = live;
   Stats.peak = std::max<uint64_t>(Stats.peak, live);
   Threshold = std::max(MinThreshold, live + scanned);
+  returnPages();
+  std::reverse(FreeBlocks.begin(), FreeBlocks.end());
   SinceGc = 0;
 }
 
-void heapInit() {
+void heapInit(int workers) {
   size_t mb = HeapLimitMb;
+  // Collections stop every worker, so with many of them there are fewer
+  size_t more = MinThreshold * (size_t)std::min(std::max(workers / 4, 1), 4);
+  MinThreshold = Threshold = std::max(MinThreshold, mb ? std::min(more, (mb << 20) / 8) : more);
   // Address space only; pages are used when they are first written
   for (size_t bytes = mb ? mb << 20 : (size_t)256 << 30; bytes >= BlockSize; bytes /= 2) {
     char *p = (char *)reserve(bytes + BlockSize);

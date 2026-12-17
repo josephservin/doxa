@@ -714,6 +714,42 @@ On a sequential benchmark (Fibonacci and all permutations of 8 elements) the
 time is the same as with the former bump allocator, 0.18 s, and the memory
 falls from 496 MB to 65 MB.
 
+A collection stops every process. In a parallel program, the other workers
+therefore help with it instead of waiting:
+
+- **Marking.** The stacks of the processes are shared out among the workers. A
+  worker that has nothing left takes objects that another one has found but not
+  yet followed, so one process with much data does not hold up the rest.
+- **Trails.** The trail has an entry for nearly every variable that was bound
+  since the last collection. In a program with little live data, dropping the
+  dead entries takes most of the time of a collection. Workers share the trails
+  too.
+
+Two other changes matter less. Memory that is about to be used again is no
+longer given back to the system, and collections are rarer when there are 8
+workers or more.
+
+The table gives seconds, before and after these changes, on an Intel Xeon Gold
+6148 with 2 sockets of 20 cores. In *little*, the processes compute and keep
+almost nothing; in *much*, each of 32 processes keeps a map of 20,000 entries;
+in *one*, a single process out of 8 keeps a map of 400,000.
+
+| Workers | *little* | *much* | *one* |
+|---|---|---|---|
+| 1 | 19.50 → 18.38 | 10.19 → 9.73 | 11.94 → 11.91 |
+| 4 | 7.85 → 5.47 | 8.88 → 3.59 | 13.33 → 5.98 |
+| 16 | 4.36 → 2.14 | 8.80 → 1.16 | 21.98 → 4.75 |
+| 32 | 4.07 → 1.86 | 9.01 → 0.94 | 22.50 → 4.58 |
+
+With many workers the rarer collections cost memory: on an Apple M2 Ultra,
+*little* with 16 workers uses 248 MB instead of 76 MB.
+
+To test this, a special version of the runtime repeated the marking of every
+collection on one worker and compared all the marks, then overwrote the memory
+that was found free. The marks were the same in 179,000 collections of the test
+programs, 73,000 of them shared. The same check reported an error that was put
+into the sharing on purpose.
+
 ### 6.3 Preemption and parallelism
 
 A process runs on a worker thread until it waits, ends or is preempted.

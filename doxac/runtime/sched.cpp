@@ -595,8 +595,66 @@ void budgetExhausted() {
 // Collection: one worker collects while every other one waits
 
 static std::mutex GcMu;
-static std::condition_variable GcCv;
+static std::condition_variable GcCv;      // the collection is over, or there is work to share
+static std::condition_variable GcStopped; // Running is 1, or the helpers have finished
 static int Running = 0; // workers that may touch the heap
+static int Waiting = 0; // workers that wait in gcSafepoint and can help the collector
+
+// Work that the collector shares with them: Work(0), ..., Work(WorkItems - 1)
+static const std::function<void(size_t)> *Work = nullptr;
+static size_t WorkItems = 0;
+static std::atomic<size_t> NextItem{0};
+static uint64_t WorkRound = 0;
+static int Helping = 0;
+
+// f is the value of Work when GcMu was held: Work is cleared while the last
+// items are still being worked on
+static void doWork(const std::function<void(size_t)> &f) {
+  for (size_t i; (i = NextItem.fetch_add(1)) < WorkItems;) {
+    f(i);
+  }
+}
+
+// Every other process is stopped; L holds GcMu
+static void shareWork(std::unique_lock<std::mutex> &L, size_t items, const std::function<void(size_t)> &f) {
+  Work = &f;
+  WorkItems = items;
+  NextItem = 0;
+  ++WorkRound;
+  L.unlock();
+  GcCv.notify_all();
+  doWork(f);
+  L.lock();
+  Work = nullptr; // whoever wakes up now is too late
+  GcStopped.wait(L, [] { return Helping == 0; });
+}
+
+// Wait for the end of a collection, and help with it
+static void waitForCollection(std::unique_lock<std::mutex> &L) {
+  uint64_t done = WorkRound;
+  --Running;
+  ++Waiting;
+  if (Running == 1) {
+    GcStopped.notify_one();
+  }
+  while (GcWanted) {
+    if (Work && WorkRound != done) {
+      done = WorkRound;
+      ++Helping;
+      const std::function<void(size_t)> &f = *Work;
+      L.unlock();
+      doWork(f);
+      L.lock();
+      if (--Helping == 0) {
+        GcStopped.notify_one();
+      }
+    } else {
+      GcCv.wait(L);
+    }
+  }
+  --Waiting;
+  ++Running;
+}
 
 static std::mutex RootsMu;
 static std::vector<void *> Roots;
@@ -606,29 +664,62 @@ void gcRoot(void *p) {
   Roots.push_back(p);
 }
 
-static void collect() {
-  heapBeginMark();
-  for (void *R : Roots) {
-    heapMarkRoot(R);
+// A variable that is reachable only from a trail needs no undoing
+static void pruneTrail(Proc *P) {
+  auto &E = P->trail.entries;
+  E.erase(std::remove_if(E.begin(), E.end(), [](const TrailEntry &T) { return !heapIsLive(T.var); }), E.end());
+  if (E.capacity() > 1024 && E.size() < E.capacity() / 4) {
+    E.shrink_to_fit();
   }
+}
+
+static void collect(std::unique_lock<std::mutex> &L) {
+  std::vector<Proc *> All;
   size_t Scanned = 0;
   for (Proc *P = Procs; P; P = P->next) {
+    All.push_back(P);
+    Scanned += P->sp ? (size_t)(P->stack.hi - P->sp) : 0;
+  }
+  auto markRoots = [&](Marker &M, size_t i) {
+    if (i == All.size()) {
+      for (void *R : Roots) {
+        heapMarkRoot(M, R);
+      }
+      return;
+    }
+    Proc *P = All[i];
     for (void *R : {(void *)P->closure, (void *)P->ctx, (void *)P->tailArgs, (void *)P->trace.top, (void *)P->received,
                     (void *)P->offers, (void *)P->scope, (void *)P->info}) {
-      heapMarkRoot(R);
+      heapMarkRoot(M, R);
     }
     if (P->sp) {
-      heapMarkRange(P->sp, P->stack.hi);
-      Scanned += (size_t)(P->stack.hi - P->sp);
+      heapMarkRange(M, P->sp, P->stack.hi);
+    }
+  };
+  // As much as was live the last time is probably live now
+  const size_t MuchToMark = (size_t)1 << 20;
+  bool Share = Waiting && (GcStress || Stats.live + Scanned > MuchToMark);
+  heapBeginMark(All.size() + 1, Share);
+  if (Share) {
+    shareWork(L, (size_t)Waiting + 1, [&](size_t) { heapMark(markRoots); });
+  } else {
+    heapMark(markRoots);
+  }
+  // The trails have an entry for nearly every variable bound since the last
+  // collection: with little live data, this is most of the work
+  const size_t WorthSharing = 4096;
+  std::vector<Proc *> Trails;
+  size_t Entries = 0;
+  for (Proc *P : All) {
+    if (!P->trail.entries.empty()) {
+      Trails.push_back(P);
+      Entries += P->trail.entries.size();
     }
   }
-  // A variable that is reachable only from a trail needs no undoing
-  for (Proc *P = Procs; P; P = P->next) {
-    auto &E = P->trail.entries;
-    E.erase(std::remove_if(E.begin(), E.end(), [](const TrailEntry &T) { return !heapIsLive(T.var); }), E.end());
-    if (E.capacity() > 1024 && E.size() < E.capacity() / 4) {
-      E.shrink_to_fit();
-    }
+  if (Waiting && Trails.size() > 1 && Entries > WorthSharing) {
+    shareWork(L, Trails.size(), [&](size_t i) { pruneTrail(Trails[i]); });
+  } else {
+    std::for_each(Trails.begin(), Trails.end(), pruneTrail);
   }
   reportFailures(false);
   for (Machine *M : Machines) {
@@ -654,8 +745,9 @@ __attribute__((noinline)) static void withStack(const std::function<void()> &f) 
 // This worker does not touch the heap for a while
 static void leaveHeap() {
   std::lock_guard<std::mutex> L(GcMu);
-  --Running;
-  GcCv.notify_all();
+  if (--Running == 1) {
+    GcStopped.notify_one();
+  }
 }
 static void enterHeap() {
   std::unique_lock<std::mutex> L(GcMu);
@@ -671,15 +763,12 @@ void gcSafepoint(bool want) {
   withStack([&] {
     std::unique_lock<std::mutex> L(GcMu);
     if (GcWanted) {
-      --Running;
-      GcCv.notify_all();
-      GcCv.wait(L, [] { return !GcWanted; });
-      ++Running;
+      waitForCollection(L);
       return;
     }
     GcWanted = true;
-    GcCv.wait(L, [] { return Running == 1; });
-    collect();
+    GcStopped.wait(L, [] { return Running == 1; });
+    collect(L);
     GcWanted = false;
     GcCv.notify_all();
   });
@@ -1748,7 +1837,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
   traceStart();
   setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
-  heapInit();
+  heapInit(NumWorkers);
   for (int i = 0; i < NumWorkers; ++i) {
     Machine *M = new Machine;
     M->serial = NumWorkers == 1 ? 0 : (uint64_t)(i + 1) << 48;
