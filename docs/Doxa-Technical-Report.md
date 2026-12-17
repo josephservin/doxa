@@ -287,11 +287,17 @@ laws of von Wright's system OS (OS0–OS4; Mascardi, Martelli & Sterling 2003, �
 Let $G_1, \dots, G_n$ be the states forbidden by the prevailing norms about states,
 where O φ counts as the prohibition of ¬φ. Then
 
-- F φ holds when n > 0 and $\varphi \models G_1 \vee \dots \vee G_n$; P φ is ¬F φ, and
-  O φ is F ¬φ.
+- if the norms can all be complied with, i.e. $\bigvee G_i$ is not a tautology, F φ holds
+  when n > 0 and $\varphi \models G_1 \vee \dots \vee G_n$; P φ is ¬F φ, and O φ is F ¬φ;
+- otherwise F φ holds when $\varphi \models \bigvee S$ for some non-empty
+  $S \subseteq \{G_1, \dots, G_n\}$ with $\bigvee S$ not a tautology.
 
-OS1 holds by definition, OS4 because $\models$ does not depend on the wording, and OS3
-because φ ∨ ψ entails a formula just when φ and ψ do. OS2 says that not both φ and ¬φ
+The second case keeps a conflict from spreading: with the first definition alone,
+two contradictory norms would forbid, and oblige to, everything.
+
+OS1 holds by definition, OS4 because $\models$ does not depend on the wording, and OS3,
+in a coherent order, because φ ∨ ψ entails a formula just when φ and ψ do. (In a conflict, φ and
+ψ may be forbidden by different sets S, and only Pφ ∨ Pψ → P(φ ∨ ψ) remains.) OS2 says that not both φ and ¬φ
 entail $\bigvee G_i$, which is the case just when $\bigvee G_i$ is not a tautology, i.e. when
 all the norms can be complied with (`coherent`). The condition n > 0 keeps
 O(φ ∨ ¬φ) from being a law, which von Wright rejected; it is the only difference
@@ -299,7 +305,10 @@ from the standard system KD. With n > 0 the laws leave no choice: if P ⊥ held,
 would give P φ for every φ.
 
 A permission of E that strictly precedes the prohibition of G, with $E \models G$,
-replaces G by $G \wedge \neg E$: an exception. `deontic_test` checks the laws, and the agreement
+replaces G by $G \wedge \neg E$: an exception. The targets of norms about actions are formulas too (`to_act`), whose atoms say that the
+agent does an action; they have the same laws, and $\{a\} \models \bigvee S$ decides whether
+the next action a is lawful. `breaches` evaluates them on a finished course of conduct,
+where what was not done is false. `deontic_test` checks the laws, and the agreement
 with a separate definition by truth tables, in all 465 legal orders of one or two
 norms built from five states over two propositions.
 
@@ -1009,7 +1018,7 @@ libraries).
 | `bratman` | 256 | Bratman's intentions |
 | `cl` | 105 | Cohen and Levesque |
 | `hybrid` | 77 | nominals and time |
-| `kelsen` | 581 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
+| `kelsen` | 646 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
 | `ihl` | 377 | IHL model checking, multi-agent models, communication |
 | `conversation` | 58 | the steps of a model from the messages agents received |
 
@@ -1209,7 +1218,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 162 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 164 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -1323,7 +1332,7 @@ cancellation.
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
-| The laws of OS are for states, not actions | no disjunction of actions, and no duty to refrain as such | formulas of actions as targets |
+| Past actions are not recorded | `complies` and the model $\mathcal{K}$ look at the next action alone | a history in the agent, or in the worlds |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |

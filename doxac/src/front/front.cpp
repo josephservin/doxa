@@ -1569,7 +1569,8 @@ public:
   // basic n1, n2.   precedence n1 > n2 > n3.
   // norm Id obliges|permits|forbids Target [when Cond] [under Authorising, ...].
   //   Target: a formula (ought-to-be), or Who does Action (ought-to-do), with
-  //   Who a name, a list of names, or anyone
+  //   Who a name, a list of names, or anyone, and Action a name, or a formula of
+  //   names in parentheses: (a ; b), (a, b), (not a)
   bool normItem(NormSet &S, const TermP &Item) {
     int L = Item->Line;
     if (Item->is("basic", 1)) {
@@ -1620,6 +1621,28 @@ public:
     return true;
   }
 
+  // A formula of actions (kind formula string, module agents): lit "a" 1.0, ...
+  TermP actFormula(const TermP &T) {
+    int L = T->Line;
+    if (T->is(",", 2) || T->is(";", 2)) {
+      std::vector<TermP> Parts, Fs;
+      flattenOp(T, T->Name.c_str(), Parts);
+      for (auto &P : Parts) {
+        Fs.push_back(actFormula(P));
+      }
+      return Term::app(T->Name == "," ? "all_of" : "any_of", {mkList(Fs, nullptr, L)}, L);
+    }
+    if (T->is("not", 1)) {
+      return T->Args[0]->isAtom() ? Term::app("lit", {str(nameOf(T->Args[0]), L), real(-1, L)}, L)
+                                  : Term::app("neg", {actFormula(T->Args[0])}, L);
+    }
+    if (!T->isAtom()) {
+      error(L, "after does: the name of an action, or (a ; b), (a, b), (not a): " + T->str());
+      return Term::app("all_of", {Term::atom("nil", L)}, L);
+    }
+    return Term::app("lit", {str(nameOf(T), L), real(1, L)}, L);
+  }
+
   // norm(Id, System, Addressees, Modality, Target, Condition)   (module kelsen)
   TermP normTerm(const NormItem &N, const std::string &Sys) {
     int L = N.Line;
@@ -1641,7 +1664,9 @@ public:
       } else {
         error(L, "the addressees of a norm are a name, a list of names, or anyone: " + Who->str());
       }
-      Target = Term::app("to_do", {str(nameOf(N.Target->Args[1]), L)}, L);
+      TermP Act = N.Target->Args[1];
+      Target = Act->isAtom() ? Term::app("to_do", {str(nameOf(Act), L)}, L)
+                             : Term::app("to_act", {actFormula(Act)}, L);
     } else {
       Target = Term::app("to_be", {Conv.term(formula(N.Target))}, L);
     }

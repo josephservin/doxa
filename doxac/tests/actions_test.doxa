@@ -1,0 +1,121 @@
+-- Norms about actions (module kelsen): a choice between actions, a duty to
+-- refrain, actions not to be done together; what an agent may do next, and what it
+-- has left undone when its time is over.
+module actions_test.
+accumulate lists, kelsen.
+
+kind fact ::= rented | paid | warned | quiet | dispensed.
+
+system lease : fact {
+    basic contract.
+    norm rent    obliges tenant does (pay ; leave) when rented under contract.
+    norm quiet_hours forbids anyone does (play_drums, open_window) under contract.
+    norm no_pets obliges anyone does (not keep_dog) under contract.
+    norm notice  obliges tenant does (not leave ; warn) under contract.   -- to leave, warn
+}
+system waiver : fact {
+    norm guide_dog permits blind does keep_dog under contract.
+    precedence guide_dog > no_pets.
+}
+
+template person : fact {
+    believe rented.
+    action pay post paid.
+    action warn post warned.
+    action leave post not rented.
+    action keep_dog.
+    action play_drums.
+    action open_window.
+    obeys lease, waiver.
+}
+agent tenant : fact uses person { }
+agent blind : fact uses person { }
+
+-- Two norms in conflict about the dog, and one that has no part in it
+system quarrel : fact {
+    basic b.
+    norm one obliges anyone does keep_dog under b.
+    norm two forbids anyone does keep_dog under b.
+    norm three forbids anyone does (pay, not warn) under b.
+}
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-60s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+type show  string -> list string -> o.
+show(Q, Xs) :- printf("  %-60s [%s]\n", [s(Q), s(join(", ", Xs))]).
+
+func d  string -> formula string.        -- done
+d(A) = lit(A, 1.0).
+func u  string -> formula string.        -- left undone
+u(A) = lit(A, -1.0).
+
+type left  lorder fact -> string -> list (belief fact) -> list string -> o.
+left(O, Ag, W, Done) :-
+    breaches(O, Ag, W, Done, Ids), show(Ag ^ " did [" ^ join(", ", Done) ^ "], and broke", Ids).
+
+type main o.
+main :-
+    tenant(T), tenant_order(O), world(T, W), blind(B),
+    print("1. What the tenant must, may and must not do\n"),
+    yes_no("O (pay or leave)", is_obliged(O, "tenant", W, to_act(any_of([d("leave"), d("pay")])))),
+    yes_no("O pay", is_obliged(O, "tenant", W, to_do("pay"))),
+    yes_no("P not pay", is_permitted(O, "tenant", W, to_act(u("pay")))),
+    yes_no("O (leave -> warn)", is_obliged(O, "tenant", W, to_act(any_of([u("leave"), d("warn")])))),
+    yes_no("O (not pay -> warn), from the two", is_obliged(O, "tenant", W, to_act(any_of([d("pay"), d("warn")])))),
+    yes_no("F keep_dog, from the duty to refrain", is_forbidden(O, "tenant", W, to_do("keep_dog"))),
+    yes_no("F keep_dog, for the blind", is_forbidden(O, "blind", W, to_do("keep_dog"))),
+    yes_no("F play_drums", is_forbidden(O, "tenant", W, to_do("play_drums"))),
+    yes_no("F (play_drums and open_window)", is_forbidden(O, "tenant", W, to_act(all_of([d("open_window"), d("play_drums")])))),
+    yes_no("O (pay or leave), for the blind (not addressed)", is_obliged(O, "blind", W, to_act(any_of([d("leave"), d("pay")])))),
+    yes_no("coherent", coherent(O, "tenant", W)),
+
+    print("2. The next action\n"),
+    lawful_actions(O, T, L1), show("lawful for tenant", L1),
+    lawful_actions(O, B, L2), show("lawful for blind", L2),
+    actions(T, As), solutions(A\ sigma P\ sigma E\ (member(action(A, P, E), As), fulfils(O, T, A)), Fs),
+    show("fulfils an obligation of tenant", Fs),
+
+    print("3. When the time is over\n"),
+    left(O, "tenant", W, []), left(O, "tenant", W, ["pay"]), left(O, "tenant", W, ["leave"]),
+    left(O, "tenant", W, ["leave", "warn"]), left(O, "tenant", W, ["keep_dog", "play_drums", "open_window", "pay"]),
+    left(O, "blind", W, ["keep_dog", "play_drums"]),
+
+    print("4. A conflict about the dog, and nothing else\n"),
+    quarrel(Q), solutions(C\ conflicting(Q, "tenant", [], C), Cs), print("  in conflict: "), print(Cs), nl,
+    yes_no("an antinomy of one and two", antinomy(Q, "tenant", [], "one", "two")),
+    yes_no("O keep_dog", is_obliged(Q, "tenant", [], to_do("keep_dog"))),
+    yes_no("F keep_dog", is_forbidden(Q, "tenant", [], to_do("keep_dog"))),
+    yes_no("F leave", is_forbidden(Q, "tenant", [], to_do("leave"))),
+    lawful_actions(Q, T, L3), show("lawful", L3),
+    solutions(A\ sigma P\ sigma E\ (member(action(A, P, E), As), fulfils(Q, T, A)), F3),
+    show("fulfils an obligation", F3),
+
+    print("5. Forbidden only by two norms together\n"),
+    Two = lorder([norm("x", "s", [], forbidden, to_act(all_of([d("pay"), d("warn")])), all_of([])),
+                  norm("y", "s", [], forbidden, to_act(all_of([d("pay"), u("warn")])), all_of([]))],
+                 [], [pr("b", "x"), pr("b", "y")], [pr("b", "s")]),
+    yes_no("F pay", is_forbidden(Two, "tenant", W, to_do("pay"))),
+    yes_no("pay complies", complies(Two, T, "pay")),
+    solutions(N\ sigma A\ (has_action(T, "pay", A), stands_against(Two, N, "tenant", W, "pay", A)), Ns),
+    show("the norms against it", Ns),
+    kelsen_model(Two, [T], resolved, M),
+    yes_no("lawful in the model", lawful_transition(M, "tenant:now", "tenant:pay")),
+    Dog = [norm("one", "s", [], obliged, to_do("keep_dog"), all_of([])),
+           norm("two", "s", [], forbidden, to_do("keep_dog"), all_of([]))],
+    Two = lorder(Ns2, _, Ls2, Bs2), append(Ns2, Dog, Ns3),
+    Four = lorder(Ns3, [], [pr("b", "one"), pr("b", "two") | Ls2], Bs2),
+    yes_no("the same beside the conflict about the dog: F pay", is_forbidden(Four, "tenant", W, to_do("pay"))),
+    yes_no("F warn", is_forbidden(Four, "tenant", W, to_do("warn"))),
+
+    print("6. One obligation, an exception, and a norm that obliges to the impossible\n"),
+    Drums = lorder([norm("warn", "s", [], obliged, to_do("warn"), all_of([])),
+                    norm("silence", "s", [], forbidden, to_do("play_drums"), all_of([])),
+                    norm("fee", "s", [], permitted, to_act(all_of([d("play_drums"), d("pay")])), all_of([]))],
+                   [pr("fee", "silence")], [pr("b", "warn"), pr("b", "silence"), pr("b", "fee")], [pr("b", "s")]),
+    yes_no("O warn", is_obliged(Drums, "tenant", W, to_do("warn"))),
+    yes_no("O play_drums", is_obliged(Drums, "tenant", W, to_do("play_drums"))),
+    left(Drums, "tenant", W, ["warn", "play_drums"]), left(Drums, "tenant", W, ["warn", "play_drums", "pay"]),
+    No = lorder([norm("no", "s", [], obliged, to_act(all_of([d("pay"), u("pay")])), all_of([]))],
+                [], [pr("b", "no")], [pr("b", "s")]),
+    yes_no("F (pay and not pay), by the impossible norm", is_forbidden(No, "tenant", W, to_act(all_of([d("pay"), u("pay")])))),
+    lawful_actions(No, T, L6), show("lawful", L6).

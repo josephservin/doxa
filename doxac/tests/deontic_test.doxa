@@ -69,12 +69,16 @@ left_by([Y], X, Ws) :-
         (if (within_table(Es, Ws0)) then filter(W\ not(memb(W, Es)), Ws0, Ws) else Ws = Ws0)
     ; forbids(Y, Ws1), append(Ws0, Ws1, Both),
       (if (within_table(all_worlds, Both)) then Ws = [] else Ws = Ws0) ).
-type worlds_forbidden  lorder fact -> list (list fact) -> o.
-worlds_forbidden(lorder([X], _, _, _), Ws) :- (left_by([], X, Ws) ; permits_only(X), Ws = []).
-worlds_forbidden(lorder([X, Y], Ps, _, _), Ws) :-
+type worlds_forbidden  lorder fact -> list (list (list fact)) -> o.   -- by each norm
+worlds_forbidden(lorder([X], _, _, _), [Ws]) :- (left_by([], X, Ws) ; permits_only(X), Ws = []).
+worlds_forbidden(lorder([X, Y], Ps, _, _), [W1, W2]) :-
     (left_by([], X, W1) ; permits_only(X), W1 = []),
-    ( (if (Ps = []) then left_by([], Y, W2) else left_by([X], Y, W2)) ; permits_only(Y), W2 = [] ),
-    append(W1, W2, Ws).
+    ( (if (Ps = []) then left_by([], Y, W2) else left_by([X], Y, W2)) ; permits_only(Y), W2 = [] ).
+-- F is forbidden when some of the norms, which do not forbid every world, forbid its worlds
+type forbidden_by  list (list (list fact)) -> formula fact -> o.
+forbidden_by(Wss, F) :-
+    once((sublist(Wss, Us), condense(Us, Ws), not(Ws = []), not(within_table(all_worlds, Ws)),
+          within_table(table(F), Ws))).
 type permits_only  norm fact -> o.
 permits_only(norm(_, _, _, permitted, _, _)).
 
@@ -94,32 +98,57 @@ laws = ["the status is that of the truth tables",
         "OS1  Op <-> not P not p",
         "OS2  Pp or P not p, if the order is coherent",
         "     and only then",
-        "OS3  P(p or q) <-> Pp or Pq",
+        "OS3  P(p or q) <-> Pp or Pq, if it is coherent",
         "OS4  equivalent states have the same status",
-        "KD1  O(p -> q) -> (Op -> Oq)",
+        "KD1  O(p -> q) -> (Op -> Oq), if it is coherent",
         "KD4  Fp <-> not Pp",
         "O(p or not p), just when some state is forbidden",
-        "a conflict is found just when it is not coherent"].
+        "a conflict is found just when it is not coherent",
+        "Pp or Pq -> P(p or q), coherent or not", "what no norm is about is neither obliged nor forbidden",
+        "the same norms about actions give the same status"].
 type law  string -> lorder fact -> o.
 law("the status is that of the truth tables", O) :-
-    once(worlds_forbidden(O, Ws)),
-    all(F\ iff(fo(O, F), (not(Ws = []), within_table(table(F), Ws))), formulas).
+    once(worlds_forbidden(O, Wss)), all(F\ iff(fo(O, F), forbidden_by(Wss, F)), formulas).
 law("OS1  Op <-> not P not p", O) :- all(F\ iff(ob(O, F), not(pe(O, neg(F)))), formulas).
 law("OS2  Pp or P not p, if the order is coherent", O) :-
     implies(coherent(O, "a", []), all(F\ (pe(O, F) ; pe(O, neg(F))), formulas)).
 law("     and only then", O) :-
     implies(not(coherent(O, "a", [])), some(F\ (not(pe(O, F)), not(pe(O, neg(F)))), formulas)).
-law("OS3  P(p or q) <-> Pp or Pq", O) :-
-    all(F\ all(G\ iff(pe(O, any_of([F, G])), (pe(O, F) ; pe(O, G))), literals), formulas).
+law("OS3  P(p or q) <-> Pp or Pq, if it is coherent", O) :-
+    implies(coherent(O, "a", []),
+        all(F\ all(G\ iff(pe(O, any_of([F, G])), (pe(O, F) ; pe(O, G))), literals), formulas)).
 law("OS4  equivalent states have the same status", O) :-
     all(F\ all(G\ implies(same_table(table(F), table(G)), iff(pe(O, F), pe(O, G))), targets), formulas).
-law("KD1  O(p -> q) -> (Op -> Oq)", O) :-
-    all(F\ all(G\ implies((ob(O, any_of([neg(F), G])), ob(O, F)), ob(O, G)), literals), formulas).
+law("KD1  O(p -> q) -> (Op -> Oq), if it is coherent", O) :-
+    implies(coherent(O, "a", []),
+        all(F\ all(G\ implies((ob(O, any_of([neg(F), G])), ob(O, F)), ob(O, G)), literals), formulas)).
 law("KD4  Fp <-> not Pp", O) :- all(F\ iff(fo(O, F), not(pe(O, F))), formulas).
 law("O(p or not p), just when some state is forbidden", O) :-
-    once(worlds_forbidden(O, Ws)), iff(ob(O, any_of([l(p), n(p)])), not(Ws = [])).
+    once(worlds_forbidden(O, Wss)), condense(Wss, Ws), iff(ob(O, any_of([l(p), n(p)])), not(Ws = [])).
 law("a conflict is found just when it is not coherent", O) :-
     iff(coherent(O, "a", []), not(conflicting(O, "a", [], _))).
+
+law("Pp or Pq -> P(p or q), coherent or not", O) :-
+    all(F\ all(G\ implies((pe(O, F) ; pe(O, G)), pe(O, any_of([F, G]))), literals), formulas).
+law("what no norm is about is neither obliged nor forbidden", O) :-
+    not(ob(O, l(night))), not(fo(O, l(night))), not(ob(O, n(night))).
+law("the same norms about actions give the same status", O) :-
+    about_actions(O, O1),
+    all(F\ sigma G\ (act(F, G), iff(fo(O, F), is_forbidden(O1, "a", [], to_act(G))),
+                     iff(ob(O, F), is_obliged(O1, "a", [], to_act(G)))), formulas),
+    iff(coherent(O, "a", []), coherent(O1, "a", [])),
+    solutions(C\ conflicting(O, "a", [], C), Cs), solutions(C\ conflicting(O1, "a", [], C), Cs).
+
+-- act(F, G): the formula F, with the action "p" for the proposition p
+type act  formula fact -> formula string -> o.
+act(lit(A, X), lit(term_to_string(A), X)).
+act(neg(F), neg(G)) :- act(F, G).
+act(all_of(Fs), all_of(Gs)) :- map(act, Fs, Gs).
+act(any_of(Fs), any_of(Gs)) :- map(act, Fs, Gs).
+type about_actions  lorder fact -> lorder fact -> o.
+about_actions(lorder(Ns, Ps, Ls, Bs), lorder(Ms, Ps, Ls, Bs)) :-
+    map(X\ Y\ sigma I\ sigma S\ sigma A\ sigma M\ sigma F\ sigma G\ sigma C\
+            (X = norm(I, S, A, M, to_be(F), C), act(F, G), Y = norm(I, S, A, M, to_act(G), C)), Ns, Ms).
 
 -- ---------------------------------------------------------------------------
 -- A hunter

@@ -1,0 +1,11 @@
+-- after does: the name of an action, or a formula of names
+module norm_action.
+kind fact ::= p | q.
+system s : fact {
+    basic b.
+    norm n1 obliges anyone does (pay ; not (leave, stay)) under b.
+    norm n2 forbids anyone does pay(100) under b.
+    norm n3 permits anyone does (pay ; p >= 0.5) under b.
+}
+type main o.
+main :- true.

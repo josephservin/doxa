@@ -152,7 +152,7 @@ Every `[checked]` claim below records what was compiled with `doxac/build/doxac`
 Many-sorted FO language; geometric axioms $\forall(\phi\to\psi)$ & \texttt{kind}, \texttt{type}, hereditary Harrop clauses (\texttt{doxac}) & \textbf{Realized.} Higher-order $\lambda$Prolog (Miller \& Nadathur 2012) compiled via LLVM; geometric Horn fragment executable by resolution. \\
 Kelsen Principles (I)--(III) & \texttt{doxac/lib/kelsen.doxa}; \texttt{system}/\texttt{agent} blocks & \textbf{Realized.} Norms as individuals (\texttt{norm}), reflexive-transitive \texttt{precedes}, cross-system \texttt{connections}, Grundnorm \texttt{validity\_chain}. \\
 Kelsenian model $\mathcal{K} = \langle (N,<), \{D,\varnothing, R_n^{\mathfrak{a},\mathfrak{g}},\nu\}\rangle$ & \texttt{kelsen\_model}, \texttt{norm\_relation}, \texttt{s\_model}, \texttt{a\_model} & \textbf{Realized.} Position-by-position embedding into birelational IHL (see F3); \texttt{cumulative} vs.\ \texttt{separate} frames (F4). \\
-OS1 Deontic logic ($O, P, F$) & \texttt{normal}, \texttt{is\_obliged}, \texttt{is\_permitted}, \texttt{is\_forbidden} & \textbf{Realized.} $O\varphi \equiv F\neg\varphi$ and $Op \equiv \neg P\neg p$ (OS1); \texttt{complies}, \texttt{fulfils}, \texttt{violations}. \\
+OS1 Deontic logic ($O, P, F$) & \texttt{state\_form}, \texttt{act\_form}, \texttt{is\_obliged}, \texttt{is\_permitted}, \texttt{is\_forbidden} & \textbf{Realized.} $O\varphi \equiv F\neg\varphi$ and $Op \equiv \neg P\neg p$ (OS1); \texttt{complies}, \texttt{fulfils}, \texttt{violations}. \\
 Birelational IHL models & \texttt{doxac/lib/ihl.doxa}; \texttt{model} blocks & \textbf{Realized.} \texttt{isat}, \texttt{forces}, \texttt{ihl\_valid}, \texttt{persistent}, and 7-condition structural checker \texttt{ihl\_problems}. \\
 Hybrid operators ($\Box,\Diamond,@_a,Q$) & \texttt{ihf} (\texttt{ibox}, \texttt{idia}, \texttt{iat}, \texttt{isingle}) & \textbf{Realized.} \texttt{isingle(P)} evaluates $Qp$ semantically as a single $\sim_t$-equivalence class across all $t \ge s$. \\
 BDI / Atkinson practical reason & \texttt{doxac/lib/agents.doxa}; \texttt{agent} blocks & \textbf{Realized.} $\langle W, A, D, V, \text{Prefs}, I\rangle$ with \texttt{deliberate}, \texttt{execute}, \texttt{pursue}, and $\pi$-calculus channels (Atkinson \& Bench-Capon 2005; Milner 1999). \\
@@ -193,11 +193,11 @@ where:
 
 `\end{definition}`{=latex}
 
-`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `doxac/lib/kelsen.doxa` (lines 60--357), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
+`\begin{proposition}[checked — Validity, OS1 Normalization, and Antinomy Resolution]`{=latex} In `doxac/lib/kelsen.doxa` (lines 61--421), normative status for agent $\mathrm{Ag}$ with beliefs $W$ is decided constructively by four layered predicates:
 
 1. **Grundnorm validity (`valid` / `validity_chain`):** $N$ is valid iff there exists an acyclic path $[B, \dots, N]$ in $\mathrm{Links}$ rooted at some $B \in \mathrm{BasicNorms}$.
 2. **Applicability (`applicable`):** $X = \mathtt{norm}(\mathrm{Id}, \_, \mathrm{Addr}, \_, \_, C)$ applies to $\mathrm{Ag}$ at $W$ iff `valid(O, Id)`, ($\mathrm{Addr} = [] \lor \mathrm{Ag} \in \mathrm{Addr}$), and `true_in(W, C)`.
-3. **OS1 normalization (`normal`):** Every ought-to-be obligation normalizes to a prohibition of its dual, $\mathtt{obliged}\;\mathtt{to\_be}(F) \mapsto \mathtt{forbidden}\;\mathtt{to\_be}(\mathrm{dual}(F))$, so `opposed` detects direct $F/O$, $F/P$, and $F\varphi / F\neg\varphi$ conflicts uniformly, `prevailing` retains applicable norms undefeated by any strictly preceding opposed norm, and `is_permitted(O, Ag, W, T)` implements OS1 as $\neg\mathtt{is\_forbidden}(O, \mathrm{Ag}, W, T)$. *(Amended 2026-12-17: states are compared by entailment, not by their form: $F\varphi$ holds iff $\varphi \models \bigvee_i G_i$ for the prevailing forbidden states $G_i$, so OS3 and OS4 hold too, and OS2 iff the order is `coherent`.)*
+3. **OS1 normalization (`state_form`, `act_form`):** Every obligation, to be or to do, normalizes to a prohibition of its dual, $\mathtt{obliged}\;\mathtt{to\_be}(F) \mapsto \mathtt{forbidden}\;\mathtt{to\_be}(\mathrm{dual}(F))$, so `opposed` detects direct $F/O$, $F/P$, and $F\varphi / F\neg\varphi$ conflicts uniformly, `prevailing` retains applicable norms undefeated by any strictly preceding opposed norm, and `is_permitted(O, Ag, W, T)` implements OS1 as $\neg\mathtt{is\_forbidden}(O, \mathrm{Ag}, W, T)$. *(Amended 2026-12-17: states are compared by entailment, not by their form: $F\varphi$ holds iff $\varphi \models \bigvee_i G_i$ for the prevailing forbidden states $G_i$, so OS3 and OS4 hold too, and OS2 iff the order is `coherent`.)*
 4. **Action compliance (`complies`, `fulfils`, `lawful_actions`):** Action $A$ complies iff neither `to_do(A)` nor any formula $F$ brought about by $A$ (`brings_about(W, Act, F)`) is forbidden by a prevailing norm.
 
 `\end{proposition}`{=latex}
@@ -258,7 +258,7 @@ In IHL, accessibility must grow monotonically along the state preorder: $s \le t
 
 ### 2. Per-norm `allows` vs.\ order-wide `complies`
 
-In `doxac/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 377) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 342) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`). *(Amended 2026-12-17: the frame `resolved` counts only prevailing norms, with their exceptions; an action then complies iff its transition is in every $R_N$ for valid $N$, checked in `frames_test.doxa`.)*
+In `doxac/lib/kelsen.doxa`, `allows(O, N, K, A)` (line 441) checks `applicable(O, Ag, W, X)` on the *single* norm $N$—without consulting `precedence`—because `kelsen_model` assigns each norm $N \in S$ its own local relation $R_N^{\mathfrak{a},\mathfrak{g}}$. By contrast, `complies(O, K, A)` (line 403) checks `prevailing`, which *does* apply `strictly_precedes` (*lex superior*). Consequently, in `norms_test.doxa`, `R^self_help` for `{pierson}` still contains `pierson: interfere` locally even though `no_interference > self_help` makes `interfere` non-compliant under `lawful_actions(O3, Pi)` (`[hunt]`). *(Amended 2026-12-17: the frame `resolved` counts only prevailing norms, with their exceptions; an action then complies iff its transition is in every $R_N$ for valid $N$, checked in `frames_test.doxa`.)*
 
 ### 3. Finite one-step horizon $D$ coupled to multi-step BDI execution
 
@@ -354,7 +354,7 @@ This chapter summarizes the full Doxa compiler, runtime, and standard-library st
 
 1. **Fix macOS SDK version flag in `doxac/Makefile` / `tests/run.sh`.** *(Amended 2026-12-13: Resolved by relinking `doxac` with the active workspace `DOXAC_LIB_DIR`/`DOXAC_RUNTIME_LIB` and `MacOSX.sdk`; `sh doxac/tests/run.sh` passes `35 passed, 0 failed`.)*
 2. **FIPA "strongly translatable" ontology morphisms.** Formalize explicit translation functors between distinct `kind` signatures (e.g., French/English `Fruit` in @VidalLopez2023, p. 85, and Spanish/English constitutional sorts in `doxa/src/lexicon.doxa`).
-3. **OS for actions, and sanctions.** *(Amended 2026-12-17: the laws OS0--OS4 are realized for states of affairs in `kelsen.doxa`, checked by `deontic_test.doxa`.)* Open: disjunction and refraining for actions (`to_do`), normative delegation and sanction triggering.
+3. **OS for actions, and sanctions.** *(Amended 2026-12-17: the laws OS0--OS4 are realized for states of affairs in `kelsen.doxa`, checked by `deontic_test.doxa`.)* Norms about actions follow the same laws (`to_act`, `actions_test.doxa`). Open: normative delegation and sanction triggering.
 
 
 # References {.unnumbered .unlisted}
