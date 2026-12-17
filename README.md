@@ -164,4 +164,4 @@ The technical report (§5.5) has all the programs and the conditions;
 - There is no general occurs check: `X = 1 :: X` makes a cyclic term.
 - The proofs concern models of the execution scheme, not the C++ code.
 
-The reference (§13) and the technical report (§10) list the others.
+The [technical report](docs/Doxa-Technical-Report.md) (§10) lists the others.
