@@ -386,10 +386,10 @@ static uint32_t mix(uint64_t x) {
   return (uint32_t)(x >> 32);
 }
 
-// Applications are not evaluated here: unification does that, if it gets there
+// Functions are not evaluated here: unification does that, if it gets there
 static uint32_t keyOf(doxaTerm *t) {
-  while (t && (t->tag == T_REF || t->tag == T_APP) && t->ref != t) {
-    t = t->ref;
+  while (t && (t->tag == T_REF || t->tag == T_APP) && (t->ref != t || isPending(t))) {
+    t = isPending(t) ? normApp(t) : t->ref;
   }
   uint64_t h;
   switch (t ? t->tag : T_REF) {

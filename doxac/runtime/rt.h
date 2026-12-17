@@ -21,12 +21,15 @@ enum doxaTag : int32_t {
   T_CHAN,
   T_LAM,     // an abstraction found by unification: args = parameters, body
   T_APP,     // F(X1, ..., Xn), F unbound: args = F, X1, ..., Xn; ref is its
-             // value once F is bound, itself before that
+             // value once F is bound, itself before that. Arity 0 or -1: the
+             // term body with the substitution env (term.cpp, "Abstractions
+             // as data")
   T_HANDLE   // an object of the runtime (name points to it): ctor = its kind
 };
 enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER };
 
 struct Channel;
+struct Env;
 
 // Cells are allocated only as long as their tag needs (see term.cpp).
 struct doxaTerm {
@@ -40,6 +43,7 @@ struct doxaTerm {
       int32_t ncap; // closure: number of captured arguments
     };
     uint64_t serial; // T_REF: age, for the standard order and for printing
+    Env *env;        // T_APP of arity 0 or -1
   };
   union {
     doxaTerm *ref;
@@ -52,6 +56,7 @@ struct doxaTerm {
     int64_t stamp;    // T_REF: the constants of pi it may contain are those
                       // with a stamp <= this
     Channel *chan;
+    doxaTerm *body;   // T_APP of arity 0 or -1
   };
   doxaTerm **args; // the arguments, stored behind the cell itself
   doxaProc cps;
@@ -79,6 +84,9 @@ static inline doxaTerm *deref(doxaTerm *t) {
     t = n;
   }
 }
+
+// A substitution that has not been done yet
+static inline bool isPending(const doxaTerm *t) { return t->tag == T_APP && t->arity <= 0 && t->ref == t; }
 
 // A constant introduced by pi (or by comparing two abstractions)
 static inline bool isConst(const doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -1 && t->arity == 0; }

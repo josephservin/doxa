@@ -68,8 +68,8 @@ The previous version of Doxa is archived in
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.
-- Faster substitution in λ-terms: applying an abstraction found by unification copies
-  its whole body, which is most of the time of `benchmarks/typing`.
+- Faster scope checks: binding a variable older than the newest constant of `pi` walks
+  through the whole term, which is most of the time of `benchmarks/norm`.
 - Determinism of higher-order calls, so that loops over `map` need no `once`.
 - Debugger: breakpoints from VS Code through `lldb-dap`.
 - Shipping to other computers: the installed toolchain no longer needs the source

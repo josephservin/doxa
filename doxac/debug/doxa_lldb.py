@@ -33,6 +33,7 @@ class Bad(Exception):
 class Memory:
     def __init__(self, process):
         self.process = process
+        self.env = None  # the substitutions around the term being shown
 
     def read(self, address, n):
         error = lldb.SBError()
@@ -112,8 +113,17 @@ def show(mem, address, depth=0):
     if t.tag == LAM:
         *params, body = mem.words(mem.words(t.address + 32, 1)[0], t.arity + 1)
         return "".join(sub(p) + "\\ " for p in params) + sub(body)
+    if t.tag == APP and t.arity <= 0:  # a pending substitution: the term name, with an Env
+        before = mem.env
+        mem.env = (mem.words(t.address + 8, 1)[0], before)
+        try:
+            return show(mem, t.name, depth)
+        finally:
+            mem.env = before
     if t.tag == APP:
         return " ".join(show_arg(mem, a, depth + 1) for a in t.args())
+    if t.ctor == -1 and not t.arity and mem.env:
+        return show_constant(mem, t, depth)
     name, args = t.functor(), t.args()
     if name == "::" and len(args) == 2:
         items = []
@@ -126,6 +136,8 @@ def show(mem, address, depth=0):
             if args is None:
                 break
         tail = "" if t.functor() == "nil" and not t.arity else " | " + show(mem, t.address, depth + 1)
+        if tail.startswith(" | ["):  # a pending substitution in the tail
+            tail = ", " + tail[4:-1]
         return "[" + ", ".join(items) + tail + "]"
     if name == "$map":
         items = []
@@ -158,6 +170,24 @@ def show(mem, address, depth=0):
     if len(args) == 2 and name in OPS:
         return "%s %s %s" % (show_arg(mem, args[0], depth + 1), name, show_arg(mem, args[1], depth + 1))
     return quote_name(name) + "".join(" " + show_arg(mem, a, depth + 1) for a in args)
+
+
+def show_constant(mem, t, depth):
+    """A constant of pi: what the substitutions put in its place, from the inside out."""
+    before = env = mem.env
+    while env:
+        binding, env = env
+        for _ in range(100000):
+            if not binding:
+                break
+            constant, value, binding = mem.words(binding, 3)
+            if constant == t.address:
+                mem.env = env
+                try:
+                    return show(mem, value, depth)
+                finally:
+                    mem.env = before
+    return quote_name(t.functor())
 
 
 def show_arg(mem, address, depth=0):

@@ -2,6 +2,7 @@
 #include "rt.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -284,34 +285,130 @@ extern "C" int32_t doxa_call_once(doxaTerm *c, doxaTerm **args, int32_t n) {
 // else, so substitution cannot capture. Applying a function value that is
 // still unbound gives a T_APP cell, evaluated by deref once it is bound.
 
-// t with the constants from[i] replaced by to[i]
-static doxaTerm *subst(doxaTerm *t, int32_t n, doxaTerm **from, doxaTerm **to) {
-  t = deref(t);
+// A substitution is done as far as needed. It copies the top of a term; what is
+// below becomes a pending cell, T_APP with arity 0, which deref evaluates like
+// other applications. So opening an abstraction does not cost the size of its body,
+// and opening nested ones does not copy the innermost body once for each: a
+// substitution that meets a pending cell is merged with that of the cell. When this
+// happens to a cell again (arity -1), it belongs to a term that is used more than
+// once, and is evaluated completely, so that the work is not repeated.
+
+// A substitution: the first binding of a constant counts
+struct Env {
+  doxaTerm *from, *to;
+  Env *next;
+};
+
+static Env *newEnv(doxaTerm *from, doxaTerm *to, Env *next) {
+  Env *e = (Env *)doxa_alloc(sizeof(Env));
+  e->from = from;
+  e->to = to;
+  e->next = next;
+  return e;
+}
+
+static Env *envOf(int32_t n, doxaTerm **from, doxaTerm **to) {
+  Env *e = nullptr;
+  for (int32_t i = n; i-- > 0;) {
+    e = newEnv(deref(from[i]), to[i], e);
+  }
+  return e;
+}
+
+static Env *lookup(Env *e, const doxaTerm *c) {
+  while (e && e->from != c) {
+    e = e->next;
+  }
+  return e;
+}
+
+static doxaTerm *newPending(doxaTerm *t, Env *e) {
+  doxaTerm *p = newCell(T_APP, SmallCell, 0);
+  p->ref = p;
+  p->env = e;
+  p->body = t;
+  return p;
+}
+
+// As deref, but a pending substitution stays one
+static doxaTerm *derefPending(doxaTerm *t) {
+  while ((t->tag == T_REF || t->tag == T_APP) && t->ref != t) {
+    t = t->ref;
+  }
+  return isPending(t) ? t : deref(t);
+}
+
+static bool isAtomic(const doxaTerm *t) {
+  return (t->tag >= T_INT && t->tag <= T_STR) || (t->tag == T_STRUCT && t->arity == 0) || t->tag == T_CHAN ||
+         t->tag == T_HANDLE;
+}
+
+// The substitution that does first a, then b
+static Env *compose(Env *a, Env *b) {
+  Env *first = nullptr, **last = &first, *same = a; // same: not copied yet
+  for (Env *e = a; e; e = e->next) {
+    doxaTerm *t = derefPending(e->to), *to = t;
+    if (isConst(t)) {
+      Env *f = lookup(b, t);
+      to = f ? f->to : t;
+    } else if (!isAtomic(t)) {
+      to = newPending(t, b);
+    }
+    if (to == t) {
+      continue;
+    }
+    for (; same != e; same = same->next) {
+      *last = newEnv(same->from, same->to, nullptr);
+      last = &(*last)->next;
+    }
+    *last = newEnv(e->from, to, nullptr);
+    last = &(*last)->next;
+    same = e->next;
+  }
+  // The bindings of b, behind those of a. If b has only one, it may go in front
+  if (!first && b && !b->next) {
+    return lookup(a, b->from) ? a : newEnv(b->from, b->to, a);
+  }
+  for (; same; same = same->next) {
+    *last = newEnv(same->from, same->to, nullptr);
+    last = &(*last)->next;
+  }
+  *last = b;
+  return first;
+}
+
+// How many levels of a term are copied at once (measured with benchmarks/)
+static const int CopyDepth = 4;
+
+static doxaTerm *subst(doxaTerm *t, Env *e, int depth) {
+  t = derefPending(t);
+  while (isPending(t)) {
+    if (t->arity) { // met before: it is shared, so its value is worth keeping
+      t = deref(t);
+      break;
+    }
+    t->arity = -1;
+    e = compose(t->env, e);
+    t = derefPending(t->body);
+  }
   switch (t->tag) {
   case T_STRUCT:
     if (t->arity == 0) {
-      for (int32_t i = 0; isConst(t) && i < n; ++i) {
-        if (t == deref(from[i])) {
-          return to[i];
-        }
-      }
-      return t;
+      Env *b = isConst(t) ? lookup(e, t) : nullptr;
+      return b ? b->to : t;
     }
     break;
   case T_LAM:
     for (int32_t i = 0; i < t->arity; ++i) {
-      for (int32_t j = 0; j < n; ++j) {
-        if (t->args[i] == deref(from[j])) {
-          // another copy of the abstraction binds from[j] itself
-          doxaVec f, g;
-          for (int32_t k = 0; k < n; ++k) {
-            if (k != j) {
-              f.push_back(from[k]);
-              g.push_back(to[k]);
-            }
+      if (lookup(e, t->args[i])) {
+        // another copy of the abstraction binds it itself
+        Env *kept = nullptr;
+        for (Env *b = e; b; b = b->next) {
+          if (b->from != t->args[i] && !lookup(kept, b->from)) {
+            kept = newEnv(b->from, b->to, kept);
           }
-          return subst(t, n - 1, f.data(), g.data());
         }
+        e = kept;
       }
     }
     break;
@@ -322,28 +419,35 @@ static doxaTerm *subst(doxaTerm *t, int32_t n, doxaTerm **from, doxaTerm **to) {
     return t;
   }
   int32_t k = t->tag == T_CLOSURE ? t->ncap : t->tag == T_LAM ? t->arity + 1 : t->arity;
-  doxaVec a(k);
+  if (!e || k == 0) {
+    return t;
+  }
+  if (depth == 0) {
+    return newPending(t, e);
+  }
+  doxaTerm *few[8];
+  doxaTerm **a = k <= 8 ? few : (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * k);
   bool changed = false;
   for (int32_t i = 0; i < k; ++i) {
-    a[i] = subst(t->args[i], n, from, to);
-    changed |= a[i] != deref(t->args[i]);
+    a[i] = subst(t->args[i], e, depth - 1);
+    changed |= a[i] != t->args[i] && a[i] != derefPending(t->args[i]);
   }
   if (!changed) {
     return t;
   }
   switch (t->tag) {
   case T_STRUCT:
-    return doxa_struct(t->name, t->ctor, t->arity, a.data());
+    return doxa_struct(t->name, t->ctor, t->arity, a);
   case T_CLOSURE:
-    return doxa_closure(t->cps, t->direct, t->arity, t->ncap, a.data(), (int32_t)t->kind);
+    return doxa_closure(t->cps, t->direct, t->arity, t->ncap, a, (int32_t)t->kind);
   case T_LAM: {
     doxaTerm *l = newTerm(T_LAM, StructCell, k);
     l->arity = t->arity;
-    memcpy(l->args, a.data(), sizeof(doxaTerm *) * k);
+    copyArgs(l, a, k);
     return l;
   }
   default:
-    return newApp(a[0], k - 1, a.data() + 1);
+    return newApp(a[0], k - 1, a + 1);
   }
 }
 
@@ -353,7 +457,7 @@ static doxaTerm *newLam(int32_t n, doxaTerm **consts, doxaTerm *t) {
   for (int32_t i = 0; i < n; ++i) {
     ps[i] = newConst("x", 0);
   }
-  doxaTerm *body = subst(t, n, consts, ps.data());
+  doxaTerm *body = subst(t, envOf(n, consts, ps.data()), CopyDepth);
   doxaTerm *l = newTerm(T_LAM, StructCell, n + 1);
   l->arity = n;
   for (int32_t i = 0; i < n; ++i) {
@@ -386,7 +490,7 @@ static doxaTerm *applyVal(doxaTerm *f, doxaTerm **args, int32_t n) {
   doxaTerm *r;
   if (f->tag == T_LAM) {
     int32_t k = std::min(n, m);
-    r = subst(f->args[m], k, f->args, args);
+    r = subst(f->args[m], envOf(k, f->args, args), CopyDepth);
     if (n < m) {
       doxaTerm *l = newTerm(T_LAM, StructCell, m - n + 1);
       l->arity = m - n;
@@ -416,6 +520,11 @@ static bool isUndefined(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -
 // An application met by deref: evaluate it if its function is known now. The
 // value is kept in the cell, and on the trail, like a binding.
 doxaTerm *normApp(doxaTerm *t) {
+  if (t->arity <= 0) {
+    doxaTerm *r = subst(t->body, t->env, t->arity ? INT_MAX : CopyDepth);
+    bindRaw(t, r);
+    return r;
+  }
   doxaTerm *f = deref(t->args[0]);
   if (f->tag == T_REF) {
     return t;

@@ -245,6 +245,11 @@ void trace(Marker &M, char *obj, uint32_t b) {
     return;
   case T_APP:
     mark(M, t->ref);
+    if (t->arity <= 0) {
+      mark(M, t->env);
+      mark(M, t->body);
+      return;
+    }
     break;
   case T_STRUCT:
     mark(M, t->name);

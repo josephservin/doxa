@@ -689,16 +689,16 @@ script includes it.
 | All solutions of the 11 queens | 0.14 | 0.02 | 0.30 | 4.19 |
 | Search tree: 100,000 insertions, 3,000,000 look-ups | 1.02 | 0.33 | 4.65 | > 120 |
 | Symbolic derivatives, 1,000,000 times | 3.04 | 1.10 | 15.75 | 102.5 |
-| Normal forms of λ-terms (Church numerals) | 0.20 | — | — | 0.22 |
-| Types of λ-terms with 60 nested binders | 0.64 | — | — | 0.62 |
+| Normal forms of λ-terms (Church numerals) | 0.19 | — | — | 0.22 |
+| Types of λ-terms with 60 nested binders | 0.12 | — | — | 0.63 |
 
 - Mercury, whose programs declare types, modes and determinism, is 1.7 to 9 times
   faster. It stores a list cell in 16 bytes, and its variables need no trail.
 - Doxa is 1.2 to 40 times faster than SWI-Prolog.
-- ELPI is much slower on first-order programs, and about as fast on the last two,
-  which use `pi` and `=>`. They took Doxa 0.29 and 1.14 s before it indexed the
-  assumed clauses (see below). Most of the time now goes into copying a term to
-  replace its bound variable.
+- ELPI is much slower on first-order programs. On the last two, which use `pi` and
+  `=>`, it was faster at first: they took Doxa 0.29 and 1.14 s. Indexing the assumed
+  clauses (see below) brought 0.20 and 0.64 s, and lazy substitution (§6.1) the
+  numbers in the table.
 
 **Backtracking.**
 
@@ -822,8 +822,12 @@ visible to $F$ (Miller's pattern fragment).
 - **Representation.** A compiled abstraction is a closure, inspected by
   applying it to new constants. A solution is a cell with its own parameters
   and body. Parameters occur nowhere else, so substitution cannot capture.
-- **Outside the fragment** the program stops with an error. Teyjus and ELPI
-  delay such equations instead.
+- **Substitution is lazy.** Opening an abstraction copies four levels of its body. The
+  subterms below become cells that hold a term and a substitution, and are evaluated
+  when something looks at them. A substitution that meets such a cell is merged with
+  that of the cell, so that opening $n$ nested abstractions does not copy the
+  innermost body $n$ times. A cell that is met twice belongs to a term in repeated
+  use, and is evaluated completely.
 
 `doxac/examples/miller_patterns.doxa` states the π-calculus of Miller and
 Nadathur's chapter 11 with the rules of the book. Its traces equal those of
@@ -1217,6 +1221,13 @@ The index of assumed clauses (§5.5) was tested with 1,013 random programs that 
 `=>` and `pi`, with clauses that have bodies, variables of their own and variables of
 the goal. They gave the same answers in the same order as with the compiler before,
 except for the numbers in the names of unbound variables.
+
+Lazy substitution (§6.1) was tested with 2,365 random programs that build λ-terms with
+functions of one and two arguments, apply them to each other, solve for functions and
+backtrack. Output and errors were those of the runtime before, again except for the
+names of unbound variables. Seven programs with shapes that might suit it badly (large
+bodies without the variable, long chains, 400 nested binders) were never slower, and
+the nested one five times faster.
 
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.
