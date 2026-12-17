@@ -28,7 +28,7 @@ layers:
 
 This reference describes the language that `doxac` accepts. The complete EBNF
 and the full operator table are in [../../doxagrammar.md](../../doxagrammar.md).
-The manual, [../../dokumentation/klang.md](../../dokumentation/klang.md),
+The manual, [../../dokumentation/doxalang.md](../../dokumentation/doxalang.md),
 explains the concepts and the libraries with longer examples.
 
 ## Contents
@@ -935,7 +935,7 @@ The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
 
 The manual has a chapter on each library:
 
-- [klang.md](../../dokumentation/klang.md) §6–11: the agent libraries;
+- [doxalang.md](../../dokumentation/doxalang.md) §6–11: the agent libraries;
 - the same, §12–14: processes, the network, and data;
 - [../../atkinson](../../atkinson): argument scheme AS1, the objections to it,
   value-based argumentation frameworks, and AATS with argument scheme AS2.

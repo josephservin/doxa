@@ -249,7 +249,7 @@ alternative desire; $w$ an alternative value.
   $a, b \in A$; desires $d, e \in D$; values $v, w \in V$.
 - Each time $t$ is also a **nominal**: $@_t\,\varphi$ says that $\varphi$
   holds at time $t$ (hybrid logic; module `hybrid`, chapter 9 of
-  [klang.md](klang.md)).
+  [doxalang.md](doxalang.md)).
 - For a pair $\langle p, \theta \rangle$ with $\theta \neq 0$, its
   **literal** is
   $$\ell(p, \theta) = \begin{cases} p & \text{if } \theta > 0 \\ \neg p & \text{if } \theta < 0 \end{cases}$$
@@ -276,7 +276,7 @@ $\mathbf{B}$, $\mathbf{D}$ and $\mathbf{I}$ are **three distinct primitive
 operators**. Bratman holds that intention is a distinct attitude, not
 reducible to belief and desire (Meyer, Broersen & Herzig 2012, §2). This is
 unlike Cohen and Levesque, where $\mathbf{I}$ is defined
-(module `cl`, chapter 10 of [klang.md](klang.md)).
+(module `cl`, chapter 10 of [doxalang.md](doxalang.md)).
 
 ### 4.3 Abbreviations
 
@@ -506,7 +506,7 @@ with $k \leq n$ and $\mathrm{Able}_J(c_i)$. In Doxa, $n = 6$, the bound of
 may name an abstract action $a$, refined later into
 $\mathbf{I}_J(a_1 \mid a), \ldots, \mathbf{I}_J(a_k \mid a)$ by a method.
 Methods are not part of the paper. They are the `method` items of agent
-blocks (module `bratman`, chapter 7 of [klang.md](klang.md)).
+blocks (module `bratman`, chapter 7 of [doxalang.md](doxalang.md)).
 
 ## 7. The objections in modal logic
 

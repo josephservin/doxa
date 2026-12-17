@@ -2,7 +2,7 @@
 
 Ideas and suggestions for Doxa that are under consideration and **not
 implemented**. Each one is kept here until it is decided: implemented, moved
-into the manual ([klang.md](klang.md)), or dropped.
+into the manual ([doxalang.md](doxalang.md)), or dropped.
 
 ## Contents
 
@@ -14,7 +14,7 @@ into the manual ([klang.md](klang.md)), or dropped.
 
 *Status: an analysis, not implemented.* This idea shows how the knowledge
 premises P1–P6 of the judge `livingston` (see the deduction in
-[Example 3](klang.md#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1))
+[Example 3](doxalang.md#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1))
 can be written in a propositional multi-modal logic, and how the relations of
 `agents.doxa` and `atkinson.doxa` become modal formulas.
 

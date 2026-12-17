@@ -18,7 +18,7 @@ header-includes:
 *Doxa project, December 2026. Language reference:
 [../doxac/docs/reference.md](../doxac/docs/reference.md). Grammar:
 [../doxagrammar.md](../doxagrammar.md). Manual:
-[../dokumentation/klang.md](../dokumentation/klang.md).*
+[../dokumentation/doxalang.md](../dokumentation/doxalang.md).*
 
 ---
 

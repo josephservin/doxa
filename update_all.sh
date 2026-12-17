@@ -117,7 +117,7 @@ if [ $do_docs = 1 ]; then
     pdf docs          Doxa-Technical-Report.md
     pdf case_study    __pierson_post_case.md
     pdf doxac/docs       reference.md          $GFM
-    pdf dokumentation klang.md              $GFM
+    pdf dokumentation doxalang.md              $GFM
     pdf .             doxagrammar.md        $GFM
     pdf .             ANALYSIS.md           $GFM
     pdf .             HANDOFF.md            $GFM

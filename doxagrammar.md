@@ -819,7 +819,7 @@ See the [language reference](doxac/docs/reference.md), §8 and §14.2–14.4.
 - `ihl`: intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`.
   Multi-agent models and communication (§7.3): `mkstate`, `iedge`, `ieq`, `ibox_act`, `idia_act`, `ibox_ag`, `idia_ag`, `iknow`, `iep_dia`, `comm_step`, `comm_ihl_model`.
 
-See [dokumentation/klang.md](dokumentation/klang.md), chapters 6–11.
+See [dokumentation/doxalang.md](dokumentation/doxalang.md), chapters 6–11.
 
 ---
 
