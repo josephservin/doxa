@@ -68,7 +68,7 @@ static void usage() {
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
           "  -O0 | -O2      optimization level (default -O2)\n"
-          "  -g             debug information, for debug/doxa-lldb (implies -O0)\n"
+          "  -g             for debug/doxa-lldb and the option --trace (implies -O0)\n"
           "  --run          compile, link and run\n");
 }
 

@@ -1129,6 +1129,15 @@ std::string showTerm(KTerm *t, bool quoteStrings) {
   return s;
 }
 
+std::string showCall(const KTraceInfo *info, KTerm **args) {
+  std::string s = info->name;
+  int32_t n = info->arity - (info->func != 0);
+  for (int32_t i = 0; i < n; ++i) {
+    s += " " + showArg(args[i]);
+  }
+  return info->func ? s + " = " + showTerm(args[n]) : s;
+}
+
 // An argument of an application: compound terms are parenthesised
 static std::string showArg(KTerm *t) {
   t = deref(t);

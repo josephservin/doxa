@@ -128,6 +128,7 @@ struct Proc {
   // a pending last call (k_tail)
   KTailFn tailFn = nullptr;
   KTerm **tailArgs = nullptr;
+  TraceState trace;
   uint64_t barrier = 1000;
   // scheduling
   Stack stack;
@@ -423,6 +424,7 @@ extern "C" int64_t k_tail(KTailFn fn, KTerm **args, int32_t n) {
 }
 
 extern "C" int32_t k_run(KTailFn fn, KTerm **args) {
+  TraceBox *base = Tracing ? self()->trace.top : nullptr;
   int64_t r = fn(args);
   while (r == 2) {
     Proc *P = self();
@@ -430,7 +432,16 @@ extern "C" int32_t k_run(KTailFn fn, KTerm **args) {
     args = P->tailArgs;
     r = fn(args);
   }
+  if (Tracing) {
+    traceClose(base, r != 0);
+  }
   return r != 0;
+}
+
+TraceState &traceState() { return self()->trace; }
+std::string processLabel() {
+  Proc *P = self();
+  return P->mainProc ? "" : "process " + std::to_string(P->id) + ": ";
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +613,7 @@ static void collect() {
   }
   size_t Scanned = 0;
   for (Proc *P = Procs; P; P = P->next) {
-    for (void *R : {(void *)P->closure, (void *)P->ctx, (void *)P->tailArgs, (void *)P->received,
+    for (void *R : {(void *)P->closure, (void *)P->ctx, (void *)P->tailArgs, (void *)P->trace.top, (void *)P->received,
                     (void *)P->offers, (void *)P->scope, (void *)P->info}) {
       heapMarkRoot(R);
     }
@@ -982,6 +993,7 @@ extern "C" void *k_par_spawn(int64_t (*fn)(void *), void *frame, int32_t n, KTer
   P->fn = fn;
   P->frame = frame;
   P->ctx = Me->ctx;
+  P->trace.top = Me->trace.top;
   P->scope = Me->scope;
   P->parent = Me;
   {
@@ -1109,6 +1121,7 @@ static void finishProc(Proc *P) {
   P->closure = nullptr;
   P->ctx = nullptr;
   P->tailArgs = nullptr;
+  P->trace.top = nullptr;
   P->offers = nullptr;
   P->received = nullptr;
   releaseGroup(P->group);
@@ -1678,6 +1691,10 @@ static void runtimeUsage(const char *Bad) {
           "  --stack-mb N      the stack of a process (default 64; main: at least 1024)\n"
           "  --gc-stats        report collections at the end\n"
           "  --report-blocked  report the processes that are blocked at the end\n"
+          "  --trace           report calls, exits, redos and failures of the program's\n"
+          "                    predicates (programs compiled with -g)\n"
+          "  --trace=p,q/2     only of these predicates, which may be in the library\n"
+          "  --trace-all       of all predicates\n"
           "  --profile         report where the time goes (programs compiled with -g)\n",
           Bad);
   exit(2);
@@ -1713,6 +1730,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
       Profiling = true;
     } else if (A == "--gc-stress") {
       GcStress = true; // for testing the collector
+    } else if (traceOption(A)) {
     } else if (A == "--") {
       ProgramArgs.insert(ProgramArgs.end(), argv + i + 1, argv + argc);
       break;
@@ -1727,6 +1745,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
   if (RtSeed) {
     Rng.seed(RtSeed);
   }
+  traceStart();
   setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
   heapInit();

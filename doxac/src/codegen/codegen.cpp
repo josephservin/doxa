@@ -15,7 +15,8 @@
 // information. Their variables are described as slots of the clause frame,
 // whose address each of them keeps in a variable of its own, __frame, so a
 // debugger can tell which functions on the stack belong to one activation of a
-// clause (see debug/doxa_lldb.py).
+// clause (see debug/doxa_lldb.py). Procedures also tell the tracer of the
+// runtime when they begin, if their predicate is switched on (--trace).
 #include "codegen/codegen.h"
 #include "check/check.h"
 #include "logger/logger.h"
@@ -56,7 +57,8 @@ FunctionCallee rt(const std::string &Name) {
       {"k_main", "iipp"},      {"k_select", "iippp"},     {"k_par_spawn", "pppip"},
       {"k_par_join", "ip"},    {"k_fresh", "p"},
       {"k_ctx_get", "p"},      {"k_ctx_set", "vp"},       {"k_assume", "vpp"},
-      {"k_assumed", "lppip"},
+      {"k_assumed", "lppip"},  {"k_traceable", "vpi"},    {"k_trace_call", "lpppp"},
+      {"k_trace_foreign", "ippp"}, {"k_trace_enter", "vpp"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -974,7 +976,49 @@ public:
   Program &Prog;
   std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct, TailFns;
 
+  std::vector<Constant *> Traced; // -g: the KTraceInfo of every predicate
+
   explicit Generator(Program &P) : Prog(P) {}
+
+  // ---- the tracer (doxac -g) ------------------------------------------------
+
+  // The description of P for the runtime (KTraceInfo); null if it is not traced
+  GlobalVariable *traceInfo(const PredDecl &P, bool Library) {
+    if (!Dbg || P.IsLambda) {
+      return nullptr;
+    }
+    StructType *T = StructType::get(TheContext, {i32Ty(), i32Ty(), i32Ty(), i32Ty(), ptrTy()});
+    Constant *Init = ConstantStruct::get(
+        T, {i32c(0), i32c((int)P.arity()), i32c(P.IsFunc), i32c(Library), cstr(P.Name)});
+    auto *G = new GlobalVariable(*TheModule, T, false, GlobalValue::InternalLinkage, Init, "trace." + P.id());
+    Traced.push_back(G);
+    return G;
+  }
+
+  // Go on in the first block if Info is switched on, else in the second
+  void ifTraced(GlobalVariable *Info, BasicBlock *Yes, BasicBlock *No) {
+    Value *On = Builder.CreateLoad(i32Ty(), Info); // its first field
+    Builder.CreateCondBr(Builder.CreateICmpNE(On, i32c(0)), Yes, No);
+  }
+
+  // F calls Trace(Info, G, its arguments...) if Info is switched on, else it
+  // jumps to G, which has the same type
+  void traceOr(GlobalVariable *Info, Function *F, Function *G, const char *Trace) {
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "traced", F), *No = BasicBlock::Create(TheContext, "plain", F);
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F, Yes));
+    ifTraced(Info, Yes, No);
+    std::vector<Value *> Args;
+    for (Argument &A : F->args()) {
+      Args.push_back(&A);
+    }
+    Builder.SetInsertPoint(No);
+    CallInst *C = Builder.CreateCall(G, Args);
+    C->setTailCallKind(CallInst::TCK_MustTail);
+    Builder.CreateRet(C);
+    Args.insert(Args.begin(), {Info, G});
+    Builder.SetInsertPoint(Yes);
+    Builder.CreateRet(Builder.CreateCall(rt(Trace), Args));
+  }
 
   Function *cpsOf(const PredDecl *P, int M) { return Cps.at({P, M}); }
   Function *directOf(const PredDecl *P, int M) {
@@ -987,14 +1031,18 @@ public:
     return It == TailFns.end() ? nullptr : It->second;
   }
 
+  Function *foreign(const PredDecl &P) {
+    return cast<Function>(TheModule->getOrInsertFunction(P.Foreign, directTy()).getCallee());
+  }
+
   void declare(PredDecl &P) {
     for (auto &PM : P.Modes) {
       std::string N = procName(&P, PM.Index);
       Cps[{&P, PM.Index}] =
           Function::Create(cpsTy(), Function::InternalLinkage, N, TheModule.get());
       if (!P.Foreign.empty()) {
-        Direct[{&P, PM.Index}] = cast<Function>(
-            TheModule->getOrInsertFunction(P.Foreign, directTy()).getCallee());
+        Direct[{&P, PM.Index}] =
+            Dbg ? Function::Create(directTy(), Function::InternalLinkage, N + "$d", TheModule.get()) : foreign(P);
       } else if (atMostOne(PM.D)) {
         Direct[{&P, PM.Index}] =
             Function::Create(directTy(), Function::InternalLinkage, N + "$d", TheModule.get());
@@ -1030,8 +1078,18 @@ public:
   // A procedure with at most one solution: its clauses return 0, 1 or a last
   // call (2), which the direct entry performs in a loop. The CPS entry calls
   // the direct one and continues once.
-  void atMostOnce(PredDecl &P, ProcMode &PM, Function *C, Function *Tail, const std::vector<Function *> &Clauses) {
+  void atMostOnce(PredDecl &P, ProcMode &PM, Function *C, Function *Tail, const std::vector<Function *> &Clauses,
+                  GlobalVariable *Info) {
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Tail));
+    if (Info) {
+      BasicBlock *Yes = BasicBlock::Create(TheContext, "traced", Tail);
+      BasicBlock *Go = BasicBlock::Create(TheContext, "clauses", Tail);
+      ifTraced(Info, Yes, Go);
+      Builder.SetInsertPoint(Yes);
+      Builder.CreateCall(rt("k_trace_enter"), {Info, Tail->getArg(0)});
+      Builder.CreateBr(Go);
+      Builder.SetInsertPoint(Go);
+    }
     tryClauses(Clauses, Tail->getArg(0), ConstantPointerNull::get(ptrTy()));
 
     Function *D = directOf(&P, PM.Index);
@@ -1057,11 +1115,15 @@ public:
     Builder.CreateRet(Builder.CreateCall(contTy(), Fn, {Env}));
   }
 
-  void define(PredDecl &P) {
+  void define(PredDecl &P, bool Library) {
+    GlobalVariable *Info = traceInfo(P, Library);
     for (auto &PM : P.Modes) {
       Function *C = cpsOf(&P, PM.Index);
       std::string Base = procName(&P, PM.Index);
       if (!P.Foreign.empty()) {
+        if (Info) {
+          traceOr(Info, directOf(&P, PM.Index), foreign(P), "k_trace_foreign");
+        }
         callThenContinue(C, directOf(&P, PM.Index));
         continue;
       }
@@ -1078,12 +1140,17 @@ public:
         Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I, Tail != nullptr));
       }
       if (Tail) {
-        atMostOnce(P, PM, C, Tail, Clauses);
+        atMostOnce(P, PM, C, Tail, Clauses, Info);
         continue;
       }
 
       // CPS entry: try the assumed clauses (if the predicate is dynamic),
       // then the clauses in order
+      if (Info) {
+        Function *Body = Function::Create(cpsTy(), Function::InternalLinkage, Base + ".body", TheModule.get());
+        traceOr(Info, C, Body, "k_trace_call");
+        C = Body;
+      }
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
       if (P.Dynamic) {
         Value *St = Builder.CreateCall(rt("k_assumed"), {cstr(P.id()), C->getArg(0),
@@ -1107,7 +1174,7 @@ public:
     }
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
-        define(*P);
+        define(*P, M->IsLibrary);
       }
     }
     // main: run its first solution
@@ -1139,6 +1206,12 @@ public:
         FunctionType::get(i32Ty(), {i32Ty(), ptrTy()}, false), Function::ExternalLinkage, "main",
         TheModule.get());
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", CMain));
+    if (Dbg) {
+      ArrayType *T = ArrayType::get(ptrTy(), Traced.size());
+      auto *All = new GlobalVariable(*TheModule, T, true, GlobalValue::InternalLinkage, ConstantArray::get(T, Traced),
+                                     "trace.all");
+      Builder.CreateCall(rt("k_traceable"), {All, i32c((int)Traced.size())});
+    }
     Builder.CreateRet(Builder.CreateCall(rt("k_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
     return ErrorCount == 0;
   }

@@ -71,6 +71,21 @@ typedef int64_t (*KTailFn)(KTerm **args);
 int64_t k_tail(KTailFn fn, KTerm **args, int32_t n);
 int32_t k_run(KTailFn fn, KTerm **args);
 
+/* the tracer. Code compiled with -g has a KTraceInfo for every predicate of the
+   program, and calls these functions for those with on set (see --trace) */
+typedef struct KTraceInfo {
+  int32_t on;
+  int32_t arity;
+  int32_t func;    /* a function: its result is the last argument */
+  int32_t library;
+  const char *name;
+} KTraceInfo;
+void k_traceable(KTraceInfo **infos, int32_t n); /* before k_main */
+int64_t k_trace_call(KTraceInfo *info, KProc proc, KTerm **args, KCont *k);
+int32_t k_trace_foreign(KTraceInfo *info, KDirect proc, KTerm **args);
+/* a procedure with at most one solution begins; k_run reports its end */
+void k_trace_enter(KTraceInfo *info, KTerm **args);
+
 /* the i-th argument of a structure */
 KTerm *k_arg(KTerm *t, int32_t i);
 

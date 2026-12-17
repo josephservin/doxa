@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (110), `make -C atkinson test` (4), `case_study/run.sh` (3) |
+| Tests | done: `doxac/tests/run.sh` (112), `make -C atkinson test` (4), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
@@ -39,6 +39,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Input, files, string splitting, program arguments | done (`builtin`; `doxac/tests/files.doxa`) |
 | Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `doxac/tests/faults.doxa`, `network.doxa`, `data.doxa`) |
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
+| Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (14 theorems) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
@@ -63,7 +64,9 @@ The previous version of Doxa is archived in
   paper's.
 - Delay equations outside the pattern fragment instead of reporting an error.
 - Determinism of higher-order calls, so that loops over `map` need no `once`.
-- Debugger: a tracer for call, exit, redo and fail in the runtime; breakpoints from VS Code through `lldb-dap`.
+- Debugger: breakpoints from VS Code through `lldb-dap`.
+- Shipping: the installed `doxac` still uses the runtime and the library of the source
+  directory, and `doxa-lldb` is not installed in `bin`.
 - `--profile` of compiled programs: the option is accepted but does nothing yet.
 - Proofs: extend the models to `pi`, `=>` and cancellation, and relate them to the
   generated code.

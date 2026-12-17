@@ -1863,6 +1863,27 @@ predicate that fails simply leads to the next clause that is tried, which makes
 `doxa step` a way to watch the search. All commands are in the language
 reference, §13.6.
 
+To see the whole search at once, let the program trace it. This works with every
+program compiled with `-g`, without the debugger:
+
+```
+$ ./trip --trace=road
+     1 call road "a" _11
+     1 exit road "a" "b"
+     2 call road "b" _13
+     2 exit road "b" "c"
+     3 call road "c" _15
+     3 fail road "c" _15
+     2 redo road "b" "c"
+     2 exit road "b" "d"
+["a", "b", "d"]
+Doxa runtime error: integer division by zero
+```
+
+From `b` the program first goes to `c`. No road leaves `c`, so `road` fails there,
+the program returns to its choice at `b` (`redo`), and takes the road to `d`.
+`--trace` alone reports all predicates of the program. See reference, §13.7.
+
 ---
 
 ## Appendix A. A suggested alternative syntax

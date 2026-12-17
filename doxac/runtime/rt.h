@@ -234,7 +234,29 @@ KTerm *decodeTerm(const std::string &text, const char *schema, std::string &erro
 std::string &ioError();                  // of the running process
 int32_t ioFail(const std::string &what); // set it; returns 0
 
-// Profiling and tracing (tools.cpp)
+// The tracer (tools.cpp): the open calls of a process, innermost first. A box
+// is in the heap or on the C stack.
+struct TraceBox {
+  TraceBox *parent;
+  KTraceInfo *info;
+  KTerm **args;
+  int64_t mark; // of the trail, when the call began
+  uint64_t number;
+  int64_t depth;
+};
+struct TraceState {
+  TraceBox *top = nullptr;
+  bool mute = false; // a term is being printed, which may evaluate functions
+};
+TraceState &traceState();     // of the running process (sched.cpp)
+std::string processLabel();   // "" for main
+extern bool Tracing;
+bool traceOption(const std::string &option); // is it one of the tracer's?
+void traceStart();
+void traceClose(TraceBox *base, bool ok); // calls that end together
+std::string showCall(const KTraceInfo *info, KTerm **args);
+
+// Profiling (tools.cpp)
 extern bool Profiling;
 void profileStart();
 void profileReport();

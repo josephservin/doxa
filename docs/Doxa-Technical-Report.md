@@ -46,7 +46,7 @@ covers:
   - Atkinson and Bench-Capon's theory of practical reasoning;
   - *Pierson v. Post* as a multi-agent hearing.
 
-All 117 automated checks pass, and 14 theorems about models of the compilation
+All 119 automated checks pass, and 14 theorems about models of the compilation
 scheme, the scheduler and unification are checked by Lean (§9.1).
 
 ---
@@ -624,6 +624,23 @@ The script `doxac/debug/doxa_lldb.py` reads terms and processes directly from
 memory, so it also works when the program has stopped in the middle of the
 runtime.
 
+**The tracer** (`--trace`) reports the four events of Byrd's box model: call,
+exit, redo and fail. With `-g`, every procedure tests a switch of its predicate
+when it begins.
+
+- A procedure with several solutions is called with a continuation of the tracer
+  in front of its own. When that is entered, the procedure has succeeded (exit);
+  when the rest of the program returns 0 to it, another solution is wanted (redo);
+  when the procedure itself returns 0, it has failed. Another status is a cut, and
+  is not reported.
+- A procedure with at most one solution may end in a jump to another (§5.5). The
+  tracer keeps the open calls in a list in the heap. The loop that performs the
+  jumps closes them together, the innermost first, so the stack does not grow.
+
+Showing an abstraction evaluates it, so tracing is off meanwhile, and the numbers
+of the variables this makes are used again. A traced program therefore prints
+exactly what it prints otherwise.
+
 ## 6. The runtime
 
 - **Terms** are heap cells:
@@ -956,7 +973,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 110 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 112 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -985,6 +1002,8 @@ possible scenario, not implemented.
   collector at every opportunity, where it would take minutes.
 
 - 7 programs are also compiled with `-g`. Their output must not change.
+- The trace of one program is compared with the expected one, and the output of
+  another must not change when all its calls are traced.
 
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.

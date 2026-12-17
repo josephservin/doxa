@@ -75,7 +75,7 @@ doxac [options] main.doxa [-- program arguments]
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
   -O0 | -O2      optimization level (default -O2)
-  -g             debug information for the debugger (§13.6); implies -O0
+  -g             for the debugger and the tracer (§13.6, §13.7); implies -O0
   --run          compile, link and run
 ```
 
@@ -90,6 +90,7 @@ after `--`, are given by `program_args`:
 | `--heap-mb N` | limit the heap |
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
 | `--gc-stats` | report the collections at the end, on standard error |
+| `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
 | `--report-blocked` | at the end, report the processes that are still blocked, and whether they wait to send or to receive |
 
 `doxac` searches for an accumulated module `m` as `m.doxa` in:
@@ -824,6 +825,58 @@ has called. Note also:
   worker if the error allows it.
 - On macOS, LLDB needs the permission to run programs: `sudo DevToolsSecurity
   -enable`, if it asks.
+
+### 13.7 The tracer
+
+A program compiled with `-g` can report what its predicates do. This needs no
+debugger:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+./prog --trace
+```
+
+| Option | Predicates that are reported |
+|---|---|
+| `--trace` | those of the program, without the library |
+| `--trace=path,halve/2` | only these, of the program or of the library; may be combined with `--trace` |
+| `--trace-all` | all, including built-in ones |
+
+Every line has the number of a call, an event, and the call with the values its
+arguments have at that moment. Indentation shows which call made it:
+
+```
+     4 call     path "b" "d" _10
+     5 call       road "b" _13
+     5 exit       road "b" "c"
+     6 call       path "c" "d" _12
+     7 call         road "c" _15
+     7 fail         road "c" _15
+     6 fail       path "c" "d" _12
+     5 redo       road "b" "c"
+     5 exit       road "b" "d"
+```
+
+| Event | Meaning |
+|---|---|
+| `call` | the predicate is called |
+| `exit` | it has succeeded |
+| `redo` | something later has failed, and it is asked for another solution |
+| `fail` | it has no (more) solutions |
+
+- The trace goes to standard error, and the output of the program to standard
+  output: `./prog --trace 2> trace.txt` separates them.
+- Processes other than `main` are named at the beginning of the line.
+- A call without `exit` or `fail` was not finished: a solution was enough (as in
+  the condition of `->`), or the process ended, or an error occurred. The last
+  `call` before a run-time error is usually the one that made it.
+- A predicate that is inferred to have at most one solution has no `redo`.
+- A last call ends together with its caller, so a predicate that calls itself for
+  ever never reports `exit`. The tracer remembers these calls, and the memory of
+  such a program grows while it is traced.
+- The goals `=`, `!`, `?`, `->` and lambda abstractions are not reported, and
+  lines are cut after 500 characters.
+- A trace is long and slow. Name the predicates that matter, with `--trace=…`.
 
 ## 14. Standard library
 

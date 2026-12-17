@@ -64,6 +64,15 @@ for n in patterns procs court logic faults data miller; do # compiled for the de
   fi
   UPDATE= check "$n-g" "$OUT/$n-g.out" "tests/expected/$n.out"
 done
+$KC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && { # the tracer
+  limit "$OUT/ports" --trace
+  limit "$OUT/ports" --trace=likes/2,append
+  limit "$OUT/ports" --trace=like; echo "exit status $?"
+  limit "$OUT/hello" --trace; echo "exit status $?"
+} > "$OUT/trace.out" 2>&1
+check trace "$OUT/trace.out" tests/expected/trace.out
+$KC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
+UPDATE= check data-trace "$OUT/data-trace.out" tests/expected/data.out
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}

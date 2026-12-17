@@ -1,0 +1,32 @@
+-- The tracer: the four events, last calls, cuts, processes, filters
+module ports.
+accumulate lists.
+
+type color  string -> o.
+color "red".
+color "green".
+color "blue".
+
+type likes  string -> string -> o.
+likes "ann" "green".
+likes "bob" "pink".
+
+type favourite  string -> string -> o.
+favourite P C :- color C, likes P C.
+
+type count  int -> int -> o.          -- a last call: ends together with its caller
+count I N :- ( I >= N -> true ; J is I + 1, count J N ).
+
+func double  int -> int.
+double X = X * 2.
+
+type echo  channel int -> channel int -> o.
+echo In Out :- In ? X, Out ! (double X).
+
+main :-
+    ( favourite "ann" C -> print C, nl ; print "nobody\n" ),
+    ( favourite "bob" D -> print D, nl ; print "nobody\n" ),
+    ( not (likes "bob" "red") -> print "no red\n" ; print "red\n" ),
+    findall (X\ color X) L, print L, nl,
+    count 1 3,
+    nu a\ nu b\ ( echo a b | (a ! 21, b ? R, print R, nl) ).
