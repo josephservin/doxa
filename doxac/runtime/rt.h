@@ -32,7 +32,8 @@ struct Channel;
 struct doxaTerm {
   int32_t tag;
   int32_t arity; // struct: number of arguments; closure: total arity of the
-                 // procedure; lam: parameters; app: length of args
+                 // procedure; lam: parameters; app: length of args; ref: 1
+                 // if a delayed equation waits for it
   union {
     struct {
       int32_t ctor; // struct: constructor index (standard order)
@@ -157,14 +158,30 @@ struct TrailEntry {
   int64_t pos;
   doxaTerm *var;
 };
+// An equation that unification has put off, since it is outside the pattern
+// fragment (term.cpp, "Delayed equations"). In the heap.
+struct Delayed {
+  Delayed *next; // the one before it
+  Delayed *open; // the newest one before it that was not solved at the time
+  int64_t pos;   // of the trail, when it was delayed
+  doxaTerm *a, *b;
+  doxaTerm *solved; // a variable, bound when the equation is tried again
+  int32_t n;
+  doxaTerm **vars; // binding one of them may make it solvable
+};
 struct Trail {
   std::vector<TrailEntry> entries;
   int64_t top = 0;
+  Delayed *delayed = nullptr; // the newest one
+  bool wake = false;          // a variable of one of them has been bound
   void push(doxaTerm *v) { entries.push_back({top++, v}); }
 };
 Trail &currentTrail();
 
 void bindRaw(doxaTerm *v, doxaTerm *t); // bind and trail, without a scope check
+int32_t resumeDelayed();                // try the delayed equations again whose variables are bound
+void joinDelayed(const Trail &child);   // take over those of a parallel conjunct
+std::string unsolved(int64_t mark, bool all); // see doxa_settled; "" if there are none
 bool isGround(doxaTerm *t);
 // Copies t with new variables; copies made with one map share them
 using VarMap = std::vector<doxaTerm *, HeapAllocator<doxaTerm *>>; // old, new, old, new, ...
@@ -199,6 +216,7 @@ struct NoPreempt {                       // no preemption in this scope
   NoPreempt();
   ~NoPreempt();
 };
+bool inCritical();                       // is the process in such a scope?
 // Run f, which must not touch the heap, while a collection may go on. It
 // occupies a worker, so it is for calls that do not wait long.
 void blockingCall(const std::function<void()> &f);

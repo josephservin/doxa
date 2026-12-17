@@ -73,7 +73,8 @@ FunctionCallee rt(const std::string &Name) {
       {"doxa_var", "p"},          {"doxa_int", "pl"},           {"doxa_float", "pd"},
       {"doxa_string", "pp"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
       {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
-      {"doxa_undo", "vl"},        {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
+      {"doxa_undo", "vl"},        {"doxa_settled", "il"},       {"doxa_needed", "vp"},
+      {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
       {"doxa_apply", "ippi"}, {"doxa_tail", "lppi"}, {"doxa_run", "ipp"},
       {"doxa_call", "lppip"},     {"doxa_call_once", "ippi"},   {"doxa_det_failed", "vp"},
       {"doxa_main", "iipp"},      {"doxa_select", "iippp"},     {"doxa_par_spawn", "pppip"},
@@ -301,6 +302,42 @@ void newVarsOf(const GoalP &G, std::set<std::string> &Out) {
   }
 }
 
+// Does the program apply functions that may be unbound? If not, no equation is
+// ever delayed (runtime/term.cpp, "Delayed equations").
+bool MayDelay = false;
+
+// Can an equation be delayed while G is proved?
+bool canDelay(const GoalP &G) {
+  static const std::set<std::string> Tests = {"doxa_int_lt",   "doxa_int_gt",   "doxa_int_le",   "doxa_int_ge",
+                                              "doxa_float_lt", "doxa_float_gt", "doxa_float_le", "doxa_float_ge",
+                                              "doxa_str_lt"};
+  if (!MayDelay) {
+    return false;
+  }
+  switch (G->K) {
+  case Goal::True:
+  case Goal::Fail:
+  case Goal::NewVars:
+    return false;
+  case Goal::Call:
+    return !G->Pred || !Tests.count(G->Pred->Foreign);
+  case Goal::Unify:
+  case Goal::HOCall:
+  case Goal::ParConj:
+  case Goal::Select:
+    return true;
+  default:
+    return std::any_of(G->Sub.begin(), G->Sub.end(), canDelay);
+  }
+}
+
+// Must it be settled before the goal G goes on that its condition is true? Not
+// if there is no alternative: if an equation turns out to have no solution, G
+// fails as it should.
+bool mustSettle(const GoalP &G) {
+  return canDelay(G->Sub[0]) && (G->K == Goal::Not || G->Sub[2]->K != Goal::Fail);
+}
+
 bool isInlineCall(const GoalP &G) {
   if (G->K == Goal::Call) {
     return G->Pred && (!G->Pred->Foreign.empty() || atMostOne(G->CallDet));
@@ -507,7 +544,8 @@ public:
 
   void slotBarriers(const GoalP &G) {
     if (G->K == Goal::ITE || G->K == Goal::Not || G->K == Goal::Assume) {
-      BarrierSlots[G.get()] = NSlots++;
+      BarrierSlots[G.get()] = NSlots++; // and the next one: see conditionMark
+      NSlots += G->K != Goal::Assume && mustSettle(G);
     }
     for (auto &S : G->Sub) {
       slotBarriers(S);
@@ -736,6 +774,49 @@ public:
   void branchOn(Value *Ok, BasicBlock *Fail) {
     ++St.Binds;
     branchIf(Builder.CreateICmpNE(Ok, i32c(0)), Fail);
+  }
+
+  // Run F if an equation has been delayed since the program began
+  template <class Fn> void ifDelayed(Fn F) {
+    BasicBlock *Yes = newBlock("delayed"), *No = newBlock("none.delayed");
+    Value *D = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_delayed", i32Ty()));
+    Builder.CreateCondBr(Builder.CreateICmpNE(D, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(Yes);
+    F();
+    Builder.CreateBr(No);
+    Builder.SetInsertPoint(No);
+  }
+
+  // Before a condition: where the trail is, for doxa_settled. 0 if nothing has
+  // been delayed so far: then all is newer.
+  Value *conditionMark() {
+    BasicBlock *Before = Builder.GetInsertBlock(), *At = nullptr;
+    Value *M = nullptr;
+    ifDelayed([&] {
+      M = Builder.CreateCall(rt("doxa_mark"));
+      At = Builder.GetInsertBlock();
+    });
+    PHINode *P = Builder.CreatePHI(i64Ty(), 2);
+    P->addIncoming(i64c(0), Before);
+    P->addIncoming(M, At);
+    return P;
+  }
+
+  // After it: go to Fail if an equation delayed in it has no solution
+  void settled(Value *Mark, BasicBlock *Fail) {
+    ifDelayed([&] { branchOn(Builder.CreateCall(rt("doxa_settled"), {Mark}), Fail); });
+  }
+
+  // The same in the continuation of a condition: go back to it
+  void settledIn(Function *F, unsigned Slot) {
+    BasicBlock *Back = BasicBlock::Create(TheContext, "unsolved", F);
+    ifDelayed([&] {
+      BasicBlock *Go = newBlock("settled");
+      Value *Ok = Builder.CreateCall(rt("doxa_settled"), {Builder.CreateLoad(i64Ty(), slotAddr(Slot))});
+      Builder.CreateCondBr(Builder.CreateICmpNE(Ok, i32c(0)), Go, Back);
+      Builder.SetInsertPoint(Go);
+    });
+    IRBuilder<>(Back).CreateRet(i64c(0));
   }
 
   void jump(BasicBlock *B) { Builder.CreateBr(failTo(B)); }
@@ -1478,10 +1559,14 @@ public:
       return;
     case Goal::ITE: {
       Value *Mark = Builder.CreateCall(rt("doxa_mark"));
+      Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
       State Before = St;
       BasicBlock *ElseB = failBlock("else");
       std::vector<Arm> Arms;
       inlineGoal(G->Sub[0], ElseB);
+      if (Begin) {
+        settled(Begin, ElseB);
+      }
       inlineGoal(G->Sub[1], Fail);
       endArm(Arms);
       failed(ElseB, Mark);
@@ -1523,11 +1608,15 @@ public:
     for (auto &S : Inner) {
       AllInline &= isInline(S);
     }
+    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
     BasicBlock *Ok = failBlock("not.ok"), *Bad = failBlock("not.bad");
     State Before = St;
     if (AllInline) {
       for (auto &S : Inner) {
         inlineGoal(S, Ok);
+      }
+      if (Begin) {
+        settled(Begin, Ok);
       }
       jump(Bad);
     } else {
@@ -1535,9 +1624,15 @@ public:
       Value *B = Builder.CreateCall(rt("doxa_barrier"));
       Builder.CreateStore(B, slotAddr(Slot));
       // The inner goal's success continuation returns the barrier
+      if (Begin) {
+        Builder.CreateStore(Begin, slotAddr(Slot + 1));
+      }
       Function *NegK = newFn("negk");
       {
         SavedIP S = enter(NegK);
+        if (Begin) {
+          settledIn(NegK, Slot + 1);
+        }
         Builder.CreateRet(Builder.CreateLoad(i64Ty(), slotAddr(Slot)));
         leave(S);
       }
@@ -1740,11 +1835,15 @@ public:
       CondInline &= isInline(S);
     }
     Value *Mark = Builder.CreateCall(rt("doxa_mark"));
+    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
     if (CondInline) {
       BasicBlock *ElseB = failBlock("else");
       State Before = St;
       for (auto &S : Cond) {
         inlineGoal(S, ElseB);
+      }
+      if (Begin) {
+        settled(Begin, ElseB);
       }
       seq(Then, 0, R, Fail);
       Builder.SetInsertPoint(ElseB);
@@ -1758,11 +1857,17 @@ public:
     unsigned Slot = BarrierSlots.at(G.get());
     Value *B = Builder.CreateCall(rt("doxa_barrier"));
     Builder.CreateStore(B, slotAddr(Slot));
+    if (Begin) {
+      Builder.CreateStore(Begin, slotAddr(Slot + 1));
+    }
     Function *ThenF = seqFn(Then, R, "then");
     // On the first solution of the condition: run Then, then cut the condition
     Function *CondK = newFn("condk");
     {
       SavedIP S = enter(CondK);
+      if (Begin) {
+        settledIn(CondK, Slot + 1);
+      }
       Value *St = Builder.CreateCall(ThenF, {Frame});
       BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", CondK);
       BasicBlock *Cut = BasicBlock::Create(TheContext, "cut", CondK);
@@ -2094,6 +2199,33 @@ public:
     }
   }
 
+  // The procedure M of P has at most one solution, perhaps because its clauses
+  // have different constructors for an argument that the compiler takes for
+  // bound. A delayed equation may have left it unbound: that is an error, since
+  // the clauses after the first that fits would not be tried.
+  static void checkBound(const PredDecl &P, int M, const std::function<Value *(size_t)> &Arg) {
+    std::vector<size_t> Is;
+    for (size_t I = 0; MayDelay && I < P.arity(); ++I) {
+      if (P.Modes[M].Args[I].In && !numKind(P.ArgTypes[I]) &&
+          std::count_if(P.Clauses.begin(), P.Clauses.end(), [&](auto &C) { return C->Head[I]->K != Term::Var; }) > 1) {
+        Is.push_back(I);
+      }
+    }
+    if (Is.empty()) {
+      return;
+    }
+    Function *F = Builder.GetInsertBlock()->getParent();
+    BasicBlock *Yes = BasicBlock::Create(TheContext, "delayed", F), *No = BasicBlock::Create(TheContext, "go", F);
+    Value *D = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("doxa_delayed", i32Ty()));
+    Builder.CreateCondBr(Builder.CreateICmpNE(D, i32c(0)), Yes, No);
+    Builder.SetInsertPoint(Yes);
+    for (size_t I : Is) {
+      Builder.CreateCall(rt("doxa_needed"), {Arg(I)});
+    }
+    Builder.CreateBr(No);
+    Builder.SetInsertPoint(No);
+  }
+
   // A procedure with at most one solution: its clauses return 0, 1 or a last
   // call (2), which the direct entry performs in a loop. The CPS entry calls
   // the direct one and continues once.
@@ -2109,6 +2241,9 @@ public:
       Builder.CreateBr(Go);
       Builder.SetInsertPoint(Go);
     }
+    checkBound(P, PM.Index, [&](size_t I) {
+      return Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(ptrTy(), Tail->getArg(0), I));
+    });
     tryClauses(Clauses, Tail->getArg(0), ConstantPointerNull::get(ptrTy()));
 
     Function *D = directOf(&P, PM.Index);
@@ -2227,6 +2362,7 @@ public:
       bool Out = Return && std::count(N.Outs.begin(), N.Outs.end(), (int)I);
       Args.push_back(Out ? nullptr : (Value *)&*It++);
     }
+    checkBound(P, M, [&](size_t I) { return Args[I]; });
     std::set<size_t> Missing;
     const std::vector<GoalP> &Bodies = P.ModeBodies[M];
     size_t Count = Bodies.size();
@@ -2411,7 +2547,21 @@ public:
     }
   }
 
+  static bool appliesFunctions(const GoalP &G) {
+    return (G->K == Goal::HOCall && G->Name == "$apply") ||
+           std::any_of(G->Sub.begin(), G->Sub.end(), appliesFunctions) ||
+           std::any_of(G->Branches.begin(), G->Branches.end(),
+                       [](const SelectBranch &B) { return appliesFunctions(B.Body); });
+  }
+
   bool run() {
+    for (auto &M : Prog.Modules) {
+      for (auto &P : M->Preds) {
+        for (auto &Bodies : P->ModeBodies) {
+          MayDelay |= std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
+        }
+      }
+    }
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         declare(*P);

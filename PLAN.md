@@ -68,7 +68,8 @@ The previous version of Doxa is archived in
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.
-- Delay equations outside the pattern fragment instead of reporting an error.
+- Index the clauses assumed with `=>`: they are tried one by one, and ELPI is faster
+  on programs that assume many (see `benchmarks/`).
 - Determinism of higher-order calls, so that loops over `map` need no `once`.
 - Debugger: breakpoints from VS Code through `lldb-dap`.
 - Shipping to other computers: the installed toolchain no longer needs the source

@@ -1,0 +1,16 @@
+module typing.
+-- simple types of lambda terms with 60 nested binders, 3000 times
+kind tm  type.
+type app  tm -> tm -> tm.
+type abs  (tm -> tm) -> tm.
+kind ty  type.
+type arr  ty -> ty -> ty.
+type typeof  tm -> ty -> o.
+typeof (app M N) B :- typeof M (arr A B), typeof N A.
+typeof (abs F) (arr A B) :- pi x\ (typeof x A => typeof (F x) B).
+type term  int -> tm -> tm -> o.
+-- term N U T: T = x1\ ... xN\ U x1 ... : under every binder the variable is applied to the term so far
+term N U T :- ( N = 0 -> T = U ; M is N - 1, T = abs (f\ (B f)), pi f\ (term M (app f U) (B f)) ).
+type rep  int -> tm -> int -> int -> o.
+rep N E A S :- ( N =< 0 -> S = A ; once (typeof E (arr _ _)), B is A + 1, M is N - 1, rep M E B S ).
+main :- term 60 (abs (y\ y)) T, rep 3000 T 0 S, print S, nl.

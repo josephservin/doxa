@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`124 passed, 0 failed`** (42 programs, 8 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 59 repeated runs under collector stress, preemption and parallel workers).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`136 passed, 0 failed`** (44 programs, 9 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 68 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
@@ -127,10 +127,12 @@ Resolved the architectural gap where operational multi-agent communication exist
 ### I. Language Completeness (2026-12-16)
 The five gaps found when comparing Doxa with other languages were closed.
 - **Input and files** ([doxac/lib/builtin.doxa](doxac/lib/builtin.doxa)): `read_line`, `read_file`, `write_file`, `append_file`, `file_exists`, `io_error`, `program_args`, `getenv`, `halt`, `split`, `lines_of`, `trim`, `substring`, `string_index`.
-- **Higher-order pattern unification** ([doxac/runtime/term.cpp](doxac/runtime/term.cpp)): `T_LAM` (abstractions found by unification), `T_APP` (an unbound function applied), stamps on variables and `pi` constants for scope, raising and pruning. Equations outside the fragment are a run-time error, not delayed. [doxac/examples/miller_patterns.doxa](doxac/examples/miller_patterns.doxa) states Miller & Nadathur ch. 11 as in the book, with the same output as `miller.doxa`.
+- **Higher-order pattern unification** ([doxac/runtime/term.cpp](doxac/runtime/term.cpp)): `T_LAM` (abstractions found by unification), `T_APP` (an unbound function applied), stamps on variables and `pi` constants for scope, raising and pruning. Equations outside the fragment are delayed (`delay`, `resumeDelayed`) and an error where they are still open and matter; the compiler emits `doxa_settled` and `doxa_needed` only if the program applies unbound functions. [doxac/examples/miller_patterns.doxa](doxac/examples/miller_patterns.doxa) states Miller & Nadathur ch. 11 as in the book, with the same output as `miller.doxa`.
 - **Garbage collection** ([doxac/runtime/heap.cpp](doxac/runtime/heap.cpp)): conservative, non-moving mark-sweep; weak trail. Runtime code must keep term pointers on the C stack or in `doxaVec`, never in `malloc`ed memory.
 - **Last calls**: procedures with at most one solution return their last call (`doxa_tail`) to a loop (`doxa_run`). Loops that leave choice points still use stack: write `once`.
-- **Scheduling** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp)): program options `--quantum N` (preemption, still deterministic) and `--workers N` (parallel). Defaults are unchanged: one process at a time, FIFO.
+- **Scheduling** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp)): one process at a time, FIFO, preempted after 1,000,000 steps (`--quantum N`, 0: never; still deterministic); `--workers N` runs them in parallel. `doxa_polling` is on only while another process can run.
+- **Encrypted connections** ([doxac/runtime/tls.cpp](doxac/runtime/tls.cpp)): OpenSSL, loaded with `dlopen` at the first use; certificates and host names are always checked.
+- **Benchmarks** ([benchmarks/](benchmarks/)): `benchmarks/run.sh` times Doxa, Mercury, SICStus, SWI-Prolog and ELPI. SICStus has not been measured: it needs a licence.
 - **Proofs** ([proofs/](proofs/)): CPS scheme against SLD resolution, last calls, trail, scheduler against the $\pi$-calculus, pattern solutions. They concern hand-written models, not the C++ code.
 - **Bugs fixed on the way**: an abstraction whose body is a single outer variable did not capture it; a spawned process could see its parent undo bindings; bindings made in a branch of `|` were not undone when the parent backtracked; `%s` in `printf` was cut at 511 bytes.
 - **Behaviour change**: `pi` now enforces scope, so `sigma Y\ pi x\ (x = Y)` fails. No existing program or expected output changed.
@@ -139,7 +141,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Libraries**: `processes` (handles, outcomes, `within`, `supervise`, buffered channels), `net` (TCP, typed terms), `maps`, `arrays`, `json`, `dates`; the guard `after N`. Processes are now coroutines on worker threads ([doxac/runtime/context.cpp](doxac/runtime/context.cpp)), not threads.
 - **Bugs fixed**: (1) a process that failed before its parent reached `await` was reported as unwatched, with exit status 1; (2) `receive_term` / `decode_term` could reject valid numbers under preemption, because `errno` was read after an allocation; (3) a false `deadlock` when a process was cancelled as it began to wait. Tests: `watch_late`, `cancel_race`, `errors/unwatched`, and `network --quantum 20`.
 - **Slow test**: `data` took minutes with `--gc-stress`. Its large loops are now in `data_large`, which runs without it.
-- **Known gaps**: `--profile` does nothing, and its help text names a `-g` option that `doxac` does not have. `within` cannot stop a busy computation without `--quantum` or `--workers`.
+- **Known gaps**: `--profile` does nothing, and its help text names a `-g` option that `doxac` does not have.
 - **Documentation**: reference §8, §13.3, §14.2–14.4; manual chapters 12–14; technical report §6.3–6.5; grammar §5, §8.2, §9.
 
 ### K. Debugger, and a Hang of the Network Library (2026-12-16)

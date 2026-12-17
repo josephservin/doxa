@@ -675,6 +675,30 @@ gigabytes are mostly stack. Two things still cost time when a list is built: a
 list cell takes 64 bytes, and each tail is first a variable, which is then
 bound and recorded on the trail.
 
+**Other languages.** The same programs, with more rounds, were then timed against
+Mercury, SWI-Prolog and ELPI, an interpreter of λProlog: seconds from start to
+end, best of 5 runs, on the same virtual machine. The programs and the script are
+in `benchmarks/`. SICStus Prolog needs a licence and has not been measured; the
+script includes it.
+
+| Program | Doxa | Mercury 22.01.8 | SWI-Prolog 9.0.4 | ELPI 4.1.1 |
+|---|---|---|---|---|
+| Fibonacci of 36 | 0.06 | 0.03 | 2.26 | 49.2 |
+| Reversing a list of 31 naively, 500,000 times | 4.84 | 1.67 | 9.00 | 43.9 |
+| Quicksort of 100,000 numbers, 10 times | 1.25 | 0.45 | 1.50 | > 120 |
+| All solutions of the 11 queens | 0.14 | 0.02 | 0.30 | 4.19 |
+| Search tree: 100,000 insertions, 3,000,000 look-ups | 1.02 | 0.33 | 4.65 | > 120 |
+| Symbolic derivatives, 1,000,000 times | 3.04 | 1.10 | 15.75 | 102.5 |
+| Normal forms of λ-terms (Church numerals) | 0.29 | — | — | 0.22 |
+| Types of λ-terms with 60 nested binders | 1.14 | — | — | 0.61 |
+
+- Mercury, whose programs declare types, modes and determinism, is 1.7 to 9 times
+  faster. It stores a list cell in 16 bytes, and its variables need no trail.
+- Doxa is 1.2 to 40 times faster than SWI-Prolog.
+- ELPI is much slower on first-order programs, but faster on the last two, which
+  use `pi` and `=>`. There Doxa tries the assumed clauses one by one, and copies
+  a term to replace its bound variable.
+
 **Backtracking.**
 
 - Returning 0 from a procedure means "no more solutions".
@@ -788,6 +812,17 @@ visible to $F$ (Miller's pattern fragment).
 Nadathur's chapter 11 with the rules of the book. Its traces equal those of
 `miller.doxa`, which has to manage generic names and substitution by itself.
 
+- **Delayed equations.** An equation outside the fragment, such as $F\,a = t$,
+  may have many solutions. It is put into a list that belongs to the trail, so
+  backtracking removes it, and its variables are marked. Binding a marked
+  variable makes the next step of unification try it again; by then it may be a
+  pattern. The compiler must not rely on it: an argument that the analysis (§5.4)
+  takes for bound may depend on an open equation. The only place where that could
+  lose answers is the choice of a clause by a constructor, so the procedures that
+  make one check for it, once the first equation has been delayed. Conditions,
+  negations and `findall` check that none of their equations is open. Programs
+  that never apply an unbound function contain no such checks.
+
 ### 6.2 The garbage collector
 
 Continuations live in frames on the C stack, so the collector scans the stacks
@@ -846,9 +881,10 @@ into the sharing on purpose.
 
 A process runs on a worker thread until it waits, ends or is preempted.
 
-- `--quantum N` preempts a process after N steps: allocations, and calls that
-  work on machine numbers (§5.5). Steps are
-  deterministic, so the execution still is.
+- A process is preempted after 1,000,000 steps, or the number given with
+  `--quantum N`: allocations, and calls that work on machine numbers (§5.5).
+  Steps are deterministic, so the execution still is. While no other process can
+  run, calls are not counted, so programs with one process pay nothing.
 - `--workers N` starts N workers. Each has a queue of ready processes, and an
   idle worker takes from the others. Processes that may share logic variables
   form a group, and one process of a group runs at a time, so bindings need no
@@ -1120,21 +1156,29 @@ possible scenario, not implemented.
   - pattern unification, memory, files, fairness and parallelism;
   - maps, arrays, JSON and dates;
   - the `doxac/examples` programs.
+- Encrypted connections: 60 clients at once, 40 MB in both directions, a client
+  that never begins the handshake, and nine cases that must be refused, such as a
+  certificate for another host.
 - 12 negative tests check the diagnostics:
   - bad kind, type error, undeclared name, undeclared function, undefined
     predicate;
   - block errors, nominal without parentheses;
-  - failure, instantiation error, deadlock, an equation that is not a
-    pattern, a process failure that nobody watches.
-- 59 runs repeat some of the programs with the collector at every opportunity,
+  - failure, instantiation error, deadlock, an equation that stays
+    open, a process failure that nobody watches.
+- 68 runs repeat some of the programs with the collector at every opportunity,
   with preemption and with parallel workers. The output must not change. The
   test with large maps and arrays (`data_large`) is left out of the runs with the
   collector at every opportunity, where it would take minutes.
 
-- 8 programs are also compiled with `-g`, and one with `-O0`. Their output must
+- 9 programs are also compiled with `-g`, and one with `-O0`. Their output must
   not change.
 - The trace of one program is compared with the expected one, and the output of
   another must not change when all its calls are traced.
+
+Delayed equations (§6.1) were tested with 8,640 random systems of equations over
+three unknown functions. Each was solved three times: with the functions chosen
+first, so that nothing is delayed, with them chosen last, and in a random order.
+The solutions were always the same.
 
 Keeping numbers in registers (§5.5) was also tested with random programs, which
 were compiled with the compiler before and after the change: 8,800 programs with
@@ -1185,12 +1229,12 @@ cancellation.
 
 | Limitation | Consequence | Direction |
 |---|---|---|
-| Equations outside the pattern fragment are errors | some λProlog programs that rely on delaying them do not run | suspend such equations until they become patterns |
+| A delayed equation may stay open where its result matters (§6.1) | an error, where λProlog would show it with the answer | continue with the alternatives that remain |
 | The collector is conservative | a number that looks like a pointer may keep garbage alive | stack maps from LLVM |
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
-| A process that only computes does not give way by default | `within` cannot stop it, and others wait, unless the program is started with `--quantum` or `--workers` | preemption by default |
-| Network connections are not encrypted | `net` suits programs on one machine or in a trusted network | TLS |
+| Clauses assumed with `=>` are searched one by one | ELPI is 1.3 to 1.9 times faster on programs that use many (§5.5) | index them by their arguments |
+| TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
 | Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |

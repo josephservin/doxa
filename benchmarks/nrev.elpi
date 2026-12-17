@@ -1,0 +1,13 @@
+pred app i:list int, i:list int, o:list int.
+app [] L L.
+app [X|L] K [X|M] :- app L K M.
+pred nrev i:list int, o:list int.
+nrev [] [].
+nrev [X|L] R :- nrev L M, app M [X] R.
+pred range i:int, i:int, o:list int.
+range I N [] :- I > N, !.
+range I N [I|M] :- J is I + 1, range J N M.
+pred bench i:int, i:list int, i:int, o:int.
+bench N _ A A :- N =< 0, !.
+bench N L A S :- nrev [N|L] [X|_], B is A + X, M is N - 1, bench M L B S.
+main :- range 1 30 L, bench 500000 L 0 S, print S.

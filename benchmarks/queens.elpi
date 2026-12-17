@@ -1,0 +1,13 @@
+pred sel o:int, i:list int, o:list int.
+sel X [X|L] L.
+sel X [Y|L] [Y|M] :- sel X L M.
+pred safe i:int, i:int, i:list int.
+safe _ _ [].
+safe Q D [X|L] :- A is X + D, not (Q = A), B is X - D, not (Q = B), E is D + 1, safe Q E L.
+pred place i:list int, i:list int, o:list int.
+place [] R R.
+place [U|V] Q R :- sel X [U|V] W, safe X 1 Q, place W [X|Q] R.
+pred count i:list A, i:int, o:int.
+count [] N N.
+count [_|L] A N :- B is A + 1, count L B N.
+main :- std.findall (place [1,2,3,4,5,6,7,8,9,10,11] [] _) Ss, count Ss 0 K, print K.

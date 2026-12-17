@@ -1,4 +1,5 @@
--- F is applied to the same constant twice: not a higher-order pattern
+-- F is applied to the same constant twice: not a higher-order pattern. The
+-- equation is delayed, and nothing decides it
 module nonpattern.
 kind t  type.
 type f  t -> t -> t.

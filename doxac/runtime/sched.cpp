@@ -4,10 +4,11 @@
 // coroutine with its own C stack and trail, so it can backtrack while others
 // are suspended. Worker threads run the processes that are ready:
 //
-//   default        one worker, and control passes only when the running
-//                  process blocks or ends, in FIFO order. Deterministic.
-//   --quantum N    also after every N allocations: no process can starve the
-//                  others. Still deterministic, since allocations are.
+//   default        one worker. Control passes when the running process blocks
+//                  or ends, or after it has made 1000000 steps (allocations and
+//                  calls), in FIFO order: no process can starve the others.
+//                  Deterministic, since steps are, but for clocks and networks.
+//   --quantum N    after N steps. 0: only when the process blocks or ends.
 //   --workers N    N worker threads, each with a queue of ready processes; an
 //                  idle worker takes from the others. Not deterministic.
 //
@@ -217,7 +218,8 @@ __attribute__((noinline)) static Proc *self() {
   return Here ? Here->current : nullptr;
 }
 
-static int64_t Quantum = 0; // 0: no preemption
+static int64_t Quantum = 1000000; // 0: no preemption
+static bool TakeTurns = false;   // the enabled branches of a choice, with --quantum
 static int NumWorkers = 1;
 static bool ReportBlocked = false, ReportGc = false;
 static size_t ProcStack = (size_t)64 << 20;
@@ -430,6 +432,17 @@ extern "C" int32_t doxa_run_pending(void) {
 
 extern "C" int32_t doxa_polling = 0;
 
+// Change Busy; returns its value. With one worker, nothing can happen while a
+// process computes if the others wait for it. (The poller only wakes processes
+// that are counted, so there doxa_polling is written by the worker alone.)
+static int64_t countBusy(int64_t d) {
+  int64_t n = Busy += d;
+  if (NumWorkers == 1) {
+    doxa_polling = Quantum && n > 1;
+  }
+  return n;
+}
+
 extern "C" void doxa_poll(void) {
   if (--currentWorker()->budget < 0) {
     budgetExhausted();
@@ -532,7 +545,7 @@ static void releaseGroup(Group *G) {
 static void makeReady(Proc *P) {
   if (!P->counted) {
     P->counted = true;
-    ++Busy;
+    countBusy(1);
   }
   queueProc(P);
 }
@@ -573,7 +586,7 @@ static bool beginWait(Proc *P, bool external, bool evenCancelled = false) {
     P->dontWait = true;
     return false;
   }
-  return !external && --Busy == 0;
+  return !external && countBusy(-1) == 0;
 }
 
 static void endWait(Proc *P) {
@@ -591,6 +604,7 @@ static void endWait(Proc *P) {
 
 NoPreempt::NoPreempt() { ++self()->noPreempt; }
 NoPreempt::~NoPreempt() { --self()->noPreempt; }
+bool inCritical() { return self()->noPreempt > 0; }
 
 void budgetExhausted() {
   Proc *P = self();
@@ -708,7 +722,7 @@ static void collect(std::unique_lock<std::mutex> &L) {
     }
     Proc *P = All[i];
     for (void *R : {(void *)P->closure, (void *)P->ctx, (void *)P->tailArgs, (void *)P->trace.top, (void *)P->received,
-                    (void *)P->offers, (void *)P->scope, (void *)P->info}) {
+                    (void *)P->offers, (void *)P->scope, (void *)P->info, (void *)P->trail.delayed}) {
       heapMarkRoot(M, R);
     }
     if (P->sp) {
@@ -966,17 +980,33 @@ void closeFd(int fd) {
 // ---------------------------------------------------------------------------
 // Processes
 
+// The running process has succeeded: no delayed equation may be open. Those of a
+// parallel conjunct pass to its parent.
+static bool endSettled() {
+  if (!doxa_delayed || self()->parent) {
+    return true;
+  }
+  if (!resumeDelayed()) {
+    return false;
+  }
+  std::string s = unsolved(0, false);
+  if (!s.empty()) {
+    doxa_fatal("equations outside the higher-order pattern fragment are still open at the end:" + s);
+  }
+  return true;
+}
+
 static void procEntry() {
   Proc *P = self();
   checkCancelled();
   bool ok;
   if (P->mainProc) {
-    ok = P->mainProc(nullptr);
+    ok = P->mainProc(nullptr) && endSettled();
     if (!ok) {
       dieWith("main failed");
     }
   } else if (P->closure) {
-    ok = doxa_call_once(P->closure, nullptr, 0);
+    ok = doxa_call_once(P->closure, nullptr, 0) && endSettled();
   } else {
     ok = P->fn(P->frame) != 0;
   }
@@ -1025,7 +1055,7 @@ static Proc *newProc(size_t stackSize, Group *group) {
 }
 
 static void launch(Proc *P) {
-  ++Busy;
+  countBusy(1);
   {
     std::lock_guard<std::mutex> L(ProcsMu);
     P->id = ++ProcCounter;
@@ -1145,6 +1175,9 @@ static void joinChild(Proc *P) {
   for (TrailEntry &E : P->trail.entries) {
     Me->trail.push(E.var);
   }
+  if (P->trail.delayed && P->outcome == Outcome::Finished) {
+    joinDelayed(P->trail);
+  }
   removeProc(P);
 }
 
@@ -1163,7 +1196,9 @@ extern "C" int32_t doxa_par_join(void *handle) {
     error.swap(Me->childError);
     doxa_fatal(error);
   }
-  return ok;
+  // also its own: the conjuncts may have bound their variables
+  Me->trail.wake |= Me->trail.delayed != nullptr;
+  return ok && (!doxa_delayed || resumeDelayed());
 }
 
 static void sendLetter(doxaTerm *chan, doxaTerm *msg);
@@ -1230,6 +1265,9 @@ static void finishProc(Proc *P) {
   P->ctx = nullptr;
   P->tailArgs = nullptr;
   P->trace.top = nullptr;
+  if (!P->parent) {
+    P->trail.delayed = nullptr;
+  }
   P->offers = nullptr;
   P->received = nullptr;
   releaseGroup(P->group);
@@ -1258,7 +1296,7 @@ static void finishProc(Proc *P) {
   } else {
     removeProc(P);
   }
-  if (--Busy == 0) {
+  if (countBusy(-1) == 0) {
     quiescent();
   }
 }
@@ -1698,7 +1736,7 @@ extern "C" int32_t doxa_select(int32_t n, int32_t *kinds, doxaTerm **chans, doxa
       if (RtSeed) {
         std::lock_guard<std::mutex> L(RngMu);
         pick = Rng() % enabled.size();
-      } else if (Quantum) {
+      } else if (TakeTurns) {
         pick = P->turn++ % enabled.size();
       }
       int i = enabled[pick];
@@ -1793,7 +1831,7 @@ static void runtimeUsage(const char *Bad) {
           "bad runtime option %s\n"
           "options of every Doxa program (the others, and those after --, go to the program):\n"
           "  --seed N          choose among enabled branches at random\n"
-          "  --quantum N       preempt a process after N allocations\n"
+          "  --quantum N       preempt a process after N steps (default 1000000; 0: never)\n"
           "  --workers N       run up to N processes in parallel\n"
           "  --heap-mb N       limit the heap\n"
           "  --stack-mb N      the stack of a process (default 64; main: at least 1024)\n"
@@ -1824,6 +1862,7 @@ extern "C" int doxa_main(int argc, char **argv, doxaDirect main_proc) {
       RtSeed = (unsigned)number();
     } else if (A == "--quantum") {
       Quantum = number();
+      TakeTurns = Quantum > 0;
     } else if (A == "--workers") {
       NumWorkers = (int)std::min<long long>(std::max<long long>(number(), 1), 1024);
     } else if (A == "--heap-mb") {
@@ -1857,8 +1896,7 @@ extern "C" int doxa_main(int argc, char **argv, doxaDirect main_proc) {
   setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
   heapInit(NumWorkers);
-  // With one worker and no preemption, nothing happens while a process computes
-  doxa_polling = Quantum || NumWorkers > 1;
+  doxa_polling = NumWorkers > 1; // else see countAlive
   for (int i = 0; i < NumWorkers; ++i) {
     Machine *M = new Machine;
     M->serial = NumWorkers == 1 ? 0 : (uint64_t)(i + 1) << 48;

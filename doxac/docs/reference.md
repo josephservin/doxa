@@ -85,7 +85,7 @@ after `--`, are given by `program_args`:
 | Option | Effect |
 |---|---|
 | `--seed N` | choose at random among the enabled branches of a choice |
-| `--quantum N` | preempt a process after N steps (§13.3) |
+| `--quantum N` | preempt a process after N steps; default 1000000, 0: never (§13.3) |
 | `--workers N` | run up to N processes in parallel (§13.3) |
 | `--heap-mb N` | limit the heap |
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
@@ -277,8 +277,8 @@ This is Miller's *higher-order pattern* unification:
 - In an equation, an unbound function may be applied only to distinct
   constants that `pi` (or the abstraction being matched) introduced after
   it. The solution is then unique. Any other equation with an unbound
-  function in head position stops the program with the error `unification
-  outside the higher-order pattern fragment`; it is not delayed.
+  function in head position is *delayed*: it succeeds for now, and is tried
+  again when one of its variables is bound (see below).
 - A variable cannot be bound to a term that contains a constant of a `pi`
   inside the variable's scope: `sigma Y\ pi x\ (x = Y)` fails, and
   `pi x\ sigma Y\ (x = Y)` succeeds.
@@ -288,6 +288,29 @@ This is Miller's *higher-order pattern* unification:
   occurs only inside predicate abstractions is local to each of them.
 - A function that only builds a term prints as `x1\ app x1 k`; one that
   computes prints as `<<closure>>`.
+
+**Delayed equations.** An equation such as `F a = g a` has several solutions, so
+it waits until something else decides it:
+
+```prolog
+F a = g a, F = (x\ g x)      -- succeeds
+F a = g a, F = (x\ b)        -- fails, at the second equation
+pi x\ (F X = f x a, X = x)   -- X is now a constant of pi: F = x1\ f x1 a
+```
+
+Backtracking forgets a delayed equation. It is an error, not a wrong answer, if
+an equation is still open where its result matters:
+
+| Where | Why |
+|---|---|
+| at the end of `main`, or of a process | the equation may have no solution |
+| at the end of the condition of `if` or `->` with an alternative, or of `not` | the condition would count as true |
+| in a solution of `findall` or `solutions` | the solution would lose the equation |
+| where a clause is chosen by an argument that depends on the equation | the other clauses would not be tried |
+
+`once G` keeps open equations: they are decided later. An equation between two
+applications of unbound functions, `F a = G b`, always has a solution, so the
+first two rows do not apply to it.
 
 The formula after a nominal is always in parentheses: `@five(here(holding))`.
 `@a F` is an error ("write @a(F)"). `@(X, Y)` is the ordinary name `@` in
@@ -469,10 +492,9 @@ Doxa runtime error in process 2: the process failed
 
 - `within` and `supervise` run `G` as a process of its own, so, as with `spawn`,
   `G` cannot bind variables of the clause around it.
-- Cancelling takes effect when the process next communicates, waits or allocates
-  memory. But by default a process that only computes never gives way, so no
-  other process gets to cancel it, and `within` cannot stop it. Start the program with `--quantum N` or
-  `--workers N` if it may have to.
+- Cancelling takes effect when the process next communicates, waits or makes a
+  step, also while it only computes. With one worker the other process must first
+  get its turn, which takes a few milliseconds (§13.3).
 
 ## 9. Operators
 
@@ -762,18 +784,19 @@ instantiation error. A predicate gains most when:
 - **Processes.** Each process is a coroutine with its own stack and trail,
   not a thread of the operating system, so a program can have many thousands.
   This applies to `main`, to each `spawn`, and to each branch of `P | Q`.
-- **Scheduling.** By default exactly one process runs at a time, and control
-  passes only when the running process blocks or ends. Waiting processes are
+- **Scheduling.** By default exactly one process runs at a time. Control
+  passes when the running process blocks or ends, or when it has made 1,000,000
+  steps (allocations and calls; a few milliseconds) and another one is ready. So a
+  process that never communicates cannot starve the others. Waiting processes are
   resumed in FIFO order.
-  - With `--quantum N`, a process is also preempted after N steps
-    (allocations and calls), so one that never communicates cannot starve the others. The enabled
-    branches of a choice take turns.
+  - `--quantum N` sets the number of steps, and the enabled branches of a choice
+    then take turns. With `--quantum 0` a process runs until it blocks or ends.
   - With `--workers N`, up to N processes run in parallel on separate cores.
     Spawned processes do, and so do the branches of `P | Q` when all the
     variables they share are ground. Branches that share an unbound variable
     never run at the same time.
-- **Determinism.** Execution is deterministic with one worker, also with a
-  quantum. With a seed, the runtime picks at random among the enabled
+- **Determinism.** Execution is deterministic with one worker, whatever the
+  quantum, unless it depends on the clock or the network. With a seed, the runtime picks at random among the enabled
   branches of a choice. With several workers the order of communications can
   vary from run to run.
 - **Rendezvous.** Communication is synchronous. A sender and a receiver
@@ -1124,6 +1147,8 @@ tells why.
 | `port_of L` | the port (a function) |
 | `accept L S` | the next connection |
 | `connect Host Port S` | connect to a listener |
+| `connect_tls Host Port S` | the same, encrypted: see below |
+| `connect_tls_with Ca Host Port S`, `listen_tls Host Port Cert Key L` | with certificates of one's own |
 | `send_text S T` | send a text |
 | `receive_line S L`, `receive_text S N T` | the next line, which fails at the end of the connection; `N` bytes, or fewer at the end |
 | `send_term S X`, `receive_term S X` | send and receive a term |
@@ -1148,8 +1173,31 @@ send_all (S :: L) X R :- send_term S X R, send_all L X R.
 send_all [S1, S2] (ask 1 [2])       -- the last argument is left out
 ```
 
-Connections are neither encrypted nor authenticated. Listen on `"127.0.0.1"`
-unless other machines have to connect.
+**Encrypted connections.** `connect` and `listen` neither encrypt nor
+authenticate: with them, listen on `"127.0.0.1"` unless other machines have to
+connect. For everything else there is TLS (version 1.2 or newer). Only opening is
+different; the operations on the socket and the listener are the same:
+
+```prolog
+connect_tls "example.com" 443 S, send_text S "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n"
+
+listen_tls "" 4433 "server.pem" "server.key" L, serve_socket L answer
+connect_tls_with "server.pem" "my.server" 4433 S
+```
+
+- `connect_tls` succeeds only if the server proves with a certificate that it is
+  `Host` (a name or an address). The certificate must be vouched for by an
+  authority that the system trusts, or, with `connect_tls_with`, by a certificate
+  in the file `Ca`. There is no way to switch this off.
+- `listen_tls` takes the certificate of the server, with those that vouch for it,
+  and its key, as files in PEM format. The server does not ask clients for a
+  certificate: if it must know who they are, the program has to find out.
+- The handshake of a server takes place when the connection is first used, in the
+  process that uses it, so a slow client does not hold up the others.
+- A connection that breaks off is an error (`io_error`), not the end of the input.
+- TLS uses the OpenSSL library (version 3; on Linux also 1.1) of the computer on
+  which the program runs. It is loaded at the first use, so other programs do not need it. If it
+  is not found, set `DOXA_LIBSSL` to the file name of `libssl`.
 
 ## 15. Diagnostics
 
@@ -1166,7 +1214,8 @@ unless other machines have to connect.
 At run time:
 
 - **instantiation error**: arithmetic on an unbound variable;
-- **unification outside the higher-order pattern fragment** (§5);
+- **an equation outside the higher-order pattern fragment** that is still open where
+  its result matters (§5);
 - **an error in a process**: a message or a goal for a new process that is not
   ground, or sending on a closed channel (§8);
 - **failure of `main`**;

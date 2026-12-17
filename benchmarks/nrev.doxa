@@ -1,0 +1,12 @@
+module nrev.
+type app  list int -> list int -> list int -> o.
+app nil L L.
+app (X :: L) K (X :: M) :- app L K M.
+type nrev  list int -> list int -> o.
+nrev nil nil.
+nrev (X :: L) R :- nrev L M, app M (X :: nil) R.
+type range  int -> int -> list int -> o.
+range I N L :- ( I > N -> L = nil ; J is I + 1, L = (I :: M), range J N M ).
+type bench  int -> list int -> int -> int -> o.
+bench N L A S :- ( N =< 0 -> S = A ; nrev (N :: L) (X :: _), B is A + X, M is N - 1, bench M L B S ).
+main :- range 1 30 L, bench 500000 L 0 S, print S, nl.

@@ -28,9 +28,9 @@ check() { # name actual expected
 for f in tests/*.k tests/*.doxa examples/*.k examples/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}
+  [ "$n" = tls ] && continue # below
   if $DOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in
-    fair) args="--quantum 1000" ;;   # starves without preemption
     memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector
     *) args= ;;
     esac
@@ -48,14 +48,16 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
   again "$n" --workers 8 --quantum 100 --gc-stress
 done
 again memory --workers 4 --quantum 1000 --heap-mb 128
+again fair --quantum 1000
 again fair --workers 3
+again preempt --workers 2
 again cancel_race --workers 8
 again network --quantum 20 # preemption while a term is decoded
 again many --workers 4
@@ -65,9 +67,25 @@ again numbers --stack-mb 1 # its loops need no stack
 again matching --stack-mb 1 # nor does building a list
 again matching --quantum 50 # no --gc-stress: too slow
 again matching --workers 8 --quantum 100
+# encrypted connections, with certificates made for the occasion
+certificate() { # file host
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$1" -addext "subjectAltName=$2" \
+    -keyout "$OUT/$1.key" -out "$OUT/$1.pem" > /dev/null 2>&1
+}
+if certificate here IP:127.0.0.1 && certificate other DNS:example.invalid; then
+  $DOXAC tests/tls.doxa -o "$OUT/tls" > "$OUT/tls.out" 2>&1
+  for o in "" "--workers 8" "--workers 8 --quantum 50 --gc-stress"; do
+    # the two directions may end in any order
+    limit "$OUT/tls" "$OUT/here.pem" "$OUT/here.key" "$OUT/other.pem" "$OUT/other.key" $o 2>&1 < /dev/null |
+      sed 's/^sent received$/received sent/' > "$OUT/tls.out"
+    check "tls$(echo "$o" | tr -d ' ')" "$OUT/tls.out" tests/expected/tls.out
+  done
+else
+  echo "skipped: tls (openssl cannot make certificates)"
+fi
 $DOXAC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
 UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
-for n in patterns procs court logic faults data miller numbers; do # compiled for the debugger
+for n in patterns procs court logic faults data miller numbers delayed; do # compiled for the debugger
   f=tests/$n.doxa; [ -e "$f" ] || f=examples/$n.doxa
   if $DOXAC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null

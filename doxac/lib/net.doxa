@@ -13,6 +13,17 @@ foreign "doxa_net_port"    port_of : listener -> int.
 foreign "doxa_net_accept"  accept (in, out) semidet : listener -> socket -> o.
 foreign "doxa_net_connect" connect (in, in, out) semidet : string -> int -> socket -> o.
 
+-- Encrypted connections (TLS 1.2 or newer): the same operations on the socket and
+-- the listener. They need the OpenSSL library, which is loaded at the first use.
+-- connect_tls Host Port S: fails unless the server proves that it is Host, with a
+-- certificate that the system trusts
+type connect_tls  string -> int -> socket -> o.
+connect_tls Host Port S :- connect_tls_with "" Host Port S.
+-- connect_tls_with Ca Host Port S: that a certificate of the file Ca vouches for
+foreign "doxa_net_connect_tls" connect_tls_with (in, in, in, out) semidet : string -> string -> int -> socket -> o.
+-- listen_tls Host Port Cert Key L: the files (PEM) of the certificate and its key
+foreign "doxa_net_listen_tls"  listen_tls (in, in, in, in, out) semidet : string -> int -> string -> string -> listener -> o.
+
 foreign "doxa_net_send" send_text (in, in) semidet : socket -> string -> o.
 -- receive_line S L: fails at the end of the connection
 foreign "doxa_net_receive_line" receive_line (in, out) semidet : socket -> string -> o.

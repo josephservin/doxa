@@ -191,19 +191,29 @@ bool listToVector(doxaTerm *l, doxaVec &out) {
 
 static bool sameClosure(doxaTerm *a, doxaTerm *b);
 
+static int32_t unify(doxaTerm *a, doxaTerm *b);
+
 void bindRaw(doxaTerm *v, doxaTerm *t) {
   v->ref = t;
-  currentTrail().push(v);
+  Trail &tr = currentTrail();
+  tr.push(v);
+  if (v->arity && v->tag == T_REF) {
+    tr.wake = true;
+  }
 }
 
 extern "C" int64_t doxa_mark(void) { return currentTrail().top; }
 
 extern "C" void doxa_undo(int64_t mark) {
-  std::vector<TrailEntry> &tr = currentTrail().entries;
+  Trail &T = currentTrail();
+  std::vector<TrailEntry> &tr = T.entries;
   while (!tr.empty() && tr.back().pos >= mark) {
     doxaTerm *v = tr.back().var;
     tr.pop_back();
     v->ref = v;
+  }
+  while (T.delayed && T.delayed->pos >= mark) {
+    T.delayed = T.delayed->next;
   }
 }
 
@@ -434,12 +444,10 @@ extern "C" int32_t doxa_apply(doxaTerm *f, doxaTerm **args, int32_t n) {
 // First-order unification, extended to abstractions by Miller's higher-order
 // patterns: F(c1, ..., cn) = t, where the ci are distinct constants of pi
 // newer than F, has the most general solution F = c1\ ... cn\ t provided the
-// constants of t are visible to F or among the ci.
+// constants of t are visible to F or among the ci. An equation that is not of
+// this form is delayed.
 
-static void nonPattern(doxaTerm *a, doxaTerm *b) {
-  doxa_fatal("unification outside the higher-order pattern fragment: " + showTerm(a) + " = " + showTerm(b) +
-             "\n  (an unbound function may only be applied to distinct constants introduced by pi)");
-}
+static int32_t delay(doxaTerm *a, doxaTerm *b);
 
 struct Solver {
   doxaTerm *F;   // the unbound variable being solved
@@ -646,10 +654,7 @@ static int32_t bindVar(doxaTerm *v, doxaTerm *t) {
       if (isFunVal(t) && isEta(v, t)) {
         return 1;
       }
-      if (S.failPattern) {
-        nonPattern(v, t);
-      }
-      return 0;
+      return S.failPattern ? delay(v, t) : 0;
     }
     t = deref(t);
   }
@@ -674,11 +679,7 @@ static int32_t unifyApp(doxaTerm *a, doxaTerm *b) {
     }
     doxa_undo(mark);
   }
-  if (compareTerms(a, b) == 0) {
-    return 1;
-  }
-  nonPattern(a, b);
-  return 0;
+  return compareTerms(a, b) == 0 ? 1 : delay(a, b);
 }
 
 // The same code with the same captured arguments
@@ -705,7 +706,7 @@ static int32_t unifyFun(doxaTerm *a, doxaTerm *b) {
   }
   doxaTerm *x = applyVal(a, cs.data(), (int32_t)cs.size());
   doxaTerm *y = x ? applyVal(b, cs.data(), (int32_t)cs.size()) : nullptr;
-  return y && doxa_unify(x, y);
+  return y && unify(x, y);
 }
 
 // Predicates cannot be inspected: they are equal when they are the same code
@@ -717,7 +718,7 @@ static int32_t unifyPred(doxaTerm *a, doxaTerm *b) {
   return 1;
 }
 
-extern "C" int32_t doxa_unify(doxaTerm *a, doxaTerm *b) {
+static int32_t unify(doxaTerm *a, doxaTerm *b) {
   for (;;) {
     a = deref(a);
     b = deref(b);
@@ -758,7 +759,7 @@ extern "C" int32_t doxa_unify(doxaTerm *a, doxaTerm *b) {
         return 1;
       }
       for (int32_t i = 0; i + 1 < a->arity; ++i) {
-        if (!doxa_unify(a->args[i], b->args[i])) {
+        if (!unify(a->args[i], b->args[i])) {
           return 0;
         }
       }
@@ -775,6 +776,173 @@ extern "C" int32_t doxa_unify(doxaTerm *a, doxaTerm *b) {
       return unifyPred(a, b);
     }
     return 0;
+  }
+}
+
+// Can v be bound to t without a look inside t? (See bindVar)
+static inline bool isPlain(const doxaTerm *v, const doxaTerm *t) {
+  return v->tag == T_REF && !v->arity && t->tag >= T_INT && t->tag <= T_STRUCT && !isUndefined((doxaTerm *)t) &&
+         v->stamp >= Stamp.load(std::memory_order_relaxed);
+}
+
+extern "C" int32_t doxa_unify(doxaTerm *a, doxaTerm *b) {
+  a = deref(a);
+  b = deref(b);
+  // most equations
+  if (isPlain(a, b) || isPlain(b, a)) {
+    doxaTerm *v = a->tag == T_REF ? a : b;
+    v->ref = v == a ? b : a;
+    currentTrail().push(v);
+    return 1;
+  }
+  return unify(a, b) && (!doxa_delayed || resumeDelayed());
+}
+
+// ---------------------------------------------------------------------------
+// Delayed equations
+//
+// An equation such as F k = t or F X = t may have no solution, one, or many that
+// are not instances of one. It is kept with the trail of the process, which
+// forgets it on backtracking, and tried again when one of its variables is
+// bound: by then it may be an ordinary equation.
+//
+// The compiler relies on values that it takes for bound (infer.cpp), and an
+// equation may now succeed without binding anything. That matters where a
+// procedure commits to a clause by the constructor of an argument: it asks
+// doxa_needed first. And a condition must not be taken for true, nor a solution
+// be collected, while an equation in it is open: doxa_settled, unsolved.
+
+extern "C" int32_t doxa_delayed = 0;
+
+static void freeVars(doxaTerm *t, doxaVec &out) {
+  for (;;) {
+    t = deref(t);
+    int32_t n = 0;
+    switch (t->tag) {
+    case T_REF:
+      if (std::find(out.begin(), out.end(), t) == out.end()) {
+        out.push_back(t);
+      }
+      return;
+    case T_STRUCT:
+    case T_APP:
+      n = t->arity;
+      break;
+    case T_CLOSURE:
+      n = t->ncap;
+      break;
+    case T_LAM:
+      n = t->arity + 1;
+      break;
+    default:
+      break;
+    }
+    if (n == 0) {
+      return;
+    }
+    for (int32_t i = 0; i + 1 < n; ++i) {
+      freeVars(t->args[i], out);
+    }
+    t = t->args[n - 1];
+  }
+}
+
+static bool isOpen(const Delayed *D) { return D->solved->ref == D->solved; }
+
+// Always succeeds
+static int32_t delay(doxaTerm *a, doxaTerm *b) {
+  doxaVec vars;
+  freeVars(a, vars);
+  freeVars(b, vars);
+  Delayed *D = (Delayed *)doxa_alloc(sizeof(Delayed));
+  D->a = a;
+  D->b = b;
+  D->solved = doxa_var();
+  D->n = (int32_t)vars.size();
+  D->vars = (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * vars.size());
+  for (size_t i = 0; i < vars.size(); ++i) {
+    D->vars[i] = vars[i];
+    vars[i]->arity = 1;
+  }
+  Trail &T = currentTrail();
+  D->pos = T.top++;
+  D->next = D->open = T.delayed;
+  while (D->open && !isOpen(D->open)) {
+    D->open = D->open->open;
+  }
+  __atomic_store_n(&doxa_delayed, 1, __ATOMIC_RELAXED);
+  T.delayed = D;
+  return 1;
+}
+
+int32_t resumeDelayed() {
+  Trail *T = &currentTrail();
+  // In the middle of a unification that solves for a variable (which evaluates
+  // functions, and those unify) it is too early: the next one does it
+  while (T->wake && T->delayed && !inCritical()) {
+    T->wake = false;
+    for (Delayed *D = T->delayed; D; D = D->open) {
+      bool bound = D->n == 0;
+      for (int32_t i = 0; i < D->n && !bound; ++i) {
+        bound = D->vars[i]->ref != D->vars[i];
+      }
+      if (!bound || !isOpen(D)) {
+        continue;
+      }
+      bindRaw(D->solved, D->a);
+      if (!unify(D->a, D->b)) { // if it is delayed again, that is a new one
+        T->wake = true;
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+void joinDelayed(const Trail &child) {
+  for (Delayed *D = child.delayed; D; D = D->open) {
+    if (isOpen(D)) {
+      delay(D->a, D->b);
+      currentTrail().delayed->n = 0; // try it in any case: they may be bound already
+    }
+  }
+  Trail &T = currentTrail();
+  T.wake |= T.delayed != nullptr; // the conjuncts have bound variables
+}
+
+// Is t an application of an unbound function?
+static bool isFlex(doxaTerm *t) { return deref(t)->tag == T_APP; }
+
+// The equations delayed since mark that are still open, as a text. Without
+// all, those between two applications of unbound functions are left out: they
+// have a solution in any case.
+std::string unsolved(int64_t mark, bool all) {
+  std::string s;
+  for (Delayed *D = currentTrail().delayed; D && D->pos >= mark; D = D->open) {
+    if (isOpen(D) && (all || !isFlex(D->a) || !isFlex(D->b))) {
+      s = "\n  " + showTerm(D->a) + " = " + showTerm(D->b) + s;
+    }
+  }
+  return s;
+}
+
+extern "C" int32_t doxa_settled(int64_t mark) {
+  if (!resumeDelayed()) {
+    return 0;
+  }
+  std::string s = unsolved(mark, false);
+  if (!s.empty()) {
+    doxa_fatal("a condition depends on an equation outside the higher-order pattern fragment, which is still open:" + s);
+  }
+  return 1;
+}
+
+extern "C" void doxa_needed(doxaTerm *t) {
+  t = deref(t);
+  if (t->tag == T_REF || t->tag == T_APP) {
+    std::string s = unsolved(0, true);
+    doxa_fatal("the value of " + showTerm(t) + " is needed, but it depends on an equation outside the higher-order " +
+               "pattern fragment, which is still open:" + s);
   }
 }
 

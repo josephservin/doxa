@@ -15,8 +15,8 @@
  *   direct entry  int32_t proc_d(doxaTerm **args)  returning 1 (success) or 0.
  *
  *   Processes (the pi-calculus layer) are coroutines with their own C stack. By
- *   default exactly one runs at a time and execution is deterministic; see
- *   sched.cpp for preemption (--quantum) and parallelism (--workers).
+ *   default exactly one runs at a time, for a fixed number of steps, and
+ *   execution is deterministic; see sched.cpp (--quantum, --workers).
  *
  *   Memory is reclaimed by a conservative, non-moving mark-sweep collector
  *   (heap.cpp): pointers to terms may be kept on the C stack and in memory
@@ -55,6 +55,15 @@ doxaTerm *doxa_closure(doxaProc cps, doxaDirect direct, int32_t arity, int32_t n
 int32_t doxa_unify(doxaTerm *a, doxaTerm *b);
 int64_t doxa_mark(void);
 void doxa_undo(int64_t mark);
+/* Delayed equations (term.cpp). doxa_delayed is 0 until the first one, so that
+   code can skip these calls.
+   doxa_settled: a condition that began at mark has succeeded. 0 if an equation
+   that was delayed meanwhile has no solution; an error if that is not known.
+   doxa_needed: the compiler took t for bound, to choose a clause: an error if
+   it waits for a delayed equation */
+extern int32_t doxa_delayed;
+int32_t doxa_settled(int64_t mark);
+void doxa_needed(doxaTerm *t);
 int64_t doxa_barrier(void);
 int64_t doxa_ret_barrier(void *env); /* a continuation returning *(int64_t *)env */
 

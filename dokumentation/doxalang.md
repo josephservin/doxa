@@ -219,12 +219,13 @@ So `,` means "first this, then that", and `|` means "both at the same time".
 | `nu c\ (P \| Q)` | a private channel `c` shared only by `P` and `Q` |
 
 Each process has its own stack, and by default only one runs at a time; control
-passes when a process waits for a message or finishes. `P | Q` is therefore
+passes when a process waits for a message, finishes, or has computed for a few
+milliseconds while another one is ready. `P | Q` is therefore
 concurrency (interleaved, taking turns), and runs are deterministic and
 repeatable. Two options of the compiled program change this:
 
-- `--quantum 10000` also interrupts a process after 10000 steps, so a
-  busy process cannot starve the others (runs remain repeatable);
+- `--quantum 10000` interrupts a process after 10000 steps instead of 1,000,000
+  (runs remain repeatable), and `--quantum 0` never does;
 - `--workers 8` runs up to 8 processes at the same time, on several processor
   cores. The order of messages may then differ between runs.
 
@@ -1648,9 +1649,8 @@ the last outcome.
 Two things to know about `within`:
 
 - Like `start`, it cannot bind variables. The example sends the result on `r`.
-- By default a process gives way only when it waits. A goal that computes without
-  end is therefore never interrupted. Start the program with, say,
-  `--quantum 10000` if a time limit must also hold for computations.
+- It also stops a goal that computes without end, a few milliseconds late at
+  most, unless the program was started with `--quantum 0`.
 
 ### Streams
 
@@ -1729,8 +1729,12 @@ receiver look up what it stands for. For programs that are not written in Doxa,
 use `send_text`, `receive_line` and `receive_text`, perhaps with the module
 `json`.
 
-Connections are neither encrypted nor authenticated. Listen on `"127.0.0.1"`
-unless other machines have to connect.
+`connect` and `listen` neither encrypt nor authenticate. Listen on `"127.0.0.1"`
+unless other machines have to connect, and then use encrypted connections:
+`connect_tls Host Port S` and `listen_tls Host Port Cert Key L`, where `Cert` and
+`Key` are the files of the server's certificate and key. Everything else stays the
+same. `connect_tls` fails unless the server proves that it is `Host`. See the
+reference, §14.4.
 
 ---
 

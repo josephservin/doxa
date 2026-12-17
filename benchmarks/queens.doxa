@@ -1,0 +1,15 @@
+module queens.
+-- all solutions of the 11 queens, by choosing from a list
+type sel  A -> list A -> list A -> o.
+sel X (X :: L) L.
+sel X (Y :: L) (Y :: M) :- sel X L M.
+type safe  int -> int -> list int -> o.
+safe _ _ nil.
+safe Q D (X :: L) :- A is X + D, not (Q = A), B is X - D, not (Q = B), E is D + 1, safe Q E L.
+type place  list int -> list int -> list int -> o.
+place nil R R.
+place (U :: V) Q R :- sel X (U :: V) W, safe X 1 Q, place W (X :: Q) R.
+type count  list A -> int -> int -> o.
+count nil N N.
+count (_ :: L) A N :- B is A + 1, count L B N.
+main :- findall (place [1,2,3,4,5,6,7,8,9,10,11] nil) Ss, count Ss 0 K, print K, nl.

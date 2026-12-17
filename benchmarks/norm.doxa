@@ -1,0 +1,20 @@
+module norm.
+-- normal forms of lambda terms: 2^10 with Church numerals, 20 times
+kind tm  type.
+type app  tm -> tm -> tm.
+type abs  (tm -> tm) -> tm.
+type norm  tm -> tm -> o.
+norm (app M N) R :- norm M M1, beta M1 N R.
+norm (abs F) (abs G) :- pi x\ (norm x x => norm (F x) (G x)).
+type beta  tm -> tm -> tm -> o.
+beta M N R :- ( M = abs F -> norm (F N) R ; norm N N1, R = app M N1 ).
+type size  tm -> int -> o.
+size (app M N) K :- size M A, size N B, K is A + B + 1.
+size (abs F) K :- pi x\ (size x 1 => size (F x) A), K is A + 1.
+type num  int -> tm -> tm -> tm -> o.
+num N S Z T :- ( N = 0 -> T = Z ; M is N - 1, num M S Z U, T = app S U ).
+type church  int -> tm -> o.
+church N (abs (s\ (abs (z\ (B s z))))) :- pi s\ (pi z\ (num N s z (B s z))).
+type rep  int -> tm -> int -> int -> o.
+rep N E A S :- ( N =< 0 -> S = A ; once (norm E T), once (size T K), B is A + K, M is N - 1, rep M E B S ).
+main :- church 2 Two, church 10 N, rep 20 (app N Two) 0 S, print S, nl.

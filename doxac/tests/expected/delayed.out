@@ -1,0 +1,29 @@
+known later: g b
+refuted later: no
+becomes a pattern: f b a
+chain: g b
+g a
+g a
+backtrack: f b b
+filters: [x1\ f x1 a, x1\ f a x1]
+flexible: ok
+inside: g b
+under: g b
+condition: else
+negation: ok
+committed: g b
+committed wrong: no
+parallel: g b
+parallel wrong: no
+process: g b
+many: g b
+open condition: a condition depends on an equation outside the higher-order pattern fragment, which is still open:
+  _8 a = b
+open negation: a condition depends on an equation outside the higher-order pattern fragment, which is still open:
+  _11 a = b
+open solution: a solution depends on an equation outside the higher-order pattern fragment, which is still open:
+  _14 a = b
+open end: equations outside the higher-order pattern fragment are still open at the end:
+  _19 a = b
+needed: the value of _22 a is needed, but it depends on an equation outside the higher-order pattern fragment, which is still open:
+  _22 a = g b

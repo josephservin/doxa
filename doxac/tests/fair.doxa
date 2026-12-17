@@ -1,5 +1,5 @@
--- A process that never communicates must not starve the others when
--- preemption is on (run with --quantum; see tests/run.sh).
+-- Processes that never communicate must not starve the others (tests/run.sh also
+-- runs this with --quantum and --workers; see preempt.doxa too).
 module fair.
 
 type spin  int -> o.

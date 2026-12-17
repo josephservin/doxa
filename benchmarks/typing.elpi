@@ -1,0 +1,17 @@
+kind tm type.
+type app tm -> tm -> tm.
+type abs (tm -> tm) -> tm.
+kind ty type.
+type arr ty -> ty -> ty.
+pred typeof i:tm, o:ty.
+typeof (app M N) B :- typeof M (arr A B), typeof N A.
+typeof (abs F) (arr A B) :- pi x\ (typeof x A => typeof (F x) B).
+pred term i:int, i:tm, o:tm.
+term 0 U U :- !.
+term N U (abs (f\ (B f))) :- M is N - 1, pi f\ (term M (app f U) (B f)).
+pred once-typeof i:tm, o:ty.
+once-typeof E T :- typeof E T, !.
+pred rep i:int, i:tm, i:int, o:int.
+rep N _ A A :- N =< 0, !.
+rep N E A S :- once-typeof E (arr _ _), B is A + 1, M is N - 1, rep M E B S.
+main :- term 60 (abs (y\ y)) T, rep 3000 T 0 S, print S.

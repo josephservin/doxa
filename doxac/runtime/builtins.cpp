@@ -453,17 +453,27 @@ DOXA_FN doxa_str_sub(doxaTerm **a) {
 struct Collect {
   doxaTerm *var;
   doxaVec sols;
+  int64_t mark;
 };
 
 static int64_t collect(void *env) {
   Collect *c = (Collect *)env;
+  if (doxa_delayed) {
+    if (!resumeDelayed()) {
+      return 0;
+    }
+    std::string s = unsolved(c->mark, true);
+    if (!s.empty()) {
+      doxa_fatal("a solution depends on an equation outside the higher-order pattern fragment, which is still open:" + s);
+    }
+  }
   c->sols.push_back(copyTerm(c->var));
   return 0; // ask for more solutions
 }
 
 static doxaVec allSolutions(doxaTerm *closure) {
-  Collect c{doxa_var(), {}};
   int64_t m = doxa_mark();
+  Collect c{doxa_var(), {}, m};
   doxaCont k = {collect, &c};
   doxaTerm *arg[1] = {c.var};
   int64_t s = doxa_call(closure, arg, 1, &k);

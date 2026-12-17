@@ -1,3 +1,4 @@
-Doxa runtime error: unification outside the higher-order pattern fragment: _1 c1 c1 = f c1 c1
-  (an unbound function may only be applied to distinct constants introduced by pi)
+_1 a a
+Doxa runtime error: equations outside the higher-order pattern fragment are still open at the end:
+  _1 c1 c1 = f c1 c1
 exit status 1

@@ -1,6 +1,7 @@
 // Connections: the standard input, and TCP (lib/net.doxa). A process that
-// waits for data does not hold a worker (waitFd).
+// waits for data does not hold a worker (waitFd). Encrypted connections: tls.cpp
 #include "rt.h"
+#include "tls.h"
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -23,6 +24,11 @@ struct Conn {
   doxaTerm *writing;  // one process at a time reads, and one writes
   std::string *input; // received, but not yet read
   bool eof;
+  // Encrypted, which never changes; then a socket has tls and a listener has
+  // context, until it is closed. Both are used with the lock.
+  bool secure;
+  Tls *tls;
+  TlsContext *context;
 };
 
 static const size_t MaxMessage = (size_t)256 << 20;
@@ -73,8 +79,46 @@ static bool waitConn(Conn *C, bool write) {
   return !C->closed && waitFd(C->fd, write, &C->closed) && !C->closed;
 }
 
+// The same for an encrypted connection, which may have to send before it can
+// receive, and may hold data that has been received already
+static bool fillTls(Conn *C, std::string &error) {
+  char buf[16384];
+  for (;;) {
+    TlsWant want;
+    size_t n = 0;
+    {
+      std::lock_guard<SpinLock> G(C->lock);
+      want = C->closed ? TlsWant::Closed : tlsRead(C->tls, buf, sizeof buf, n, error);
+    }
+    switch (want) {
+    case TlsWant::Nothing:
+      C->input->append(buf, n);
+      return true;
+    case TlsWant::Read:
+    case TlsWant::Write:
+      if (!waitConn(C, want == TlsWant::Write)) {
+        error = C->closed ? "the connection is closed" : "end of input";
+        return false;
+      }
+      break;
+    case TlsWant::End:
+      C->eof = true;
+      error = "end of input";
+      return false;
+    case TlsWant::Closed:
+      error = "the connection is closed";
+      return false;
+    case TlsWant::Error:
+      return false;
+    }
+  }
+}
+
 // Receive more. false: at the end, or an error
 static bool fill(Conn *C, std::string &error) {
+  if (C->secure && !C->eof) {
+    return fillTls(C, error);
+  }
   if (C->eof || !waitConn(C, false)) {
     error = C->closed ? "the connection is closed" : "end of input";
     return false;
@@ -111,7 +155,8 @@ template <class F> static int32_t receive(Conn *C, F take) {
   lockChan(C->reading);
   std::string error;
   bool ok, more = true;
-  while (!(ok = take(*C->input, !more, error)) && more && error.empty()) {
+  // not `ended` after an error: what has arrived may be cut off
+  while (!(ok = take(*C->input, C->eof, error)) && more && error.empty()) {
     more = fill(C, error);
     if (!more && C->eof) {
       error.clear();
@@ -174,14 +219,18 @@ static void prepare(int fd) {
   fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
-static doxaTerm *newSocket(int fd, HandleKind kind) {
+static doxaTerm *newSocket(int fd, HandleKind kind, Tls *tls = nullptr, TlsContext *context = nullptr) {
   static std::atomic<int64_t> Counter{0};
   prepare(fd);
   if (kind == HD_SOCKET) {
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
   }
-  return newHandle(kind, ++Counter, newConn(fd));
+  Conn *C = newConn(fd);
+  C->secure = tls || context;
+  C->tls = tls;
+  C->context = context;
+  return newHandle(kind, ++Counter, C);
 }
 
 struct Addresses {
@@ -212,12 +261,12 @@ static bool lookUp(const std::string &host, int64_t port, bool passive, Addresse
 }
 
 // listen Host Port L; Host "" is every address of this machine
-extern "C" int32_t doxa_net_listen(doxaTerm **a) {
-  std::string host = strArg(a[0]), error;
+// A listener, or -1
+static int listenAt(const std::string &host, int64_t port, std::string &error) {
   int fd = -1;
   {
     Addresses A;
-    if (lookUp(host, intArg(a[1]), true, A, error)) {
+    if (lookUp(host, port, true, A, error)) {
       for (addrinfo *i = A.list; i && fd < 0; i = i->ai_next) {
         fd = socket(i->ai_family, i->ai_socktype, i->ai_protocol);
         int one = 1;
@@ -234,10 +283,28 @@ extern "C" int32_t doxa_net_listen(doxaTerm **a) {
       }
     }
   }
+  return fd;
+}
+
+extern "C" int32_t doxa_net_listen(doxaTerm **a) {
+  std::string host = strArg(a[0]), error;
+  int fd = listenAt(host, intArg(a[1]), error);
+  return fd < 0 ? ioFail("listen: " + error) : doxa_unify(a[2], newSocket(fd, HD_LISTENER));
+}
+
+// listen_tls Host Port Certificate Key L: the files of the server's certificate,
+// followed by those that vouch for it, and of its key
+extern "C" int32_t doxa_net_listen_tls(doxaTerm **a) {
+  std::string host = strArg(a[0]), error;
+  TlsContext *context = tlsServerContext(strArg(a[2]), strArg(a[3]), error);
+  int fd = context ? listenAt(host, intArg(a[1]), error) : -1;
   if (fd < 0) {
-    return ioFail("listen: " + error);
+    if (context) {
+      tlsFreeContext(context);
+    }
+    return ioFail("listen_tls: " + error);
   }
-  return doxa_unify(a[2], newSocket(fd, HD_LISTENER));
+  return doxa_unify(a[4], newSocket(fd, HD_LISTENER, nullptr, context));
 }
 
 // port L P: the port, e.g. the one chosen by the system for port 0
@@ -270,7 +337,22 @@ extern "C" int32_t doxa_net_accept(doxaTerm **a) {
       }
     }
     if (fd >= 0) {
-      return doxa_unify(a[1], newSocket(fd, HD_SOCKET));
+      prepare(fd);
+      Tls *tls = nullptr;
+      if (C->secure) {
+        // only prepared here: the handshake takes place when the connection is
+        // used, so a slow client does not hold up the others
+        std::string error = "the listener is closed";
+        {
+          std::lock_guard<SpinLock> G(C->lock);
+          tls = C->closed ? nullptr : tlsAccept(C->context, fd, error);
+        }
+        if (!tls) {
+          close(fd);
+          return ioFail("accept: " + error);
+        }
+      }
+      return doxa_unify(a[1], newSocket(fd, HD_SOCKET, tls));
     }
     gcSafepoint(false); // ends here if it has been cancelled
     if (C->closed) {
@@ -282,12 +364,12 @@ extern "C" int32_t doxa_net_accept(doxaTerm **a) {
   }
 }
 
-extern "C" int32_t doxa_net_connect(doxaTerm **a) {
-  std::string host = strArg(a[0]), error = "no address";
-  int64_t port = intArg(a[1]);
+// A connection to host, or -1
+static int dial(const std::string &host, int64_t port, std::string &error) {
   Addresses A;
+  error = "no address";
   if (!lookUp(host, port, false, A, error)) {
-    return ioFail("connect: " + error);
+    return -1;
   }
   for (addrinfo *i = A.list; i; i = i->ai_next) {
     int fd = socket(i->ai_family, i->ai_socktype, i->ai_protocol);
@@ -307,12 +389,23 @@ extern "C" int32_t doxa_net_connect(doxaTerm **a) {
       }
     }
     if (!e) {
-      return doxa_unify(a[2], newSocket(fd, HD_SOCKET));
+      return fd;
     }
     close(fd);
     error = strerror(e);
   }
+  return -1;
+}
+
+static int32_t connectFailed(const std::string &host, int64_t port, const std::string &error) {
   return ioFail("connect " + host + " " + std::to_string(port) + ": " + error);
+}
+
+extern "C" int32_t doxa_net_connect(doxaTerm **a) {
+  std::string host = strArg(a[0]), error;
+  int64_t port = intArg(a[1]);
+  int fd = dial(host, port, error);
+  return fd < 0 ? connectFailed(host, port, error) : doxa_unify(a[2], newSocket(fd, HD_SOCKET));
 }
 
 static void closeConn(Conn *C) {
@@ -320,6 +413,14 @@ static void closeConn(Conn *C) {
   {
     std::lock_guard<SpinLock> G(C->lock);
     was = C->closed.exchange(true);
+    if (!was && C->tls) {
+      tlsClose(C->tls);
+      C->tls = nullptr;
+    }
+    if (!was && C->context) {
+      tlsFreeContext(C->context);
+      C->context = nullptr;
+    }
   }
   if (!was) {
     closeFd(C->fd); // processes that wait for it find it closed
@@ -333,19 +434,29 @@ static int32_t sendAll(Conn *C, const std::string &s) {
   while (at < s.size() && error.empty()) {
     ssize_t n = -1;
     int e = EPIPE;
+    bool toWrite = true;
     {
       std::lock_guard<SpinLock> G(C->lock);
-      if (!C->closed) {
+      if (!C->closed && C->secure) {
+        size_t done = 0;
+        TlsWant want = tlsWrite(C->tls, s.data() + at, s.size() - at, done, error);
+        n = want == TlsWant::Nothing ? (ssize_t)done : -1;
+        e = EAGAIN;
+        toWrite = want != TlsWant::Read;
+      } else if (!C->closed) {
         n = write(C->fd, s.data() + at, s.size() - at);
         e = errno;
       }
+    }
+    if (!error.empty()) {
+      break;
     }
     if (n >= 0) {
       at += (size_t)n;
     } else if (C->closed) {
       error = "the connection is closed";
     } else if (e == EAGAIN) {
-      if (!waitConn(C, true) && !C->closed) {
+      if (!waitConn(C, toWrite) && !C->closed) {
         // cancelled in the middle of a message: the rest would be misread
         closeConn(C);
         error = "cancelled";
@@ -356,6 +467,40 @@ static int32_t sendAll(Conn *C, const std::string &s) {
   }
   unlockChan(C->writing);
   return error.empty() ? 1 : ioFail("send: " + error);
+}
+
+// connect_tls_with Ca Host Port S. Ca: a file with the certificates to trust,
+// or "" for those that the system trusts
+extern "C" int32_t doxa_net_connect_tls(doxaTerm **a) {
+  std::string ca = strArg(a[0]), host = strArg(a[1]), error;
+  int64_t port = intArg(a[2]);
+  TlsContext *context = tlsClientContext(ca, error);
+  if (!context) {
+    return ioFail("connect_tls: " + error);
+  }
+  int fd = dial(host, port, error);
+  Tls *tls = fd < 0 ? nullptr : tlsConnect(context, fd, host, error);
+  tlsFreeContext(context); // tls keeps what it needs
+  if (!tls) {
+    if (fd >= 0) {
+      close(fd);
+    }
+    return connectFailed(host, port, error);
+  }
+  doxaTerm *S = newSocket(fd, HD_SOCKET, tls);
+  Conn *C = (Conn *)S->name;
+  for (;;) { // nobody else has the connection
+    TlsWant want = tlsHandshake(tls, error);
+    if (want == TlsWant::Nothing) {
+      return doxa_unify(a[3], S);
+    }
+    bool cancelled = want != TlsWant::Error && !waitConn(C, want == TlsWant::Write);
+    if (want == TlsWant::Error || cancelled) {
+      closeConn(C);
+      gcSafepoint(false); // ends here if it has been cancelled
+      return connectFailed(host, port, cancelled ? "cancelled" : error);
+    }
+  }
 }
 
 extern "C" int32_t doxa_net_send(doxaTerm **a) { return sendAll(connArg(a[0], HD_SOCKET), strArg(a[1])); }
