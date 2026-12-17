@@ -958,7 +958,8 @@ The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
 | `cl` | Cohen and Levesque's Happ, AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record` |
 | `hybrid` | nominals and @ over timelines: `hsat`, `at_moment`, `bel_at` ($\mathrm{Bel}_g^t$), `well_named`, `run_timeline` |
 | `kelsen` | legal orders: `norm`, `valid`, `validity_chain`, `connections`, `precedes`, `prevailing`, `antinomy`, `is_obliged`, `is_permitted`, `is_forbidden` (with OS1: Op ≡ ¬P¬p), `complies`, `lawful_actions`, `allowed_in`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model`, `joint_kelsen_model` |
-| `ihl` | intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`. Multi-agent models: `mkstate`, labelled transitions `iedge`, epistemic relations `ieq`, and the formulas `ibox_act`/`idia_act` ([g:a], ⟨g:a⟩), `ibox_ag`/`idia_ag`, `iknow`, `iep_dia`. Communication as refinement: `comm_step`, `comm_ihl_model` |
+| `ihl` | intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`. Multi-agent models: `mkstate`, labelled transitions `iedge`, epistemic relations `ieq`, and the formulas `ibox_act`/`idia_act` ([g:a], ⟨g:a⟩), `ibox_ag`/`idia_ag`, `iknow`, `iep_dia`. Communication as refinement: `comm_step`, `comm_ihl_model`, `comm_problems` |
+| `conversation` | the steps of a model from the messages that agents received: `recorder`, `serve_recorded`, `recorded`, `claim`, `comm_steps` (§14.1) |
 
 The manual has a chapter on each library:
 
@@ -1039,22 +1040,54 @@ comm_ihl_model(InitS, Worlds, Edges, Val, Obs, Steps, Noms, M)
   valuation `Val` and no `Same` pairs;
 - at each state, `ieq(Ag, D, E)` for D ≠ E exactly when D and E agree on
   every proposition Ag observes there (`build_ieqs`);
-- at `Next`, the `Prop` of `comm_step(Next, Sender, Receiver, Prop)` is
-  added to what `Receiver` observes.
+- an agent that speaks or hears but is not in `Obs` observes nothing;
+- an agent says only what it knows. So `comm_step(Next, Sender, Receiver, Prop)`
+  can happen just in the worlds where $K_{\mathit{Sender}}$ `Prop` holds before the
+  step, and at `Next` the receiver tells these worlds from the others. When
+  the sender can tell at every world whether `Prop` holds, they are the
+  worlds where `Prop` holds. The receiver never learns more than the sender
+  knew;
+- if the sender knows `Prop` in no world, there is no model:
+  `comm_ihl_model` fails.
 
 So $\approx_{\mathit{Receiver}}$ can only shrink along ≤, and $K_{\mathit{Ag}}$
 F, once true, stays true. `ihl_problems` checks that edges grow along ≤
 (covariant) and that indistinguishability only shrinks (contravariant).
 
+```prolog
+comm_problems(D, Worlds, Val, Obs, Steps, Ps)
+```
+
+`Ps` are the steps, in words, whose sender does not know what it says when
+`D` is the actual world. It also explains why `comm_ihl_model` has failed.
+With `Ps = []`, the whole conversation can have taken place in `D`.
+
+**From messages to steps.** The module `conversation` builds the steps from
+the messages that agents received on their channels:
+
+| Predicate | Meaning |
+|---|---|
+| `recorder(Rec)` | start a recorder that listens on the channel `Rec` |
+| `serve_recorded(Rec, Reads, H, K, Inbox)` | as `serve_agent(H, K, Inbox)`, and note the claims among the messages. For an agent block `a`, `H` is `a_handle` and `K` comes from `a(K)` |
+| `Reads(Msg, Sender, Prop)` | written by the program: the claim that `Msg` makes, and who makes it. If it fails, `Msg` is not a claim and is not noted |
+| `claim(P, C, Prop)` | the name of the claim that P has certainty C: `"p"` if C > 0, `"not_p"` if C < 0; fails if C = 0 |
+| `recorded(Rec, Hs)` | what has been heard so far, the oldest first: `heard(Sender, Receiver, Prop)` |
+| `comm_steps(Hs, Steps)` | the steps; the state after the n-th message is `"message n"` |
+
+The receiver notes a message when it gets it, before its handler runs. So a message
+that nobody received is not in the record, and a message comes after those that
+led to it, also with several workers. Messages that do not depend on each
+other may be recorded in either order.
+
 Notes:
 
-- `Sender` is not used: the model does not require the sender to know
-  `Prop`.
+- The sender is the one that the message names: `Reads` takes it from the
+  message, so a message type needs a field for it.
 - A step passes a proposition only; edges and valuation are unchanged.
   Beliefs and intentions of agents change in the module `agents`
   (`set_belief`, `drop`, `intend`).
-- Messages on channels are not turned into `comm_step`s; a program that
-  wants both builds the steps itself.
+- `comm_problems` compares what was said with `Obs` and `Val`, not with the
+  beliefs of the agents: an agent may believe, and say, what is false.
 - Inside an agent block `intend` is a keyword; call the library predicate
   through a wrapper defined outside the block.
 
@@ -1064,12 +1097,13 @@ Example ([case_study/conference.doxa](../../case_study/conference.doxa)):
 comm_ihl_model "before" ["w_malice", "w_innocent"] []
     [pr "malice" "w_malice", pr "not_malice" "w_innocent"]
     [pr "trollope" ["malice"], pr "livingston" []]
-    [comm_step "conference" "trollope" "livingston" "malice"]
+    [comm_step "message 1" "trollope" "livingston" "malice"]
     [pr "actual" "w_malice"] M
 ```
 
 `iknow "livingston" (iprop "malice")` fails at `before` (Livingston cannot
-tell the two worlds apart) and holds at `conference`; `ihl_problems M []`.
+tell the two worlds apart) and holds at `message 1`; `ihl_problems M []`. The
+program does not write the step: it comes from the message that Livingston received.
 
 ### 14.2 Maps and arrays
 

@@ -1,0 +1,22 @@
+1. A sender who knows the proposition in some worlds only
+  start, w1: K_ann rain                                      yes
+  start, w2: K_ann rain                                      no
+  start, w1: K_bob rain                                      no
+  told, w1: K_bob rain                                       yes
+  told, w2: K_bob rain                                       no
+  told, w1: K_bob thunder                                    yes
+2. The problems, when the world is w1, and when it is w2
+  no problems
+  told: ann tells bob rain, which it does not know at w2
+3. A sender who knows nothing cannot speak, until it is told
+  there is a model                                           no
+  a: bob tells ann rain, which it knows in no world
+  b, w2: K_ann rain                                          no
+  c, w2: K_ann rain                                          yes
+4. Agents that Obs does not mention observe nothing
+  start, w1: K_dan rain                                      no
+  told, w1: K_dan rain                                       yes
+  no problems
+5. Every conversation of up to three messages
+  1884 conversations, 316 have a model, 316 of these are sound
+  1717 are honest in no world

@@ -341,16 +341,33 @@ The builder `comm_ihl_model` makes such a model from data:
 - each agent g has a set $\mathit{Obs}(g)$ of observed propositions;
 - $w \approx_{s,g} w'$ holds exactly when w and w′ agree on every
   proposition in $\mathit{Obs}(g)$ at s (`build_ieqs`);
-- a step `comm_step(t, sender, receiver, p)` makes a state t ≥ s in which p
-  joins $\mathit{Obs}(\mathit{receiver})$, and $\approx$ is rebuilt.
+- a step `comm_step(t, a, b, p)` makes a state t ≥ s. An agent says only what
+  it knows, so the message can be sent just in the worlds
+  $D = \{w \mid s, w \models K_a\,p\}$, and b learns whether the actual world
+  is one of them: $w \approx_{t,b} w'$ holds when $w \approx_{s,b} w'$ and
+  $w \in D \iff w' \in D$. If D is empty there is no model.
+
+This has three consequences. After the step, b knows p in every world of D. Since D
+is a union of classes of $\approx_{s,a}$, b learns no more than a and b knew
+together: ${\approx_{s,a}} \cap {\approx_{s,b}} \subseteq {\approx_{t,b}}$. And when
+a knows everywhere whether p holds, D is the set of p-worlds. `comm_test` checks the first two with the model checker for all 1,884
+conversations of up to three messages between three agents; the 316 that are
+possible have a model, and all of them satisfy both. `comm_problems` reports the steps that
+cannot have been sent in a given actual world.
+
+The steps can be derived from a run. In the module `conversation`, an agent notes
+each claim when it receives it, before its handler runs, on the channel of a recorder.
+The send to the recorder is synchronous, so if receiving m leads to
+sending m′, m is recorded before m′, whatever the scheduler does. The record is
+one linearisation of the causal order of the messages, and an honest relay
+(a tells b, then b tells c) is never recorded in the wrong order.
 
 $K_g\,\varphi$ holds at (s, w) when $\varphi$ holds at (t, w′) for every
 t ≥ s and every $w' \approx_{t,g} w$ (`iknow`). Since $\approx$ only shrinks,
 knowledge only grows. All agents share the worlds: communication does not
 give an agent access to another agent's worlds; it removes the receiver's
-uncertainty between worlds both already have. The sender is not checked
-(it need not know p), and only a proposition passes: transitions, decisions
-and values are unchanged.
+uncertainty between worlds both already have. Only a proposition passes:
+transitions, decisions and values are unchanged.
 
 **Model blocks** declare such models directly. A state that `extends`
 another inherits all its worlds and relations, so monotonicity holds by
@@ -969,7 +986,8 @@ libraries).
 | `cl` | 105 | Cohen and Levesque |
 | `hybrid` | 77 | nominals and time |
 | `kelsen` | 377 | legal orders, O/P/F, OS1, $\mathcal{K}$, joint models |
-| `ihl` | 305 | IHL model checking, multi-agent models, communication |
+| `ihl` | 377 | IHL model checking, multi-agent models, communication |
+| `conversation` | 58 | the steps of a model from the messages agents received |
 
 ## 8. Case studies
 
@@ -1139,26 +1157,26 @@ the current language and libraries model communication between judges:
 - Livingston, with no view on malice, adopts Trollope's: `set_belief`,
   then `drop` of its intention to find for the defendant and a new
   intention to find for the plaintiff;
-- the same exchange as an IHL model, with one `comm_step` from Trollope to
-  Livingston.
+- the same exchange as an IHL model, whose `comm_step` from Trollope to
+  Livingston is derived from the message that Livingston received.
 
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
   livingston after : certainty of malice 1.0, intentions [intention "forPlaintiff" ["findPlaintiff"]]
+  heard: [heard "trollope" "livingston" "malice"]
   IHL model: 0 problems
   at before: K_livingston malice = no
-  at conference: K_livingston malice = yes
+  at message 1: K_livingston malice = yes
 ```
 
 | State | Livingston observes | Livingston tells `w_malice` from `w_innocent` | $K_{\mathit{livingston}}$ malice |
 |---|---|---|---|
 | before | nothing | no | no |
-| conference | malice | yes | yes |
+| message 1 | that Trollope knows malice | yes | yes |
 
 The modeller must still write the persuasion rule (when a judge changes its
 view), fix the protocol order (synchronous sends between two judges at the
-same moment deadlock), and link the two layers: nothing turns π-calculus
-messages into `comm_step`s. A communicating hearing in `pierson_post.doxa`
+same moment deadlock), and say what the judges know at the start. A communicating hearing in `pierson_post.doxa`
 would fill the empty `ieq` field, for instance with `comm_ihl_model`;
 keeping the edges $\prec$ would keep the paper's decisions. It is a
 possible scenario, not implemented.
@@ -1167,7 +1185,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 124 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 160 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -1286,8 +1304,7 @@ cancellation.
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |
 | Judges in *Pierson* share arguments, not beliefs | hearing an argument never changes what a judge believes | belief revision from testimony, e.g. `comm_step` refinement in the hearing |
-| `comm_step` does not check the sender | a model may let an agent communicate what it does not know | require $K_{\mathit{sender}}\,p$ before the step |
-| π-calculus messages and `comm_step`s are separate | the IHL model of a conversation is written by hand | record the messages and build the steps from the record |
+| What agents know at the start of a conversation is written by hand | `Worlds`, `Val` and `Obs` may not agree with the agents' beliefs | derive them from the agents, with a place for false beliefs |
 | The proofs are about models | the step from model to code is not verified | extend the models to `pi`, `=>` and cancellation; relate them to the generated LLVM code |
 
 ## References

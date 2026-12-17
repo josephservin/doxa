@@ -1,0 +1,24 @@
+  heard "ann" "bob" "rain"
+  heard "bob" "cem" "rain"
+  heard "ann" "cem" "not_thunder"
+  comm_step "message 1" "ann" "bob" "rain"
+  comm_step "message 2" "bob" "cem" "rain"
+  comm_step "message 3" "ann" "cem" "not_thunder"
+  no problems
+  no problems
+  start, wet: K_bob rain                                     no
+  start, wet: K_cem rain                                     no
+  start, wet: K_cem not_thunder                              no
+  message 1, wet: K_bob rain                                 yes
+  message 1, wet: K_cem rain                                 no
+  message 1, wet: K_cem not_thunder                          no
+  message 2, wet: K_bob rain                                 yes
+  message 2, wet: K_cem rain                                 yes
+  message 2, wet: K_cem not_thunder                          no
+  message 3, wet: K_bob rain                                 yes
+  message 3, wet: K_cem rain                                 yes
+  message 3, wet: K_cem not_thunder                          yes
+then
+  heard "eve" "ann" "rain"
+  heard "ann" "bob" "rain"
+  heard "bob" "cem" "rain"

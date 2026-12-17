@@ -926,7 +926,7 @@ Yes. The language and its libraries already have every part needed:
 | Draft opinions answering each other | messages that carry rulings or argument lists; a judge's handler (`on(Msg, K, K1)`) answers with its own |
 | Changing beliefs | `set_belief` on the belief list, then the agent's new knowledge `K1` returned by the handler; `perform` (effects of an action); KARO's `revise` step |
 | Changing desires and intentions | `adopt` (a derived desire), `intend`, `drop`, `deliberate` (library `agents`); Bratman's reconsideration (library `bratman`) |
-| Communication inside the IHL model | per-agent epistemic relations `ieq`; knowledge `iknow(agent, F)`; `comm_step(state, sender, receiver, p)` and `comm_ihl_model`, where a message moves to a higher state in which the receiver knows more. `ihl_problems` checks that knowledge only grows along ≤. |
+| Communication inside the IHL model | per-agent epistemic relations `ieq`; knowledge `iknow(agent, F)`; `comm_step(state, sender, receiver, p)` and `comm_ihl_model`, where a message moves to a higher state in which the receiver knows more, and the sender must know what it says. `ihl_problems` checks that knowledge only grows along ≤. |
 | A shared world in which one agent's act affects the others | `joint_kelsen_model` (library `kelsen`) |
 
 **A test.** [conference.doxa](conference.doxa) is a separate sketch, not part of
@@ -940,17 +940,19 @@ Yes. The language and its libraries already have every part needed:
 - Livingston's handler applies a persuasion rule written in the program: a
   judge with no view adopts a colleague's view. It changes its belief with
   `set_belief`, then reconsiders its intention with `drop` and `intend`.
-- The same exchange is then built as an IHL model with `comm_ihl_model` and
-  one `comm_step` from Trollope to Livingston.
+- The same exchange is then built as an IHL model with `comm_ihl_model`. Its
+  `comm_step` from Trollope to Livingston is derived from the message that
+  Livingston received (library `conversation`).
 
 Its output (`../doxac/build/doxac conference.doxa --run`):
 
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
   livingston after : certainty of malice 1.0, intentions [intention "forPlaintiff" ["findPlaintiff"]]
+  heard: [heard "trollope" "livingston" "malice"]
   IHL model: 0 problems
   at before: K_livingston malice = no
-  at conference: K_livingston malice = yes
+  at message 1: K_livingston malice = yes
 ```
 
 **What the modeller must still write.** Doxa provides the means, not the
@@ -962,9 +964,9 @@ rules:
   to each other at the same moment both wait, and the runtime stops with a
   deadlock error. The protocol has to fix who speaks when, as the court
   process does in `pierson_post.doxa`.
-- **Linking the two layers.** The IHL model is built from data. Nothing
-  turns the π-calculus messages into `comm_step`s automatically: the program
-  has to record each message and build the steps from the record.
+- **What a message claims.** The library records the messages and derives the
+  steps, but the program must say which messages are claims and who makes them
+  (`reads`), and what each judge knows at the start (`Obs`).
 - **The comparison with the paper.** If a conference lets judges change
   their beliefs, their decisions can differ from Atkinson & Bench-Capon's,
   which the present checks compare against.
@@ -996,17 +998,18 @@ agent label, so it is no judge's access to anything. The order $\le$ between
 states is also shared by all judges. In this case study it is the order of
 the norms, not a sequence of communication steps.
 
-**How communication works: `comm_ihl_model`** (`ihl.doxa`, lines 196--257). It
+**How communication works: `comm_ihl_model`** (`ihl.doxa`, lines 190--329). It
 works on $\approx$, not on $\prec$:
 
 1. Each agent has a set of observed propositions (`Obs`), for example
    `trollope: [malice]` and `livingston: []`.
-2. $\approx$ is computed from that set (`build_ieqs`, line 213): D
+2. $\approx$ is computed from that set (`build_ieqs`, line 220): D
    $\approx_{\mathit{Ag}}$ E holds exactly when D and E agree on every proposition Ag
-   observes (`agree_on_props`, line 207).
+   observes (`agree_on_props`, line 213).
 3. A `comm_step(Next, Sender, Receiver, Prop)` makes a new, later state
-   (`build_comm_states`, line 239). There Prop joins the Receiver's observed
-   set and $\approx$ is rebuilt. The Receiver's $\approx$ can only shrink, so
+   (`build_comm_states`, line 286). It can happen only in the worlds where the
+   Sender knows Prop (`comm_known`); there the Receiver tells these worlds
+   from the others, and $\approx$ is rebuilt. The Receiver's $\approx$ can only shrink, so
    its knowledge can only grow. `ihl_problems` checks that the model still
    satisfies the conditions of an IHL model.
 
@@ -1015,7 +1018,7 @@ In `conference.doxa`:
 | State | Livingston observes | Can Livingston tell `w_malice` from `w_innocent`? | $K_{\mathit{livingston}}$ malice |
 |---|---|---|---|
 | before | nothing | no (the two worlds are $\approx$) | no |
-| conference | malice | yes (the worlds differ on malice) | yes |
+| message 1 | that Trollope knows malice | yes (Trollope knows malice only in `w_malice`) | yes |
 
 Livingston does not enter Trollope's world. Both judges look at the same two
 worlds throughout; the communication removes Livingston's uncertainty between
@@ -1023,17 +1026,17 @@ them.
 
 **Limits of this mechanism.**
 
-- **The sender is not checked.** `build_comm_states` ignores the Sender
-  (`_Sender`). The model neither requires the sender to know Prop nor records
-  who said it. A rule such as "a judge may send Prop only if it knows Prop"
-  would have to be added.
+- **Knowledge, not belief.** A judge may send Prop only if it knows Prop:
+  otherwise `comm_ihl_model` fails, or `comm_problems` reports the step. A
+  judge with a false belief can still send it on a channel, and the model
+  cannot then describe the conversation.
 - **Only a proposition passes.** The Receiver learns to tell worlds apart by
   Prop. Its action edges $\prec$, decisions and values do not change. Those
   changes belong to the agent layer (`set_belief`, `drop`, `intend`), which
   `conference.doxa` runs separately.
-- **The two layers are not linked.** The π-calculus message `il ! confer ...`
-  and the `comm_step` in `conference.doxa` describe the same event, but each is
-  written by hand. Nothing derives one from the other.
+- **The start is written by hand.** The steps come from the π-calculus messages
+  that the judges received, but the worlds, the valuation and what each judge
+  observes at first do not come from the judges' beliefs.
 
 **What a communicating hearing would need.** The judges of `pierson_post.doxa`
 could communicate inside its model by filling the empty `ieq` field (now

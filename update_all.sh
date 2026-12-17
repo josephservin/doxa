@@ -79,7 +79,7 @@ if [ $do_tests = 1 ]; then
   if doxac/build/doxac case_study/conference.doxa -o case_study/build/conference > "$logf" 2>&1 \
      && case_study/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
-     && grep -q "at conference: K_livingston malice = yes" "$logf"; then
+     && grep -q "at message 1: K_livingston malice = yes" "$logf"; then
     pass "conference.doxa (K_livingston malice: no -> yes)"
   else
     fail "conference.doxa" "$logf"

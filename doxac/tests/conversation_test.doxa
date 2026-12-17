@@ -1,0 +1,76 @@
+-- The module conversation: the steps of an IHL model are derived from the
+-- messages that agents really sent one another.
+module conversation_test.
+accumulate lists, ihl, conversation.
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-58s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+
+type show  list string -> o.
+show([]) :- print("  no problems\n").
+show([P | Ps]) :- forall(member(X, [P | Ps]), printf("  %s\n", [s(X)])).
+
+type k  ihl_model -> string -> string -> string -> string -> o.
+k(M, S, W, Ag, P) :-
+    yes_no(S ^ ", " ^ W ^ ": K_" ^ Ag ^ " " ^ P, isat(M, S, W, iknow(Ag, iprop(P)))).
+
+kind fact ::= rain | thunder.
+kind msg ::= tell string fact real (channel string)           -- from, what, how certain
+           | pass_on fact (channel msg) (channel string)       -- tell somebody else
+           | rumour string fact (list (channel msg)) (channel string)  -- passed on at once
+           | ping (channel string).
+
+template talker : fact receives msg {
+    on(tell(_, P, C, Ack), K, K1) :- believe_it(P, C, K, K1), Ack ! "heard".
+    on(pass_on(P, Peer, Done), K, K) :-
+        agent_name(K, Me), world(K, W), cert(W, P, C),
+        nu ack\ (Peer ! tell(Me, P, C, ack), ack ? _), Done ! "done".
+    on(rumour(_, P, Peers, Ack), K, K) :-
+        agent_name(K, Me),
+        ( Peers = [Peer | Rest], nu ack\ (Peer ! rumour(Me, P, Rest, ack), ack ? _) ; Peers = [] ),
+        Ack ! "heard".
+    on(ping(Done), K, K) :- Done ! "pong".
+}
+agent ann : fact uses talker { believe rain, not thunder. }
+agent bob : fact uses talker { unknown rain. }
+agent cem : fact uses talker { unknown rain. }
+
+type believe_it  fact -> real -> agent fact -> agent fact -> o.
+believe_it(P, C, agent(N, W, A, D, V, O, I), agent(N, W1, A, D, V, O, I)) :- set_belief(W, P, C, W1).
+
+type reads  msg -> string -> string -> o.
+reads(tell(From, P, C, _), From, Prop) :- claim(P, C, Prop).
+reads(rumour(From, P, _, _), From, Prop) :- claim(P, 1.0, Prop).
+
+type ask  channel msg -> (channel string -> msg) -> o.
+ask(C, M) :- nu done\ (C ! M(done), done ? _).
+
+type main o.
+main :-
+    nu rec\ nu a\ nu b\ nu c\ (
+        recorder(rec), ann(Ka), bob(Kb), cem(Kc),
+        serve_recorded(rec, reads, ann_handle, Ka, a),
+        serve_recorded(rec, reads, bob_handle, Kb, b),
+        serve_recorded(rec, reads, cem_handle, Kc, c),
+        ask(b, D\ pass_on(rain, c, D)),           -- bob has no view yet: nothing is claimed
+        ask(a, D\ pass_on(rain, b, D)),
+        ask(b, D\ pass_on(rain, c, D)),
+        ask(a, D\ pass_on(thunder, c, D)),
+        ask(c, D\ ping(D)),                       -- nor here
+        recorded(rec, Hs),
+        -- whoever hears a rumour passes it on before it answers
+        ask(a, D\ rumour("eve", rain, [b, c], D)),
+        recorded(rec, Hs2)),
+    forall(member(H, Hs), (print("  "), print(H), nl)),
+    comm_steps(Hs, Steps),
+    forall(member(St, Steps), (print("  "), print(St), nl)),
+    Ws = ["wet", "storm", "fine"],
+    V = [pr("rain", "wet"), pr("not_thunder", "wet"), pr("rain", "storm"), pr("not_thunder", "fine")],
+    comm_problems("wet", Ws, V, [pr("ann", ["rain", "not_thunder"])], Steps, P6), show(P6),
+    comm_ihl_model("start", Ws, [], V, [pr("ann", ["rain", "not_thunder"])], Steps, [], M6),
+    ihl_problems(M6, P7), show(P7),
+    forall(member(S, ["start", "message 1", "message 2", "message 3"]),
+           (k(M6, S, "wet", "bob", "rain"), k(M6, S, "wet", "cem", "rain"),
+            k(M6, S, "wet", "cem", "not_thunder"))),
+    append(Hs, New, Hs2), print("then\n"),
+    forall(member(H, New), (print("  "), print(H), nl)).
