@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "comment": "Made by tools/make-grammar.js: change that file, not this one",
   "name": "Doxa",
   "scopeName": "source.doxa",
   "fileTypes": [
@@ -10,46 +11,56 @@
       "include": "#comments"
     },
     {
-      "include": "#strings"
-    },
-    {
-      "include": "#numbers"
-    },
-    {
       "include": "#declarations"
     },
     {
-      "include": "#agent-header"
+      "include": "#blocks"
     },
     {
       "include": "#clause-head"
     },
     {
-      "include": "#nominals"
-    },
-    {
-      "include": "#keywords"
-    },
-    {
-      "include": "#types"
-    },
-    {
-      "include": "#builtins"
-    },
-    {
-      "include": "#binders"
-    },
-    {
-      "include": "#variables"
-    },
-    {
-      "include": "#operators"
-    },
-    {
-      "include": "#punctuation"
+      "include": "#goals"
     }
   ],
   "repository": {
+    "goals": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#quoted-names"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#nominals"
+        },
+        {
+          "include": "#binders"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#library"
+        },
+        {
+          "include": "#variables"
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -58,57 +69,77 @@
           "end": "\\*/"
         },
         {
-          "comment": "-- to the end of the line: two or more dashes not followed by another symbol character ('-->' is a DCG rule)",
+          "comment": "two or more dashes not followed by another symbol: '-->' is a DCG rule",
           "name": "comment.line.double-dash.doxa",
-          "match": "--+(?![+*/\\\\^<>=~:.?@#&$]).*$"
+          "match": "(?<![-+*/\\\\^<>=~:.?@#&$])--+(?![-+*/\\\\^<>=~:.?@#&$]).*$"
+        },
+        {
+          "comment": "the comments of Prolog are an error",
+          "name": "invalid.illegal.comment.doxa",
+          "match": "%.*$"
         }
       ]
     },
     "strings": {
+      "name": "string.quoted.double.doxa",
+      "begin": "\"",
+      "end": "\"(?!\")",
       "patterns": [
         {
-          "name": "string.quoted.double.doxa",
-          "begin": "\"",
-          "end": "\"",
-          "patterns": [
-            {
-              "name": "constant.character.escape.doxa",
-              "match": "\\\\[nt\"\\\\]"
-            },
-            {
-              "name": "constant.other.placeholder.doxa",
-              "match": "%[-+ #0-9.]*[sdifeg%]"
-            }
-          ]
+          "name": "constant.character.escape.doxa",
+          "match": "\\\\.|\"\""
         },
         {
-          "name": "string.quoted.single.doxa",
-          "match": "'[^'\\n]*'"
+          "name": "constant.other.placeholder.doxa",
+          "match": "%[-+ #0]*[0-9]*(?:\\.[0-9]+)?[a-zA-Z%]"
         }
       ]
     },
+    "quoted-names": {
+      "name": "string.quoted.single.doxa",
+      "match": "(?<![A-Za-z0-9_'])'(?:[^'\\\\\\n]|\\\\.|'')*'"
+    },
     "numbers": {
+      "name": "constant.numeric.doxa",
+      "match": "(?<![A-Za-z0-9_'])[0-9][0-9_]*(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
+    },
+    "nominals": {
+      "name": "constant.other.nominal.doxa",
+      "match": "(?<![-+*/\\\\^<>=~:.?@#&$])@[a-z][A-Za-z0-9_']*"
+    },
+    "type-expression": {
       "patterns": [
         {
-          "name": "constant.numeric.doxa",
-          "match": "(?<![A-Za-z0-9_])-?[0-9]+(\\.[0-9]+([eE][-+]?[0-9]+)?)?(?![A-Za-z0-9_])"
+          "include": "#comments"
+        },
+        {
+          "name": "keyword.operator.arrow.doxa",
+          "match": "->"
+        },
+        {
+          "name": "support.type.builtin.doxa",
+          "match": "(?<![A-Za-z0-9_'])(?:channel|string|char|list|pair|real|type|int|o)(?![A-Za-z0-9_'])"
+        },
+        {
+          "name": "entity.name.type.doxa",
+          "match": "(?<![A-Za-z0-9_'])[a-z][A-Za-z0-9_']*"
+        },
+        {
+          "name": "variable.other.type.doxa",
+          "match": "\\b[A-Z_][A-Za-z0-9_]*"
         }
       ]
     },
     "declarations": {
       "patterns": [
         {
-          "comment": "kind tree A ::= leaf | node (tree A) A (tree A).  (may span several lines)",
-          "begin": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*)(?=[^.%]*::=)",
+          "begin": "^\\s*(module|accumulate|import)(?=\\s)",
           "beginCaptures": {
             "1": {
               "name": "keyword.other.declaration.doxa"
-            },
-            "2": {
-              "name": "entity.name.type.doxa"
             }
           },
-          "end": "\\.(?=\\s|$)",
+          "end": "\\.(?=\\s|$|--|/\\*)",
           "endCaptures": {
             "0": {
               "name": "punctuation.terminator.doxa"
@@ -119,7 +150,30 @@
               "include": "#comments"
             },
             {
-              "match": "(::=|\\|)\\s*([a-z][A-Za-z0-9_']*)",
+              "name": "entity.name.namespace.doxa",
+              "match": "[a-z][A-Za-z0-9_']*"
+            }
+          ]
+        },
+        {
+          "begin": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*(?:\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.doxa"
+            },
+            "2": {
+              "name": "entity.name.type.doxa"
+            }
+          },
+          "end": "\\.(?=\\s|$|--|/\\*)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.doxa"
+            }
+          },
+          "patterns": [
+            {
+              "match": "(::=|\\|)\\s*([a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+)?",
               "captures": {
                 "1": {
                   "name": "keyword.operator.definition.doxa"
@@ -130,61 +184,68 @@
               }
             },
             {
-              "include": "#types"
+              "comment": "a constructor on the line after its bar",
+              "match": "(?<=\\|)\\s+([a-z][A-Za-z0-9_']*)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.function.constructor.doxa"
+                }
+              }
             },
             {
-              "name": "keyword.operator.arrow.doxa",
-              "match": "->"
-            },
-            {
-              "name": "punctuation.separator.colon.doxa",
-              "match": ":"
-            },
-            {
-              "include": "#variables"
+              "include": "#type-expression"
             }
-          ]
+          ],
+          "comment": "kind tree A ::= leaf | node (tree A) A (tree A).   kind fact type."
         },
         {
-          "comment": "module m.   accumulate a, b.",
-          "match": "^\\s*(module|accumulate|import)\\s+([a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
-          "captures": {
-            "1": {
-              "name": "keyword.other.declaration.doxa"
-            },
-            "2": {
-              "name": "entity.name.namespace.doxa"
-            }
-          }
-        },
-        {
-          "comment": "kind tree A ::= ...   kind fact type.",
-          "match": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
-          "captures": {
-            "1": {
-              "name": "keyword.other.declaration.doxa"
-            },
-            "2": {
-              "name": "entity.name.type.doxa"
-            }
-          }
-        },
-        {
-          "comment": "type p, q  person -> o.   func f  int -> int.   typeabbrev",
-          "match": "^\\s*(type|func|typeabbrev)\\s+(\\(?[a-z][A-Za-z0-9_']*(\\s*,\\s*[a-z][A-Za-z0-9_']*)*|[-+*/\\\\^<>=~:.?@#&$]+(\\s*,\\s*[-+*/\\\\^<>=~:.?@#&$]+)*)",
-          "captures": {
+          "begin": "^\\s*(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*)",
+          "beginCaptures": {
             "1": {
               "name": "keyword.other.declaration.doxa"
             },
             "2": {
               "name": "entity.name.function.doxa"
             }
-          }
+          },
+          "end": "\\.(?=\\s|$|--|/\\*)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.doxa"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#type-expression"
+            }
+          ],
+          "comment": "type p, q  person -> o.   func f  int -> int."
         },
         {
-          "comment": "foreign \"k_sym\" name ...",
-          "match": "^\\s*(foreign)\\s+(\"[^\"]*\")\\s+([^\\s(:]+)",
-          "captures": {
+          "begin": "^\\s*(typeabbrev)\\s+([a-z][A-Za-z0-9_']*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.doxa"
+            },
+            "2": {
+              "name": "entity.name.type.doxa"
+            }
+          },
+          "end": "\\.(?=\\s|$|--|/\\*)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.doxa"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#type-expression"
+            }
+          ]
+        },
+        {
+          "begin": "^\\s*(foreign)\\s+(\"[^\"]*\")\\s+([a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+)",
+          "beginCaptures": {
             "1": {
               "name": "keyword.other.declaration.doxa"
             },
@@ -194,155 +255,220 @@
             "3": {
               "name": "entity.name.function.doxa"
             }
-          }
+          },
+          "end": "\\.(?=\\s|$|--|/\\*)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.doxa"
+            }
+          },
+          "patterns": [
+            {
+              "name": "storage.modifier.mode.doxa",
+              "match": "(?<![A-Za-z0-9_'])(?:cc_nondet|erroneous|cc_multi|failure|semidet|nondet|multi|det|out|in)(?![A-Za-z0-9_'])"
+            },
+            {
+              "include": "#type-expression"
+            }
+          ],
+          "comment": "foreign \"k_sym\" name (in, out) semidet : string -> int -> o."
         }
       ]
     },
-    "agent-header": {
+    "blocks": {
       "patterns": [
         {
-          "comment": "agent name : T receives M uses t1, t2 {",
-          "match": "^\\s*(agent|template|system|model)\\s+([a-z][A-Za-z0-9_']*)",
-          "captures": {
+          "comment": "agent name : T receives M uses t1, t2 { items }",
+          "begin": "^\\s*(agent|template|system)\\s+([a-z][A-Za-z0-9_']*)(?=\\s*(?:[:{]|$|uses|receives))",
+          "beginCaptures": {
             "1": {
               "name": "keyword.other.declaration.doxa"
             },
             "2": {
               "name": "entity.name.type.class.doxa"
             }
-          }
+          },
+          "end": "(?<=\\})|\\.(?=\\s|$|--|/\\*)",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.doxa"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.doxa"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#agent-item"
+                },
+                {
+                  "include": "#goals"
+                }
+              ]
+            },
+            {
+              "name": "keyword.other.agent.doxa",
+              "match": "(?<![A-Za-z0-9_'])(?:receives|uses)(?![A-Za-z0-9_'])"
+            },
+            {
+              "include": "#type-expression"
+            }
+          ]
+        },
+        {
+          "comment": "agent name : T receives M uses t1, t2 { items }",
+          "begin": "^\\s*(model)\\s+([a-z][A-Za-z0-9_']*)(?=\\s*(?:[:{]|$|uses|receives))",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.doxa"
+            },
+            "2": {
+              "name": "entity.name.type.class.doxa"
+            }
+          },
+          "end": "(?<=\\})|\\.(?=\\s|$|--|/\\*)",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.doxa"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.doxa"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#model-item"
+                },
+                {
+                  "include": "#goals"
+                }
+              ]
+            },
+            {
+              "name": "keyword.other.agent.doxa",
+              "match": "(?<![A-Za-z0-9_'])(?:receives|uses)(?![A-Za-z0-9_'])"
+            },
+            {
+              "include": "#type-expression"
+            }
+          ]
         }
       ]
     },
-    "clause-head": {
+    "braces": {
+      "comment": "a goal in a DCG rule: { G }",
+      "begin": "\\{",
+      "end": "\\}",
       "patterns": [
         {
-          "comment": "the predicate or function a clause defines, at the start of a line",
-          "match": "^([a-z][A-Za-z0-9_']*)(?=\\s*[(\\s]|\\s*(:-|-->|=|\\.))",
-          "captures": {
-            "1": {
-              "name": "entity.name.function.doxa"
-            }
-          }
+          "include": "#comments"
+        },
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#goals"
         }
       ]
+    },
+    "agent-item": {
+      "name": "keyword.other.agent.doxa",
+      "match": "(?<![A-Za-z0-9_'])(?:precedence|promotes|receives|believe|demotes|derived|forbids|obliges|permits|unknown|action|anyone|desire|intend|method|moment|prefer|basic|check|obeys|steps|under|does|norm|post|some|uses|when|pre|by|on)(?![A-Za-z0-9_'])"
+    },
+    "model-item": {
+      "name": "keyword.other.model.doxa",
+      "match": "(?<![A-Za-z0-9_'])(?:extends|formula|implies|nominal|single|holds|knows|state|same|sees|and|bot|box|dia|top|at|in|or)(?![A-Za-z0-9_'])"
+    },
+    "clause-head": {
+      "comment": "the predicate or function that a clause defines, at the start of a line",
+      "match": "^([a-z][A-Za-z0-9_']*)",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.doxa"
+        }
+      }
     },
     "keywords": {
       "patterns": [
         {
-          "comment": "quantifiers, restriction, control",
           "name": "keyword.control.doxa",
-          "match": "\\b(pi|sigma|nu|not|forall|once|if|then|else|is|true|fail|false)\\b"
+          "match": "(?<![A-Za-z0-9_'])(?:forall|sigma|else|once|then|not|if|is|nu|pi)(?![A-Za-z0-9_'])"
         },
         {
-          "comment": "processes (pi-calculus)",
           "name": "keyword.control.process.doxa",
-          "match": "\\b(spawn|bang|tau|stop)\\b"
-        },
-        {
-          "comment": "agent blocks",
-          "name": "keyword.other.agent.doxa",
-          "match": "\\b(believe|unknown|action|desire|derived|intend|prefer|pre|post|when|promotes|demotes|by|uses|receives|on|some|check|method|steps|moment|obeys|norm|obliges|permits|forbids|does|under|basic|precedence|state|extends|knows|sees|nominal|formula|implies|box|dia|single)\\b"
-        },
-        {
-          "name": "keyword.operator.word.doxa",
-          "match": "\\b(div|mod)\\b"
-        }
-      ]
-    },
-    "types": {
-      "patterns": [
-        {
-          "name": "support.type.builtin.doxa",
-          "match": "\\b(int|real|string|char|list|pair|channel|poly|agent|formula|belief|event)\\b"
-        },
-        {
-          "comment": "o, the type of propositions, after an arrow",
-          "match": "(->)\\s*(o)\\b",
-          "captures": {
-            "1": {
-              "name": "keyword.operator.arrow.doxa"
-            },
-            "2": {
-              "name": "support.type.builtin.doxa"
-            }
-          }
-        },
-        {
-          "comment": "type main o.",
-          "match": "(?<=\\s)(o)(?=\\s*\\.)",
-          "captures": {
-            "1": {
-              "name": "support.type.builtin.doxa"
-            }
-          }
-        },
-        {
-          "comment": "the kind of a type: type, type -> type",
-          "match": "(?<=\\s|:)\\b(type)\\b(?=\\s*(->|\\.|::=))",
-          "captures": {
-            "1": {
-              "name": "support.type.builtin.doxa"
-            }
-          }
-        }
-      ]
-    },
-    "builtins": {
-      "patterns": [
-        {
-          "name": "support.function.builtin.doxa",
-          "match": "\\b(print|write|nl|printf|format|flush|error|solutions|findall|sort|sort_unique|new_channel|replicate|term_to_string|int_to_string|real_to_string|int_to_real|string_to_int|string_to_real|join|concat|size|pad_left|pad_right|truncate|round|floor|ceiling|sqrt|abs|min|max)\\b(?=\\s*[(\\s])"
-        },
-        {
-          "name": "support.function.library.doxa",
-          "match": "\\b(member|memb|append|length|rev|nth|last|select|delete|map|filter|exclude|foldl|all|condense|remove_dups|sum|sublist|phrase)\\b(?=\\s*[(\\s])"
-        },
-        {
-          "name": "support.function.agents.doxa",
-          "match": "\\b(agent_name|world|actions|desires|values|audience|intentions|has_action|has_desire|has_belief|prom|cert|known|assumable|sat_s|sat_a|true_in|possible_in|after|realises|brings_about|perform|adopt|plan|options|deliberate|execute|pursue|intend|drop|achieved|serve_agent)\\b(?=\\s*[(\\s])"
-        },
-        {
-          "comment": "predicates of the libraries kelsen, ihl, hybrid, karo, cl and bratman",
-          "name": "support.function.library.logic.doxa",
-          "match": "\\b(valid|validity_chain|connections|precedes|strictly_precedes|applicable|prevailing|antinomy|is_forbidden|is_obliged|is_permitted|forbidden_state|violations|complies|fulfils|lawful_actions|merge_orders|norm_relation|allows|allows_in|allowed_at|allowed_in|kelsen_model|joint_kelsen_model|norms_of|system_of|isat|forces|ihl_valid|persistent|ihl_problems|ihl_states|worlds_at|comm_ihl_model|kst|hsat|bel_at|at_moment|run_timeline|timeline|karo|karo_step|able|clsat|cl_record|cl_record_all|bratman_options|bratman_run|bratman_step|admissible|consistent|intends_means|intends_that)\\b(?=\\s*[(\\s])"
-        },
-        {
-          "comment": "constructors of the logics: IHL formulas and models, norms and deontic modalities",
-          "name": "support.constant.logic.doxa",
-          "match": "\\b(iprop|inom|itop|ibot|iand|ior|iimp|ineg|ibox|idia|iat|isingle|ibox_ag|idia_ag|ibox_act|idia_act|iknow|iep_dia|kstate|mkstate|iedge|ieq|ihl|comm_step|lorder|obliged|permitted|forbidden|to_do|to_be|cumulative|separate|lit|all_of|any_of|neg)\\b"
+          "match": "(?<![A-Za-z0-9_'])(?:after|spawn|bang|stop|tau)(?![A-Za-z0-9_'])"
         },
         {
           "name": "constant.language.doxa",
-          "match": "\\b(nil|pr|active|derived|yes|no)\\b"
+          "match": "(?<![A-Za-z0-9_'])(?:false|fail|true|nil)(?![A-Za-z0-9_'])"
+        },
+        {
+          "name": "keyword.operator.word.doxa",
+          "match": "(?<![A-Za-z0-9_'])(?:div|mod)(?![A-Za-z0-9_'])"
+        }
+      ]
+    },
+    "library": {
+      "patterns": [
+        {
+          "name": "support.function.library.doxa",
+          "match": "(?<![A-Za-z0-9_'])(?:other_value_goal_possible|formulation_question|realises_some_other|datetime_to_string|joint_kelsen_model|string_to_datetime|build_comm_states|consequences_fail|critical_question|objections_report|objects_to_action|objects_to_target|strictly_precedes|cl_until_waiting|datetime_to_time|expand_jfrontier|other_value_goal|realises_instead|time_to_datetime|bratman_options|expected_future|forbidden_state|garbage_collect|joint_next_name|agree_on_props|close_listener|comm_ihl_model|date_to_string|defeaters_text|json_to_string|lawful_actions|objection_text|objection_type|real_to_string|set_intentions|string_to_date|string_to_json|string_to_real|term_to_string|validity_chain|aats_audience|array_to_list|cl_record_all|explain_entry|goal_possible|int_to_string|intends_means|list_to_array|norm_relation|string_to_int|time_to_local|add_obs_prop|agent_values|apply_effect|bratman_step|brings_about|close_socket|date_to_days|days_between|days_to_date|effects_text|ep_agents_at|expand_jnode|explain_aats|explain_with|ihl_problems|incompatible|intends_that|is_forbidden|is_permitted|json_to_text|kelsen_model|local_offset|merge_orders|objection_to|out_of_reach|program_args|receive_line|receive_term|receive_text|run_timeline|serve_socket|string_index|unroll_joint|append_file|bratman_run|choose_aats|choose_from|connections|decode_term|encode_term|file_exists|find_member|int_to_real|is_aats_arg|kstate_name|list_to_map|map_to_list|member_json|new_channel|possible_in|remove_dups|replace_nth|serve_agent|side_effect|sort_unique|admissible|agent_loop|agent_name|allowed_at|allowed_in|applicable|array_size|build_ieqs|chain_from|channel_id|conds_text|consistent|deliberate|entertains|has_action|has_belief|has_desire|ihl_states|index_from|intentions|is_obliged|length_acc|map_values|methods_of|next_state|persistent|prevailing|push_array|remove_map|set_belief|update_map|valid_date|value_rank|violations|well_named|with_world|world_name|write_file|allows_in|assumable|at_moment|available|candidate|certainty|cl_record|cond_text|conflicts|empty_map|get_array|ihl_valid|karo_step|least_bad|new_array|node_path|one_class|ontic_sim|pad_right|pop_front|prefers_n|print_arg|read_file|read_line|replicate|same_path|send_term|send_text|set_array|set_front|set_plans|show_task|solutions|star_from|stopwatch|substring|supervise|system_of|worlds_at|abstract|achieved|add_days|agent_of|antinomy|as_conds|audience|buffered|complies|condense|describe|ep_links|evaluate|grounded|index_of|intended|io_error|lines_of|map_keys|map_size|means_of|norms_of|nth_from|pad_left|plan_act|plans_of|precedes|pursue_n|realises|reset_at|same_arg|set_self|timeline|truncate|value_of|with_law|acc_act|actions|advance|against|allowed|at_json|ceiling|connect|days_of|defeats|desires|ep_same|exclude|execute|expects|explain|findall|fulfils|get_map|goal_of|heading|in_task|intends|le_path|node_in|of_days|opposed|options|perform|port_of|pref_ev|prefers|problem|put_all|put_map|rev_acc|sublist|task_of|true_in|weekday|acc_ag|accept|allows|append|assign|bel_at|better|cancel|choose|concat|delete|filter|forces|format|getenv|intend|length|listen|member|normal|phrase|plan_n|printf|pursue|repair|select|stance|values|within|above|adopt|await|below|close|clsat|delta|error|floor|flush|foldl|front|holds|joint|known|kstep|later|param|print|round|sat_a|sat_s|score|serve|split|start|valid|watch|world|worth|write|able|best|cert|cons|drop|dual|each|edge|halt|hsat|isat|join|karo|last|memb|part|plan|post|prom|rank|run1|same|self|show|size|some|sort|sqrt|trim|abs|acc|all|as1|as2|ile|kst|map|max|min|now|nth|rev|run|sum|two|val|nl|rd)(?![A-Za-z0-9_'])"
+        },
+        {
+          "name": "support.constant.library.doxa",
+          "match": "(?<![A-Za-z0-9_'])(?:cout_of_reach|reconsidered|cachievable|cumulative|evaluation|henceforth|abandoned|cancelled|comm_step|forbidden|intention|objection|permitted|succeeded|cpref_ev|datetime|finished|ibox_act|idia_act|position|separate|uncommit|adopted|calways|cintend|derived|history|ibox_ag|idia_ag|iep_dia|isingle|mkstate|neutral|obliged|reached|refined|waiting|action|active|all_of|any_of|belief|cagoal|commit|cpgoal|cuntil|desire|effect|failed|forbid|future|jfalse|kstate|lorder|method|moment|realis|reason|revise|acted|agent|chapp|check|cnext|ctrue|entry|htrue|iedge|iknow|iprop|jnode|jnull|jreal|jstep|jtrue|ktrue|lower|pposs|raise|sofar|to_be|to_do|trans|vlink|aats|able|bint|cand|cbel|cimp|cnot|cond|date|goal|hand|here|himp|hnot|iand|ibot|ibox|idia|idle|iimp|ineg|inom|itop|jarr|jint|jobj|jstr|kand|kimp|knot|know|mind|node|norm|open|past|pint|prim|skip|star|test|alt|bel|box|can|cev|com|con|cor|des|dia|did|env|hor|iat|ieq|ihl|ior|kor|lit|neg|nom|obj|opp|pro|sat|seq|yes|by|cq|do|no|pr|tp)(?![A-Za-z0-9_'])"
         }
       ]
     },
     "binders": {
-      "patterns": [
-        {
-          "comment": "X\\ body   x\\ body",
-          "match": "\\b([A-Za-z_][A-Za-z0-9_']*)\\s*(\\\\)(?!=)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.doxa"
-            },
-            "2": {
-              "name": "keyword.operator.lambda.doxa"
-            }
-          }
+      "comment": "X\\ body   x\\ body",
+      "match": "(?<![A-Za-z0-9_'])([A-Za-z_][A-Za-z0-9_']*)\\s*(\\\\)(?!=)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.doxa"
+        },
+        "2": {
+          "name": "keyword.operator.lambda.doxa"
         }
-      ]
+      }
     },
     "variables": {
       "patterns": [
         {
           "name": "variable.language.anonymous.doxa",
-          "match": "\\b_\\b"
+          "match": "\\b_(?![A-Za-z0-9_])"
         },
         {
           "name": "variable.other.doxa",
-          "match": "\\b[A-Z_][A-Za-z0-9_']*\\b"
+          "match": "\\b[A-Z_][A-Za-z0-9_]*"
+        },
+        {
+          "comment": "any other name: consumed whole, so that nothing matches inside it",
+          "match": "[a-z][A-Za-z0-9_']*"
         }
       ]
     },
@@ -350,25 +476,20 @@
       "patterns": [
         {
           "name": "keyword.operator.definition.doxa",
-          "match": ":-|-->|::="
+          "match": "(?<![-+*/\\\\^<>=~:.?@#&$])(?::-|-->|::=)(?![-+*/\\\\^<>=~:.?@#&$])"
         },
         {
-          "comment": "send and receive",
+          "comment": "send, receive, parallel composition",
           "name": "keyword.operator.process.doxa",
-          "match": "(?<![-+*/\\\\^<>=~:.?@#&$])(!|\\?)(?![-+*/\\\\^<>=~:.?@#&$])"
-        },
-        {
-          "comment": "parallel composition",
-          "name": "keyword.operator.process.doxa",
-          "match": "\\|"
+          "match": "!|\\||(?<![-+*/\\\\^<>=~:.?@#&$])\\?(?![-+*/\\\\^<>=~:.?@#&$])"
         },
         {
           "name": "keyword.operator.logical.doxa",
-          "match": "=>|->|;|&"
+          "match": ";|(?<![-+*/\\\\^<>=~:.?@#&$])(?:=>|->|&)(?![-+*/\\\\^<>=~:.?@#&$])"
         },
         {
           "name": "keyword.operator.doxa",
-          "match": "::|\\\\=|=<|>=|==|[-+*/^<>=~]"
+          "match": "(?!\\.(?=\\s|$|--|/\\*))[-+*/\\\\^<>=~:.?@#&$]+"
         }
       ]
     },
@@ -380,16 +501,7 @@
         },
         {
           "name": "punctuation.terminator.doxa",
-          "match": "\\.(?=\\s|$)"
-        }
-      ]
-    },
-    "nominals": {
-      "patterns": [
-        {
-          "comment": "a nominal of hybrid logic: @a, and @a(F) for the satisfaction operator",
-          "name": "constant.other.nominal.doxa",
-          "match": "@[a-z][A-Za-z0-9_']*"
+          "match": "\\.(?=\\s|$|--|/\\*)"
         }
       ]
     }

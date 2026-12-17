@@ -145,7 +145,8 @@ The five gaps found when comparing Doxa with other languages were closed.
 ### K. Debugger, and a Hang of the Network Library (2026-12-16)
 - **Debugger**: `doxac -g` ([doxac/src/codegen/codegen.cpp](doxac/src/codegen/codegen.cpp), `DebugInfo`) and [doxac/debug/doxa_lldb.py](doxac/debug/doxa_lldb.py); start with `doxac/debug/doxa-lldb prog`. Test: `make -C doxac test-debugger`. Reference §13.6, manual chapter 15, report §5.6. The layout of `KTerm` is checked by a `static_assert` in `runtime/rt.h`; after changing `Proc` or `Offer`, run the test.
 - **Tracer**: `prog --trace`, for programs compiled with `-g` ([doxac/runtime/tools.cpp](doxac/runtime/tools.cpp); in `codegen.cpp`, `traceInfo` and `traceOr`). Reference §13.7, report §5.6.
-- **Known gap**: an installed `doxac` (`make install`) still uses the runtime and the library of the source directory.
+- **Installation**: `doxac` finds its runtime and library from its own path (`findToolchain` in [doxac/src/main.cpp](doxac/src/main.cpp)), so `make install` gives a toolchain that can be moved; it needs the same LLVM. Test: `make -C doxac test-install`.
+- **VS Code extension 0.3.0**: the grammar is made by [vscode-doxa/tools/make-grammar.js](vscode-doxa/tools/make-grammar.js); run it after adding names to `doxac/lib`. Test: `npm test` in `vscode-doxa/`.
 - **Bug fixed**: closing a socket could hang the whole program for ever on macOS, in state `U`, where even `kill -9` does not end it. `close()` waited for the poller thread, which was in `poll()` on the same socket. `closeFd` in [doxac/runtime/sched.cpp](doxac/runtime/sched.cpp) now makes the poller let go of it first. The test `close_race` exercises this, but did not provoke the hang on the old runtime; a C++ program without Doxa did.
 
 ---
@@ -196,7 +197,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 ## 5. Essential Commands
 
 ```bash
-# 1. Build doxac (run `make clean && make` if the parent directory path ever moves)
+# 1. Build doxac
 make -C doxac all
 
 # 2. Run all 112 compiler + standard-library tests

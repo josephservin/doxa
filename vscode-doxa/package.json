@@ -2,12 +2,20 @@
   "name": "doxa-language",
   "displayName": "Doxa Language",
   "description": "Support for Doxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with doxac, errors on save.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "doxa",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Snippets"],
   "main": "./extension.js",
+  "scripts": {
+    "grammar": "node tools/make-grammar.js",
+    "test": "node tools/make-grammar.js --check && node test/grammar.js"
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  },
   "activationEvents": ["onLanguage:doxa"],
   "contributes": {
     "languages": [
@@ -46,7 +54,7 @@
         "doxa.compilerPath": {
           "type": "string",
           "default": "",
-          "description": "Path to doxac. Empty: doxac/build/doxac in a workspace folder (or its parent folders), then doxac (or the older doxac) on the PATH."
+          "description": "Path to doxac. Empty: doxac/build/doxac in a workspace folder (or its parent folders), then doxac on the PATH."
         },
         "doxa.checkOnSave": {
           "type": "boolean",

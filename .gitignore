@@ -9,6 +9,7 @@ proofs/.lake/
 build_logs/
 *.dSYM/
 __pycache__/
+vscode-doxa/node_modules/
 
 # source papers and books (copyrighted; kept local)
 langsyntax/

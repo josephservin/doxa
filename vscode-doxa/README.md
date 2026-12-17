@@ -8,11 +8,11 @@ the π-calculus (see `../doxagrammar.md` and `../dokumentation/`).
 - **Highlighting** of Doxa's syntax:
   - declarations (`module`, `kind ... ::=`, `type`, `func`, `foreign`), with the names they declare;
   - clause heads;
-  - agent blocks and their keywords (`believe`, `action`, `desire`, `intend`, `pre`, `post`, `when`, `promotes`, `prefer`, `on`, ...);
+  - agent, system and model blocks, whose keywords are ordinary names elsewhere (`believe`, `action`, `desire`, `intend`, `pre`, `post`, `when`, `promotes`, `prefer`, `on`, ...);
   - quantifiers and control (`pi`, `sigma`, `nu`, `not`, `if`/`then`/`else`, `forall`, `once`);
-  - process operators (`!`, `?`, `|`, `spawn`, `bang`, `tau`, `stop`);
-  - variables, binders (`X\`), built-in and library predicates (including `kelsen`, `ihl`, `hybrid`, `karo`, `cl`, `bratman`);
-  - nominals (`@a`, `@a(F)`) and the constructors of IHL formulas, models and norms (`iprop`, `idia_act`, `to_do`, `obliged`, ...);
+  - process operators (`!`, `?`, `|`, `spawn`, `bang`, `tau`, `after`, `stop`);
+  - variables, binders (`X\`), the predicates, functions and constructors of the whole standard library;
+  - nominals (`@a`, `@a(F)`);
   - strings with `printf` placeholders, numbers, `--` and `/* */` comments.
 - **Editing:**
   - comment toggling (`Cmd+/` gives `--`);
@@ -37,10 +37,20 @@ the π-calculus (see `../doxagrammar.md` and `../dokumentation/`).
 
 ## Installing
 
-The compiler must be built first: `cd ../doxac && make`.
+The compiler must be built (`cd ../doxac && make`) or installed (`make install`) first.
 
-1. **From a VSIX file.** Run `npx @vscode/vsce package` in this folder, which makes `doxa-language-0.2.0.vsix`. In VS Code, open the Extensions view, then use `...` > *Install from VSIX...* and choose that file.
+1. **From a VSIX file.** Run `npx @vscode/vsce package` in this folder, which makes `doxa-language-0.3.0.vsix`. In VS Code, open the Extensions view, then use `...` > *Install from VSIX...* and choose that file.
 2. **For development.** Open this folder in VS Code and press `F5`. A new VS Code window starts with the extension loaded.
+
+## Changing the highlighting
+
+`syntaxes/doxa.tmLanguage.json` is made by `tools/make-grammar.js`, which takes the
+names of the library from `../doxac/lib`. After changing either:
+
+```sh
+npm run grammar
+npm install && npm test    # compares every Doxa file of the project with doxac's lexer
+```
 
 ## Files and the former `.k` extension
 

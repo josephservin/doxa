@@ -1,0 +1,20 @@
+-- For test/grammar.js: tokens that are rare in the programs of the project. Not a program.
+module syn.  -- a comment
+accumulate lists, processes.
+kind fact ::= door_open | at string
+    | other (list int).
+kind process type.
+type p', q  list (pair A B) -> channel int -> o.   -- why
+func double  int -> int.
+foreign "k_x" + (in, out) semidet : string -> o.
+double X = X * 1_000_000 + 1.5e-3.
+p' [X | Xs] C :- C ? state, not (state = nil), X \= 'it''s', step' "a ""b"" \n %5.2f%%", D-->X.
+s --> [the], {X is 3 mod 2}, np.
+agent ann : fact receives cmd uses a, b {
+    believe door_open, not at = 0.5.
+    action go pre door_open post not door_open.
+    on (ask R) K K1 :- R ! 1, within 100 (after 5, {true}).
+}
+model m { state s extends t knows w. holds p at w in s. }
+at X Y :- state X, @now(F), pi x\ (p x => q x), start (nu c\ c ? _) P, put_map X Y empty Z.
+/* a block comment, "not a string" */ last "" 'a "name"'.-- a comment after the end

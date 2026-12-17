@@ -85,5 +85,15 @@
     "prefix": "forall",
     "body": ["forall(member(${1:X}, ${2:Xs}), ${3:goal}(${1:X}))"],
     "description": "Run a goal for every element"
+  },
+  "Start and await": {
+    "prefix": "start",
+    "body": ["start (${1:goal}) ${2:P},", "await ${2:P} ${3:Outcome}"],
+    "description": "Run a goal as a process and wait for its outcome (accumulate processes)"
+  },
+  "Receive with a time limit": {
+    "prefix": "timeout",
+    "body": ["( (${1:Channel} ? ${2:X}, ${3:true}) + (after ${4:1000}, ${5:true}) )"],
+    "description": "Receive a message, or go on after some milliseconds"
   }
 }

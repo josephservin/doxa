@@ -41,6 +41,8 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (14 theorems) |
+| `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
+| VS Code extension 0.3.0: highlighting checked against the lexer of `doxac` | done (`vscode-doxa/`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Doxa is archived in
@@ -65,8 +67,8 @@ The previous version of Doxa is archived in
 - Delay equations outside the pattern fragment instead of reporting an error.
 - Determinism of higher-order calls, so that loops over `map` need no `once`.
 - Debugger: breakpoints from VS Code through `lldb-dap`.
-- Shipping: the installed `doxac` still uses the runtime and the library of the source
-  directory, and `doxa-lldb` is not installed in `bin`.
+- Shipping to other computers: the installed toolchain no longer needs the source
+  directory, but still the LLVM library it was built with. A Homebrew formula could bring it.
 - `--profile` of compiled programs: the option is accepted but does nothing yet.
 - Proofs: extend the models to `pi`, `=>` and cancellation, and relate them to the
   generated code.
