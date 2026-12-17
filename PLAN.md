@@ -120,6 +120,32 @@ Open questions:
   does not say whether a legal conclusion still holds after the translation; it
   could at most suggest translations for a person to confirm.
 
+### Answer set programming (ASP)
+
+*Status: only an idea, to look at later; nothing is decided or implemented.*
+
+Doxa runs the agents; an ASP solver, such as clingo, does the searches over
+many combinations, which Doxa programs have to write themselves. Where it could help:
+
+- **Argumentation:** which sets of arguments can be accepted together (Dung's
+  extensions, value-based frameworks).
+- **Conflicting norms:** every way to resolve a conflict. `conflicting`
+  (`kelsen`) tries the combinations one by one, which is slow with many norms.
+- **Planning and timetables**, with constraints and a best solution.
+
+To look at first:
+
+- which of these the project needs, on a real example;
+- how to connect the two: the solver as a library called through `foreign`, or as
+  a separate program;
+- how terms go over: ASP works on finite sets of facts, without Doxa's functions and
+  bound variables;
+- an answer set is a whole solution, not a proof: how an agent would explain
+  a conclusion it got from the solver.
+
+The chapter (p. 84) asks whether ASP makes a new language unnecessary. It calls ASP
+monotonic; ASP is nonmonotonic, which is what suits it to rules with exceptions.
+
 ## Testing
 - As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.
 - Also we need to take into account all paper form Atkinson-.pdf to compare the answer
