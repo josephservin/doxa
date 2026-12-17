@@ -61,7 +61,8 @@ The previous version of Doxa is archived in
   - Kelsenian norms (a precedence preorder, conflict resolution): done
     (`kelsen`, system blocks);
   - deontic O/P: OS1 done (`kelsen`); the rest of the system OS remains;
-  - ontologies as modules of kinds and types (FIPA): remains.
+  - ontologies (FIPA): an ontology is a `kind`, and each agent is typed by its
+    own; translating between ontologies remains (see "To decide").
 - Communication between agents:
   - block syntax for multi-agent models (e.g. `a sees b by ag:act in s`);
   - what the agents know at the start (`Obs`) is still written by hand; it
@@ -77,6 +78,44 @@ The previous version of Doxa is archived in
 - `--profile` of compiled programs: the option is accepted but does nothing yet.
 - Proofs: extend the models to `pi`, `=>` and cancellation, and relate them to the
   generated code.
+
+## To decide
+
+### FIPA: ontologies and messages
+
+*Status: a proposal under consideration; nothing is implemented.*
+
+*LanguageInLaw.pdf* (pp. 85–88) requires ontologies as specified by FIPA, the
+Foundation for Intelligent Physical Agents. It names "strongly translatable"
+ontologies, with a French and an English ontology of fruit as the example, but
+does not define a translation. At present, agents with different kinds cannot
+understand each other's propositions. FIPA's messages (FIPA-ACL) are not in the
+chapter; [ANALYSIS.md](ANALYSIS.md) lists them as a gap.
+
+Proposed steps, in this order:
+
+1. **Declared translations** between two kinds, e.g. `citron` ↦ `lemon`. Doxa
+   checks that every concept is translated and that no two become the same, and,
+   on finite examples, that the conclusions still hold.
+2. **Translation on receipt:** an agent understands a message written in the
+   vocabulary of another, building on the module `conversation`.
+3. **A small set of message types** (`inform`, `request`, `agree`, `refuse`) with
+   their conditions.
+
+Use in law: a Roman-law agent and a common-law agent argue the same case, each
+in its own terms.
+
+Open questions:
+
+- Must a translation cover every concept, or may it be partial? What happens to
+  a message with a concept that has no translation?
+- Must the sender of an `inform` know what it says, as `comm_step` requires now,
+  or only believe it? Belief would allow for agents that are honestly mistaken.
+  (To check against the FIPA specification, SC00037.)
+- Similarity between concepts (Wu-Palmer, Appendix B of the
+  [manual](dokumentation/doxalang.md)) is another way to match vocabularies. A score
+  does not say whether a legal conclusion still holds after the translation; it
+  could at most suggest translations for a person to confirm.
 
 ## Testing
 - As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.
