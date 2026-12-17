@@ -146,7 +146,7 @@ of the file follows it. Elsewhere `.` is part of a symbol, as in `1.5`.
   - `some check`
 - Only inside the corresponding blocks (context-sensitive):
   - agent and template blocks: `believe unknown action pre post desire when derived intend by promotes demotes prefer receives uses on method steps moment obeys`;
-  - system blocks, and norm items in agent blocks: `system norm obliges permits forbids does under basic precedence anyone`;
+  - system blocks, and norm items in agent blocks: `system norm obliges permits forbids does upon under basic precedence anyone`;
   - model blocks: `model state extends knows sees same holds at in nominal formula and or implies box dia single top bot`.
 
 ## 3. Modules
@@ -529,7 +529,7 @@ general operators are:
 choice, and between numbers it is addition. `^` is string concatenation.
 
 Blocks add their own operators: `receives`, `uses`, `pre`, `post`, `when`,
-`promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `under`, `sees`,
+`promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `upon`, `under`, `sees`,
 `and`, `or`, `implies`, `box`, `dia` and others. These operators exist only
 inside the blocks, so they do not reserve names in the rest of the program.
 Their priorities are in [doxagrammar.md §6](../../doxagrammar.md).
@@ -655,7 +655,7 @@ system livingston_law : fact {
 | Item | Meaning |
 |---|---|
 | `basic n` | a basic norm (*Grundnorm*): presupposed, not derived |
-| `norm n M T [when C] [under n1, …]` | the norm `n`, with modality `M` ∈ {`obliges`, `permits`, `forbids`}, applies to the target `T` when the formula `C` holds; it derives its validity from `n1`, … |
+| `norm n M T [when C] [upon d1, …] [under n1, …]` | the norm `n`, with modality `M` ∈ {`obliges`, `permits`, `forbids`}, applies to the target `T` when the formula `C` holds; with `upon`, only once one of the norms `d1`, … has been broken (a sanction; target `upon(["d1", …], T)`); it derives its validity from `n1`, … |
 | `precedence n1 > n2 > …` | `n1` ranks above `n2`; precedence is closed reflexively and transitively |
 
 The target of a norm is either:
@@ -1117,6 +1117,12 @@ and its beliefs `W`:
 | `coherent(O, Ag, W)` | neither the forbidden states nor the forbidden conduct cover all cases; then, and only then, Pp ∨ P¬p (OS2) |
 | `conflicting(O, Ag, W, Ids)` | a least set of prevailing norms, about states or about actions, whose prohibitions cover all cases |
 | `breaches(O, Ag, W, Done, Ids)` | `Ids` are the norms about actions not complied with, when the actions `Done` (names) are all that Ag did |
+| `broken(O, Ag, W, Done, Ids)` | the actions `Done` already break the norms `Ids`, whatever Ag does next |
+| `outstanding(O, Ag, W, Done, Ids)` | in `breaches`, not in `broken`: what Ag must still do |
+| `complies_after(O, C, A)`, `lawful_after(O, C, As)` | after the conduct `C = conduct(K, Done)`, the agent may do `A`; the actions it may do |
+| `now_agent(C, K1)`, `did(A, C, C1)`, `done_in(Events, Done)` | the agent after its conduct; one more action recorded; the actions in the events of `pursue` |
+| `delicts(O, C, Ids)` | the norms the agent of `C` has broken: `breaches` in its period, and `violations` in what it believes now |
+| `sanctions(O, Cs, O1, Ds)` | `O1` is `O` with the sanctions that the conducts `Cs` call for in force; `Ds` are `due(Sanction, Offender, Delict)`. A sanction not applied is a delict in its turn |
 | `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
 | `satisfiable(Fs)`, `equivalent(F, G)` | the formulas can all be true; are true in the same cases |
 

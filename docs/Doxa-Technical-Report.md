@@ -308,7 +308,18 @@ A permission of E that strictly precedes the prohibition of G, with $E \models G
 replaces G by $G \wedge \neg E$: an exception. The targets of norms about actions are formulas too (`to_act`), whose atoms say that the
 agent does an action; they have the same laws, and $\{a\} \models \bigvee S$ decides whether
 the next action a is lawful. `breaches` evaluates them on a finished course of conduct,
-where what was not done is false. `deontic_test` checks the laws, and the agreement
+where what was not done is false.
+
+A course of conduct is the agent at the beginning of a period with the actions it
+has done since, $D = \{d_1, \ldots, d_k\}$. The next action a is against the norms when a
+consistent least set S of bans covers $D \cup \{a\}$ but not D alone: a norm that the
+past already breaks does not stand against what follows. A ban G is broken for good
+when $D \models G$, and outstanding when it holds of D with everything else false
+but not for good. A sanction is a norm with target upon(Δ, T): it takes part in
+nothing until some agent has broken a norm of Δ, and then it is the norm with target
+T. `sanctions` repeats this until nothing changes, so the organ that does not apply a
+sanction commits a delict in its turn (Kelsen's chain of norms); the number of
+sanctions bounds the rounds. `deontic_test` checks the laws, and the agreement
 with a separate definition by truth tables, in all 465 legal orders of one or two
 norms built from five states over two propositions.
 
@@ -1018,7 +1029,7 @@ libraries).
 | `bratman` | 256 | Bratman's intentions |
 | `cl` | 105 | Cohen and Levesque |
 | `hybrid` | 77 | nominals and time |
-| `kelsen` | 646 | legal orders, O/P/F with the laws of OS, $\mathcal{K}$, joint models |
+| `kelsen` | 760 | legal orders, O/P/F with the laws of OS, conduct and sanctions, $\mathcal{K}$, joint models |
 | `ihl` | 377 | IHL model checking, multi-agent models, communication |
 | `conversation` | 58 | the steps of a model from the messages agents received |
 
@@ -1218,7 +1229,7 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 164 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 166 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
@@ -1332,7 +1343,7 @@ cancellation.
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
-| Past actions are not recorded | `complies` and the model $\mathcal{K}$ look at the next action alone | a history in the agent, or in the worlds |
+| The order of actions is not in the norms | "warn before leaving" cannot be written; the model $\mathcal{K}$ looks at the next action alone | norms of a temporal logic over the record of conduct |
 | Q evaluated by its meaning | the second-order definition is not checked | — |
 | FIPA ontologies, topos/sheaf semantics | not realised | analysis first (manual, Appendix B) |
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |

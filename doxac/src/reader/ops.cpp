@@ -37,7 +37,7 @@ static const std::map<std::string, OpDef> Infix = {
 static const std::map<std::string, OpDef> AgentInfix = {
     {"uses", {1190, xfx}}, {"receives", {1180, xfx}},
     {"post", {1170, xfx}}, {"steps", {1170, xfx}},   {"under", {1165, xfx}},
-    {"pre", {1160, xfx}},  {"when", {1160, xfx}},
+    {"upon", {1162, xfx}}, {"pre", {1160, xfx}},  {"when", {1160, xfx}},
     {"obliges", {1110, xfx}}, {"permits", {1110, xfx}}, {"forbids", {1110, xfx}},
     {"promotes", {700, xfx}}, {"demotes", {700, xfx}}, {"does", {700, xfx}}, {"by", {650, xfx}},
 };

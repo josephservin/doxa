@@ -25,7 +25,8 @@
 --               ([] addressees: everyone); the target is an action (to_do,
 --               ought-to-do), a formula of actions (to_act: "a or b", "not a")
 --               or a state of affairs (to_be, ought-to-be); the norm applies
---               when Condition holds
+--               when Condition holds. A sanction, upon(Delicts, Target), applies
+--               only once one of the norms Delicts has been broken
 --   Precedence  pr(Higher, Lower)
 --   Links       pr(Authorising, Authorised): the norm Authorised derives its
 --               validity from Authorising (Kelsen's hierarchy of norms)
@@ -42,7 +43,8 @@ module kelsen.
 accumulate agents, lists, ihl.
 
 kind deontic ::= obliged | permitted | forbidden.
-kind target P ::= to_do string | to_act (formula string) | to_be (formula P).
+kind target P ::= to_do string | to_act (formula string) | to_be (formula P)
+                 | upon (list string) (target P).   -- a sanction: see Sanctions
 kind norm P ::= norm string string (list string) deontic (target P) (formula P).
 kind lorder P ::= lorder (list (norm P)) (list (pair string string)) (list (pair string string))
                          (list (pair string string)).
@@ -340,6 +342,7 @@ type is_forbidden, is_obliged, is_permitted  lorder P -> string -> list (belief 
 is_forbidden(O, Ag, W, T) :-
     if (closed_term(T)) then forbidden_target(T, O, Ag, W)
     else once((X = norm(_, _, _, M, T0, _), prevailing(O, Ag, W, X),
+               not(T0 = upon(_, _)),
                ( M = forbidden, T = T0 ; M = obliged, T0 = to_be(F), T = to_be(dual(F)) ))).
 type forbidden_target  target P -> lorder P -> string -> list (belief P) -> o.
 forbidden_target(to_be(F), O, Ag, W) :- findall(B\ ban_on(O, Ag, W, B), Bs), banned(F, Bs).
@@ -418,6 +421,117 @@ type lawful_actions  lorder P -> agent P -> list string -> o.
 lawful_actions(O, K, As) :-
     actions(K, Xs),
     solutions(A\ sigma Pre\ sigma Post\ (member(action(A, Pre, Post), Xs), complies(O, K, A)), As).
+
+-- ---------------------------------------------------------------------------
+-- A course of conduct
+--
+-- What an agent has done in a period: the agent as it was when the period began,
+-- and its actions since, in order. The norms that apply are those of the beginning
+-- of the period (their conditions are judged then); what the agent believes now
+-- follows from its actions. A norm about actions is about the whole period, not
+-- about their order: "not (a, b)" forbids doing both, whichever comes first, and
+-- a permission that excepts "a with b" excuses a once b is done.
+
+kind conduct P ::= conduct (agent P) (list string).
+
+-- now_agent(C, K): the agent after the actions of C (what it believes now)
+type now_agent  conduct P -> agent P -> o.
+now_agent(conduct(K, Done), K1) :- foldl(perform, Done, K, K1).
+
+-- did(A, C, C1): C1 records the action A after those of C
+type did  string -> conduct P -> conduct P -> o.
+did(A, conduct(K, Done), conduct(K, Done1)) :- append(Done, [A], Done1).
+
+-- done_in(Es, Done): the actions an agent did in the events of pursue
+type done_in  list event -> list string -> o.
+done_in([], []).
+done_in([E | Es], Done) :- done_in(Es, Done1), (if (E = acted(A)) then Done = [A | Done1] else Done = Done1).
+
+type done_formulas  list string -> list (formula string) -> o.
+done_formulas(Done, Fs) :- map(D\ F\ F = lit(D, 1.0), Done, Fs).
+
+-- stands_against_after(O, N, C, A): after the conduct C, the norm N stands against
+-- the agent's action A. As stands_against, with all that it has done: a norm that
+-- the past alone already breaks does not stand against what comes next
+type stands_against_after  lorder P -> string -> conduct P -> string -> o.
+stands_against_after(O, N, conduct(K, Done), A) :-
+    agent_name(K, Ag), world(K, W0),
+    done_formulas(Done, Fs0), append(Fs0, [lit(A, 1.0)], Fs),
+    findall(B\ act_ban_on(O, Ag, W0, B), Bs0), real_bans(Bs0, Bs),
+    least_cover(Fs, Bs, Cs), not(covered_by(Fs0, Cs)), member(ban(N, _, _), Cs).
+stands_against_after(O, N, C, A) :-
+    C = conduct(K, _), agent_name(K, Ag), world(K, W0), now_agent(C, K1), world(K1, W),
+    has_action(K1, A, Act), after(W, Act, W1),
+    B = ban(N, _, _), ban_on(O, Ag, W0, B), infringed(W1, B), not(infringed(W, B)).
+
+-- complies_after(O, C, A): after the conduct C, the agent may do A
+type complies_after  lorder P -> conduct P -> string -> o.
+complies_after(O, C, A) :- not(sigma N\ stands_against_after(O, N, C, A)).
+
+-- lawful_after(O, C, As): the actions of the agent that comply, after C
+type lawful_after  lorder P -> conduct P -> list string -> o.
+lawful_after(O, C, As) :-
+    C = conduct(K, _), actions(K, Xs),
+    solutions(A\ sigma Pre\ sigma Post\ (member(action(A, Pre, Post), Xs), complies_after(O, C, A)), As).
+
+-- broken(O, Ag, W, Done, Ids): the norms about actions that the actions Done
+-- already break, whatever Ag does in the rest of the period.
+-- outstanding(O, Ag, W, Done, Ids): those it would break if the period ended now,
+-- but can still comply with: what it must still do
+type broken, outstanding  lorder P -> string -> list (belief P) -> list string -> list string -> o.
+broken(O, Ag, W, Done, Ids) :-
+    done_formulas(Done, Fs),
+    solutions(I\ sigma B\ (act_ban_on(O, Ag, W, B), B = ban(I, _, _), entails(Fs, [banned_state(B)])), Ids).
+outstanding(O, Ag, W, Done, Ids) :-
+    breaches(O, Ag, W, Done, Bs), broken(O, Ag, W, Done, Ks), filter(I\ not(memb(I, Ks)), Bs, Ids).
+
+-- ---------------------------------------------------------------------------
+-- Sanctions
+--
+-- For Kelsen a legal norm attaches a sanction to a delict: if someone breaks a
+-- norm, an organ ought to apply a sanction. Such a norm is written
+--   norm eviction obliges court does evict upon rent under contract.
+-- and its target is upon(["rent"], to_do("evict")). It stands against nothing,
+-- and obliges to nothing, until someone has broken rent; then it is a norm
+-- like the others, addressed to the organ. If the organ does not apply the
+-- sanction, that is a delict in its turn, to which another sanction may be
+-- attached.
+--
+-- The delicts of an agent are the norms about actions it has broken in its
+-- period (breaches), and the norms about states its beliefs now show it has
+-- infringed (violations).
+
+-- due(Sanction, Offender, Delict)
+kind due ::= due string string string.
+
+-- delicts(O, C, Ids): the norms that the agent of C has broken
+type delicts  lorder P -> conduct P -> list string -> o.
+delicts(O, C, Ids) :-
+    C = conduct(K, Done), agent_name(K, Ag), world(K, W0), now_agent(C, K1), world(K1, W),
+    breaches(O, Ag, W0, Done, As), violations(O, Ag, W, Ss), append(As, Ss, Ids0),
+    solutions(I\ member(I, Ids0), Ids).
+
+-- sanctions(O, Cs, O1, Ds): O1 is the order O with the sanctions that the
+-- conducts Cs call for in force, and Ds says who incurred them, by which delict
+type sanctions  lorder P -> list (conduct P) -> lorder P -> list due -> o.
+type due_now    lorder P -> list (conduct P) -> list due -> o.
+sanctions(O, Cs, O1, Ds) :-
+    due_now(O, Cs, Ds0),
+    if (Ds0 = []) then (O1 = O, Ds = [])
+    else (O = lorder(Ns, Ps, Ls, Bs),
+          map(X\ Y\ sigma I\ sigma S\ sigma Ad\ sigma M\ sigma Dl\ sigma T\ sigma Cd\
+                  (if (X = norm(I, S, Ad, M, upon(Dl, T), Cd), once(member(due(I, _, _), Ds0)))
+                   then Y = norm(I, S, Ad, M, T, Cd) else Y = X),
+              Ns, Ns1),
+          sanctions(lorder(Ns1, Ps, Ls, Bs), Cs, O1, Ds1), append(Ds0, Ds1, Ds)).
+due_now(O, Cs, Ds) :-
+    O = lorder(Ns, _, _, _),
+    solutions(D\ sigma I\ sigma S\ sigma Ad\ sigma M\ sigma Dl\ sigma T\ sigma Cd\ sigma C\ sigma K\ sigma Done\
+                  sigma Ag\ sigma Ids\ sigma X\
+                  (member(norm(I, S, Ad, M, upon(Dl, T), Cd), Ns), valid(O, I),
+                   member(C, Cs), C = conduct(K, Done), agent_name(K, Ag),
+                   delicts(O, C, Ids), member(X, Dl), memb(X, Ids), D = due(I, Ag, X)),
+              Ds).
 
 -- ---------------------------------------------------------------------------
 -- Combining legal orders, and the model K = <(N, <), {D, R^n_{a,g}, ν}>
