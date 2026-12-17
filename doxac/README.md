@@ -50,7 +50,15 @@ Requirements:
 make            # builds build/doxac and build/libdoxart.a
 make test       # runs tests/run.sh
 make test-debugger  # a session in LLDB
+make test-install   # an installed and moved toolchain works on its own
+make install        # to ~/.local, or PREFIX=<dir>
 ```
+
+`make install` puts `doxac` and `doxa-lldb` in `<prefix>/bin`. They find the runtime
+(`<prefix>/lib`) and the library (`<prefix>/share/doxa`) relative to themselves, so
+the installed toolchain needs neither the source directory nor a fixed place. It
+still needs LLVM: `doxac` uses the LLVM library it was built with, and links programs
+with its `clang++`, or with the `c++` in `PATH` if that is gone.
 
 ## Layout
 

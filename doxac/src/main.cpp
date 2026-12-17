@@ -27,16 +27,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
 
-#ifndef DOXAC_RUNTIME_LIB
-#define DOXAC_RUNTIME_LIB "build/libdoxart.a"
-#endif
-#ifndef DOXAC_LIB_DIR
-#define DOXAC_LIB_DIR "lib"
-#endif
 #ifndef DOXAC_CXX
 #define DOXAC_CXX "clang++"
 #endif
@@ -125,8 +120,36 @@ static std::string dirOf(const std::string &P) {
   return S == std::string::npos ? "." : P.substr(0, S);
 }
 
+// Where the runtime and the standard library are, relative to doxac itself, so
+// that the toolchain can be moved: <prefix>/bin/doxac if it is installed,
+// build/doxac in the source directory
+struct Toolchain {
+  std::string Runtime, Lib;
+};
+
+static Toolchain findToolchain(const char *Argv0) {
+  std::string Bin = dirOf(sys::fs::getMainExecutable(Argv0, (void *)(intptr_t)&findToolchain));
+  std::string Prefix = dirOf(Bin);
+  if (exists(Prefix + "/share/doxa/lib")) {
+    return {Prefix + "/lib/libdoxart.a", Prefix + "/share/doxa/lib"};
+  }
+  return {Bin + "/libdoxart.a", Prefix + "/lib"};
+}
+
+// The command that was used to build doxac, if what it names is still there (it
+// may be another computer), or else the one in PATH
+static std::string commandOr(const std::string &Command, const char *Other) {
+  std::istringstream Words(Command);
+  for (std::string W; Words >> W;) {
+    if (W[0] == '/' && !exists(W)) {
+      return Other;
+    }
+  }
+  return Command;
+}
+
 // Load the main module and, transitively, every imported module
-static bool loadProgram(const Options &O, Program &Prog) {
+static bool loadProgram(const Options &O, const std::string &LibDir, Program &Prog) {
   std::unique_ptr<::Module> Main = readModule(O.Input, false);
   if (!Main) {
     if (!ErrorCount) {
@@ -136,7 +159,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
   }
   std::vector<std::string> Dirs{dirOf(O.Input)};
   Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
-  Dirs.push_back(DOXAC_LIB_DIR);
+  Dirs.push_back(LibDir);
 
   std::deque<std::pair<std::string, ::Module *>> Queue;
   Prog.Main = Main.get();
@@ -158,7 +181,7 @@ static bool loadProgram(const Options &O, Program &Prog) {
         std::string P = Dirs[I] + "/" + Name + Ext;
         if (exists(P)) {
           Found = P;
-          IsLib = Dirs[I] == DOXAC_LIB_DIR;
+          IsLib = Dirs[I] == LibDir;
           break;
         }
       }
@@ -225,8 +248,15 @@ int main(int argc, char **argv) {
     return 2;
   }
 
+  Toolchain Tools = findToolchain(argv[0]);
+  for (const std::string &P : {Tools.Runtime, Tools.Lib}) {
+    if (!exists(P)) {
+      fprintf(stderr, "doxac: the installation is incomplete: %s is missing\n", P.c_str());
+      return 1;
+    }
+  }
   Program Prog;
-  if (!loadProgram(O, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
+  if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
       !flattenProgram(Prog) || !inferProgram(Prog)) {
     return 1;
   }
@@ -310,8 +340,8 @@ int main(int argc, char **argv) {
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = std::string(DOXAC_CXX) + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
-                     quote(DOXAC_RUNTIME_LIB) + " -o " + quote(O.Output);
+  std::string Link = commandOr(DOXAC_CXX, "c++") + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
+                     quote(Tools.Runtime) + " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
     return 1;
@@ -319,7 +349,7 @@ int main(int argc, char **argv) {
   if (O.Debug && TT.isOSDarwin()) {
     // The linker leaves debug information in the object files: collect it, and
     // that of the runtime, in <out>.dSYM, where the debugger finds it
-    std::string Collect = std::string(DOXAC_DSYMUTIL) + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
+    std::string Collect = commandOr(DOXAC_DSYMUTIL, "dsymutil") + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
     if (std::system(Collect.c_str()) != 0) {
       fprintf(stderr, "doxac: dsymutil failed: %s\n", Collect.c_str());
       return 1;

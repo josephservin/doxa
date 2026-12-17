@@ -97,7 +97,8 @@ after `--`, are given by `program_args`:
 
 1. the directory of the main file;
 2. the directories given with `-I`;
-3. the standard library, `doxac/lib`.
+3. the standard library: `doxac/lib`, or `share/doxa/lib` of an installed `doxac`
+   (`make install`, see `doxac/README.md`).
 
 The program ends when `main` has succeeded and no other process can continue;
 processes that still wait for a message then are dropped. The exit status is:
@@ -794,6 +795,8 @@ macOS, to `<out>.dSYM` next to it). The debugger is LLDB with the commands of
 doxac/build/doxac -g prog.doxa -o prog
 doxac/debug/doxa-lldb prog            # program arguments may follow
 ```
+
+After `make install`, the two commands are `doxac` and `doxa-lldb`.
 
 | Command | Effect |
 |---|---|
