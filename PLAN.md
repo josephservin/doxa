@@ -68,8 +68,8 @@ The previous version of Doxa is archived in
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.
-- Index the clauses assumed with `=>`: they are tried one by one, and ELPI is faster
-  on programs that assume many (see `benchmarks/`).
+- Faster substitution in λ-terms: applying an abstraction found by unification copies
+  its whole body, which is most of the time of `benchmarks/typing`.
 - Determinism of higher-order calls, so that loops over `map` need no `once`.
 - Debugger: breakpoints from VS Code through `lldb-dap`.
 - Shipping to other computers: the installed toolchain no longer needs the source

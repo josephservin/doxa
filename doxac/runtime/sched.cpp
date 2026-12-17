@@ -76,11 +76,19 @@ void SpinLock::lock() {
 
 using Guard = std::lock_guard<SpinLock>;
 
-// An assumed clause (D => G): a closure for the predicate key
+// An assumed clause (D => G), see "Assumptions"
 struct CtxNode {
-  const char *key;
-  doxaTerm *clause;
-  CtxNode *next;
+  const char *pred;
+  doxaTerm *clause; // a closure, to be called with the arguments of the goal
+  CtxNode *next;    // all clauses, newest first
+  CtxNode *same;    // the next older clause with the same hash
+  uint32_t hash;    // of the predicate and the key of its index argument
+  uint32_t number;  // how many clauses are older
+  int32_t keys;     // how many arguments have a key
+  int32_t depth;
+  CtxNode *links[]; // links[i]: the newest clause whose hash agrees with this
+                    // one in the bits below i, but not in bit i. The keys follow.
+  uint32_t *key() { return (uint32_t *)(links + depth); }
 };
 
 struct Proc;
@@ -357,24 +365,148 @@ static void checkCancelled() {
 
 // ---------------------------------------------------------------------------
 // Assumptions: D => G adds the clauses D for the duration of G. The context is
-// a persistent list, so saving and restoring it is a pointer copy.
+// persistent, so saving and restoring it is a pointer copy.
+//
+// It is a list and an index at the same time. A clause is indexed by its
+// predicate and the key of one argument, which the compiler chooses for each
+// predicate: a number that stands for its outermost constructor, constant or
+// value. Two terms with different keys do not unify; the key 0 is that of a term
+// that may unify with anything. The index is a hash trie with one node for each
+// clause: the newest is the root, and adding a clause allocates only its own
+// node. The keys of the other arguments serve to skip clauses that do not match.
 
 extern "C" void *doxa_ctx_get(void) { return self()->ctx; }
 extern "C" void doxa_ctx_set(void *c) { self()->ctx = (CtxNode *)c; }
 
-extern "C" void doxa_assume(const char *key, doxaTerm *clause) {
-  CtxNode *N = (CtxNode *)doxa_alloc(sizeof(CtxNode));
-  Proc *P = self();
-  N->key = key;
-  N->clause = clause;
-  N->next = P->ctx;
-  P->ctx = N;
+static const int32_t MaxKeys = 8; // later arguments are not looked at
+
+static uint32_t mix(uint64_t x) {
+  x = (x ^ (x >> 32)) * 0x9e3779b97f4a7c15u;
+  x = (x ^ (x >> 29)) * 0xbf58476d1ce4e5b9u;
+  return (uint32_t)(x >> 32);
 }
 
-// Try the assumed clauses for key, newest first
-extern "C" int64_t doxa_assumed(const char *key, doxaTerm **args, int32_t n, doxaCont *k) {
-  for (CtxNode *N = self()->ctx; N; N = N->next) {
-    if (strcmp(N->key, key)) {
+// Applications are not evaluated here: unification does that, if it gets there
+static uint32_t keyOf(doxaTerm *t) {
+  while (t && (t->tag == T_REF || t->tag == T_APP) && t->ref != t) {
+    t = t->ref;
+  }
+  uint64_t h;
+  switch (t ? t->tag : T_REF) {
+  case T_INT:
+    h = (uint64_t)t->i;
+    break;
+  case T_FLOAT: {
+    double f = t->f == 0 ? 0 : t->f; // 0.0 = -0.0
+    memcpy(&h, &f, sizeof h);
+    break;
+  }
+  case T_STR:
+    h = 5381;
+    for (int i = 0; i < 64 && t->name[i]; ++i) {
+      h = h * 33 + (unsigned char)t->name[i];
+    }
+    break;
+  case T_STRUCT: // the arguments of a type have constructors of one type
+    h = isConst(t) ? ~(uint64_t)t->i : (uint64_t)t->ctor;
+    break;
+  case T_CHAN:
+  case T_HANDLE:
+    h = (uint64_t)(uintptr_t)t->name;
+    break;
+  default: // a variable, an application, a function or predicate
+    return 0;
+  }
+  return mix(h) | 1;
+}
+
+static uint32_t hashOf(const char *pred, uint32_t key) { return mix((uint64_t)(uintptr_t)pred * 31 + key); }
+
+static CtxNode *addClause(CtxNode *root, const char *pred, doxaTerm *clause, uint32_t hash, const uint32_t *keys,
+                          int32_t n) {
+  // Go down to where the clause belongs, and link what branches off
+  CtxNode *links[32], *t = root;
+  int32_t i = 0, depth = 0;
+  while (t && t->hash != hash) {
+    int32_t bit = __builtin_ctz(t->hash ^ hash);
+    for (; i < bit; ++i) {
+      links[i] = i < t->depth ? t->links[i] : nullptr;
+    }
+    links[i++] = t;
+    depth = i;
+    t = bit < t->depth ? t->links[bit] : nullptr;
+  }
+  for (; t && i < t->depth; ++i) {
+    links[i] = t->links[i];
+    depth = i + 1;
+  }
+  CtxNode *N = (CtxNode *)doxa_alloc(sizeof(CtxNode) + sizeof(CtxNode *) * depth + sizeof(uint32_t) * n);
+  N->pred = pred;
+  N->clause = clause;
+  N->next = root;
+  N->same = t;
+  N->hash = hash;
+  N->number = root ? root->number + 1 : 0;
+  N->keys = n;
+  N->depth = depth;
+  for (int32_t j = 0; j < depth; ++j) {
+    N->links[j] = links[j];
+  }
+  for (int32_t j = 0; j < n; ++j) {
+    N->key()[j] = keys[j];
+  }
+  return N;
+}
+
+static CtxNode *findClause(CtxNode *t, uint32_t hash) {
+  while (t && t->hash != hash) {
+    int32_t bit = __builtin_ctz(t->hash ^ hash);
+    t = bit < t->depth ? t->links[bit] : nullptr;
+  }
+  return t;
+}
+
+extern "C" void doxa_assume(const char *pred, doxaTerm *clause, doxaTerm **head, int32_t n, int32_t index) {
+  uint32_t keys[MaxKeys];
+  n = std::min(n, MaxKeys);
+  for (int32_t i = 0; i < n; ++i) {
+    keys[i] = keyOf(head[i]);
+  }
+  Proc *P = self();
+  P->ctx = addClause(P->ctx, pred, clause, hashOf(pred, index >= 0 && index < n ? keys[index] : 0), keys, n);
+}
+
+// Try the assumed clauses for pred, newest first
+extern "C" int64_t doxa_assumed(const char *pred, doxaTerm **args, int32_t n, int32_t index, doxaCont *k) {
+  CtxNode *root = self()->ctx;
+  if (!root) {
+    return 0;
+  }
+  uint32_t keys[MaxKeys];
+  int32_t m = std::min(n, MaxKeys);
+  for (int32_t i = 0; i < m; ++i) {
+    keys[i] = keyOf(args[i]);
+  }
+  // The clauses with the key of the goal and those with the key 0, or all
+  bool indexed = index >= 0 && index < m;
+  bool all = indexed && !keys[index];
+  CtxNode *a = all ? root : findClause(root, hashOf(pred, 0));
+  CtxNode *b = indexed && !all ? findClause(root, hashOf(pred, keys[index])) : nullptr;
+  while (a || b) {
+    CtxNode *N;
+    if (!b || (a && a->number > b->number)) {
+      N = a;
+      a = all ? a->next : a->same;
+    } else {
+      N = b;
+      b = b->same;
+    }
+    bool match = N->pred == pred;
+    for (int32_t i = 0; i < N->keys && match; ++i) {
+      uint32_t c = N->key()[i];
+      match = !c || !keys[i] || c == keys[i];
+    }
+    if (!match) {
       continue;
     }
     int64_t mark = doxa_mark();
@@ -399,16 +531,17 @@ static bool ctxGround() {
 // The context for a process with variables of its own
 static CtxNode *copyCtx() {
   VarMap vars;
-  CtxNode *First = nullptr, *Last = nullptr;
+  std::vector<void *, HeapAllocator<void *>> nodes; // a clause, its copy, ...
   for (CtxNode *N = self()->ctx; N; N = N->next) {
-    doxaTerm *c = copyTermWith(N->clause, vars);
-    CtxNode *C = (CtxNode *)doxa_alloc(sizeof(CtxNode));
-    C->key = N->key;
-    C->clause = c;
-    (Last ? Last->next : First) = C;
-    Last = C;
+    nodes.push_back(N);
+    nodes.push_back(copyTermWith(N->clause, vars));
   }
-  return First;
+  CtxNode *C = nullptr;
+  for (size_t i = nodes.size(); i; i -= 2) {
+    CtxNode *N = (CtxNode *)nodes[i - 2];
+    C = addClause(C, N->pred, (doxaTerm *)nodes[i - 1], N->hash, N->key(), N->keys);
+  }
+  return C;
 }
 
 // ---------------------------------------------------------------------------

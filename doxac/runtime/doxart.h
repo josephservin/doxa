@@ -116,11 +116,14 @@ doxaTerm *doxa_arg(doxaTerm *t, int32_t i);
 /* pi x\ G: a new constant */
 doxaTerm *doxa_fresh(void);
 
-/* D => G: the per-process context of assumed clauses (a persistent list) */
+/* D => G: the per-process context of assumed clauses (sched.cpp, "Assumptions").
+   head: the arguments of the clause's head, null where nothing is known of them.
+   index: the argument by which the clauses of pred are indexed, or -1. pred: the
+   same pointer in all calls for a predicate */
 void *doxa_ctx_get(void);
 void doxa_ctx_set(void *ctx);
-void doxa_assume(const char *pred, doxaTerm *clause);
-int64_t doxa_assumed(const char *pred, doxaTerm **args, int32_t n, doxaCont *k);
+void doxa_assume(const char *pred, doxaTerm *clause, doxaTerm **head, int32_t n, int32_t index);
+int64_t doxa_assumed(const char *pred, doxaTerm **args, int32_t n, int32_t index, doxaCont *k);
 
 /* errors */
 void doxa_det_failed(const char *proc);

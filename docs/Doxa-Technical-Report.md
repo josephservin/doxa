@@ -689,15 +689,16 @@ script includes it.
 | All solutions of the 11 queens | 0.14 | 0.02 | 0.30 | 4.19 |
 | Search tree: 100,000 insertions, 3,000,000 look-ups | 1.02 | 0.33 | 4.65 | > 120 |
 | Symbolic derivatives, 1,000,000 times | 3.04 | 1.10 | 15.75 | 102.5 |
-| Normal forms of λ-terms (Church numerals) | 0.29 | — | — | 0.22 |
-| Types of λ-terms with 60 nested binders | 1.14 | — | — | 0.61 |
+| Normal forms of λ-terms (Church numerals) | 0.20 | — | — | 0.22 |
+| Types of λ-terms with 60 nested binders | 0.64 | — | — | 0.62 |
 
 - Mercury, whose programs declare types, modes and determinism, is 1.7 to 9 times
   faster. It stores a list cell in 16 bytes, and its variables need no trail.
 - Doxa is 1.2 to 40 times faster than SWI-Prolog.
-- ELPI is much slower on first-order programs, but faster on the last two, which
-  use `pi` and `=>`. There Doxa tries the assumed clauses one by one, and copies
-  a term to replace its bound variable.
+- ELPI is much slower on first-order programs, and about as fast on the last two,
+  which use `pi` and `=>`. They took Doxa 0.29 and 1.14 s before it indexed the
+  assumed clauses (see below). Most of the time now goes into copying a term to
+  replace its bound variable.
 
 **Backtracking.**
 
@@ -709,10 +710,26 @@ script includes it.
 
 **Primitives.**
 
-- Unification, term construction, `pi` (`doxa_fresh`), `=>` (`doxa_assume`, a
-  context of assumed clauses per predicate), choice (`doxa_select`) and
+- Unification, term construction, `pi` (`doxa_fresh`), `=>` (`doxa_assume`, see
+  below), choice (`doxa_select`) and
   parallel composition (`doxa_par_spawn`, `doxa_par_join`) are calls into the
   runtime.
+
+**Assumed clauses.** Each process has a context of the clauses assumed with `=>`.
+It is never changed: adding a clause makes a new context that shares the old one, so
+that leaving `D => G`, also by backtracking, only restores a pointer.
+
+- The compiler chooses for each predicate the argument by which its clauses are
+  indexed: the one that is known outside the clause in most of the program's
+  implications.
+- A clause is found by a number computed from the constructor, constant or value of
+  that argument. Clauses with a variable there are kept apart, and both are tried
+  together, the newest first, as without an index.
+- The other arguments (up to eight) are compared in the same way before a clause is
+  called.
+- The index is a hash trie in which every clause is one node, so adding a clause
+  allocates once. 300,000 calls took 0.12 s with 100 clauses assumed and 0.15 s with
+  10,000; one by one, they took 0.6 s and 54 s.
 
 The module is verified, optimised with the LLVM pass pipeline (`-O2` by
 default) and emitted for the host target. The driver links it with
@@ -1196,6 +1213,11 @@ fails there depends on the age of the variable. Of six planted mistakes, the tes
 found five. The sixth, variables created too late for `pi`, led to a new case in
 `doxac/tests/matching.doxa`, which finds it.
 
+The index of assumed clauses (§5.5) was tested with 1,013 random programs that nest
+`=>` and `pi`, with clauses that have bodies, variables of their own and variables of
+the goal. They gave the same answers in the same order as with the compiler before,
+except for the numbers in the names of unbound variables.
+
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.
 
@@ -1233,7 +1255,6 @@ cancellation.
 | The collector is conservative | a number that looks like a pointer may keep garbage alive | stack maps from LLVM |
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
-| Clauses assumed with `=>` are searched one by one | ELPI is 1.3 to 1.9 times faster on programs that use many (§5.5) | index them by their arguments |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |
 | Only OS1 of the deontic system OS | other deontic laws are not enforced | the rest of OS |
 | Q evaluated by its meaning | the second-order definition is not checked | — |

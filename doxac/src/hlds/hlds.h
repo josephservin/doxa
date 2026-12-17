@@ -163,6 +163,9 @@ struct AssumedClause {
   GoalP Body;
   struct PredDecl *Pred = nullptr; // the predicate it adds a clause to
   TermP Closure;                   // after flattening: the clause as a closure
+  std::vector<TermP> Keys;         // and for each argument of the head what is
+                                   // known of it outside the clause, or null: a
+                                   // variable, a number or string, a constructor
 };
 
 struct Clause {
@@ -187,6 +190,7 @@ struct PredDecl {
   bool IsLambda = false;
   bool FuncValue = false; // a lifted abstraction that is a function
   bool Dynamic = false; // clauses may be assumed with =>
+  int IndexArg = -1;    // and are indexed by this argument (codegen)
   bool FieldGet = false, FieldSet = false;
   std::string File;
   int Line = 0;

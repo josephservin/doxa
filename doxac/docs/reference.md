@@ -375,6 +375,10 @@ proved:
 pi x\ (parent bob x => ancestor ada x)
 ```
 
+The assumed clauses are tried before those of the program, the newest first. They
+are indexed, so a goal finds its clauses fast even among thousands, if the argument
+that tells them apart is bound in the goal and in the clauses.
+
 The goals `=` and `not` are not values. To pass them to a higher-order
 predicate, wrap them in a predicate:
 

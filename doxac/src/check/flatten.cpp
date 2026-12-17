@@ -352,7 +352,23 @@ public:
         auto L = Term::app("$lambda", {}, G->Line);
         L->R = Term::RLambda;
         L->Lam = Lam;
+        // Flattening the lifted clause may change the head: look at it now
+        std::vector<TermP> Keys;
+        for (auto &H : A.Head->Args) {
+          bool Ctor = H->K == Term::Functor && H->R == Term::RCtor && H->Ct;
+          Keys.push_back(H->K == Term::Functor && !Ctor ? nullptr : H);
+          if (Ctor && !H->Args.empty()) { // its arguments do not matter
+            Keys.back() = std::make_shared<Term>(*H);
+            Keys.back()->Args.clear();
+          }
+        }
         A.Closure = lift(L);
+        for (auto &T : Keys) { // a variable of the clause itself
+          if (T && T->K == Term::Var && !std::count(Lam->Captured.begin(), Lam->Captured.end(), T->Name)) {
+            T = nullptr;
+          }
+        }
+        A.Keys = Keys;
       }
       N->Sub[0] = goal(N->Sub[0]);
       return N;

@@ -79,8 +79,8 @@ FunctionCallee rt(const std::string &Name) {
       {"doxa_call", "lppip"},     {"doxa_call_once", "ippi"},   {"doxa_det_failed", "vp"},
       {"doxa_main", "iipp"},      {"doxa_select", "iippp"},     {"doxa_par_spawn", "pppip"},
       {"doxa_par_join", "ip"},    {"doxa_fresh", "p"},
-      {"doxa_ctx_get", "p"},      {"doxa_ctx_set", "vp"},       {"doxa_assume", "vpp"},
-      {"doxa_assumed", "lppip"},  {"doxa_traceable", "vpi"},    {"doxa_trace_call", "lpppp"},
+      {"doxa_ctx_get", "p"},      {"doxa_ctx_set", "vp"},       {"doxa_assume", "vpppii"},
+      {"doxa_assumed", "lppiip"},  {"doxa_traceable", "vpi"},    {"doxa_trace_call", "lpppp"},
       {"doxa_trace_foreign", "ippp"}, {"doxa_trace_enter", "vpp"},
       {"doxa_run_pending", "i"},  {"doxa_int_value", "lp"},     {"doxa_float_value", "dp"},
       {"doxa_deref", "pp"},       {"doxa_idiv", "lll"},         {"doxa_imod", "lll"},
@@ -1695,7 +1695,13 @@ public:
         unsigned Slot = BarrierSlots.at(G.get());
         Builder.CreateStore(Builder.CreateCall(rt("doxa_ctx_get")), slotAddr(Slot));
         for (auto &A : G->Assumed) {
-          Builder.CreateCall(rt("doxa_assume"), {cstr(A.Pred->id()), build(A.Closure)});
+          Value *Clause = build(A.Closure);
+          std::vector<Value *> Head;
+          for (auto &T : A.Keys) {
+            Head.push_back(T ? build(T) : ConstantPointerNull::get(ptrTy()));
+          }
+          Builder.CreateCall(rt("doxa_assume"), {cstr(A.Pred->id()), Clause, array(Head), i32c((int)Head.size()),
+                                                 i32c(A.Pred->IndexArg)});
         }
         Function *AK = newFn("assumek");
         {
@@ -2535,7 +2541,7 @@ public:
       Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", C));
       if (P.Dynamic) {
         Value *St = Builder.CreateCall(rt("doxa_assumed"), {cstr(P.id()), C->getArg(0),
-                                                            i32c((int)P.arity()), C->getArg(1)});
+                                                            i32c((int)P.arity()), i32c(P.IndexArg), C->getArg(1)});
         BasicBlock *Ret = BasicBlock::Create(TheContext, "ret", C);
         BasicBlock *Nx = BasicBlock::Create(TheContext, "clauses", C);
         Builder.CreateCondBr(Builder.CreateICmpNE(St, i64c(0)), Ret, Nx);
@@ -2544,6 +2550,33 @@ public:
         Builder.SetInsertPoint(Nx);
       }
       tryClauses(Clauses, C->getArg(0), C->getArg(1));
+    }
+  }
+
+  // The clauses assumed for a predicate are indexed by the first argument that
+  // is known in most of them
+  std::map<PredDecl *, std::vector<int>> KnownArgs;
+  void countKeys(const GoalP &G) {
+    for (auto &A : G->Assumed) {
+      std::vector<int> &N = KnownArgs[A.Pred];
+      N.resize(A.Keys.size());
+      for (size_t I = 0; I < A.Keys.size(); ++I) {
+        N[I] += A.Keys[I] != nullptr;
+      }
+    }
+    for (auto &S : G->Sub) {
+      countKeys(S);
+    }
+    for (auto &B : G->Branches) {
+      countKeys(B.Body);
+    }
+  }
+  void chooseIndexes() {
+    for (auto &K : KnownArgs) {
+      auto Best = std::max_element(K.second.begin(), K.second.end());
+      if (Best != K.second.end() && *Best > 0) {
+        K.first->IndexArg = (int)(Best - K.second.begin());
+      }
     }
   }
 
@@ -2559,9 +2592,11 @@ public:
       for (auto &P : M->Preds) {
         for (auto &Bodies : P->ModeBodies) {
           MayDelay |= std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
+          std::for_each(Bodies.begin(), Bodies.end(), [this](const GoalP &G) { countKeys(G); });
         }
       }
     }
+    chooseIndexes();
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         declare(*P);
