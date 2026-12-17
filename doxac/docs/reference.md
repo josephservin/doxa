@@ -603,7 +603,7 @@ Some items generate more predicates:
 | methods | `a_methods Ms` and `a_mind M` (module `bratman`) |
 | moments | `a_timeline Ms` (module `hybrid`) |
 | norms, or `obeys` | `a_order O` (module `kelsen`): the agent's own norms merged with those of the systems it obeys |
-| norms, or `obeys` | `a_model F M`: the agent's legal order as a model of intuitionistic hybrid logic (frame `F`: `cumulative` or `separate`) |
+| norms, or `obeys` | `a_model F M`: the agent's legal order as a model of intuitionistic hybrid logic (frame `F`: `cumulative`, `separate` or `resolved`) |
 
 The knowledge `K` is the term `agent(Name, W, A, D, V, Prefs, I)`:
 
@@ -1124,6 +1124,18 @@ and not P otherwise, whatever the size of T; the content of a `check` is unknown
 The variables of a norm stand for all their instances. A permission E that strictly precedes the
 prohibition of G, where E entails G, leaves G ∧ ¬E forbidden. The time grows exponentially
 with the number of alternatives in the worst case.
+
+**The frames of `kelsen_model` and `joint_kelsen_model`.** At the state of a norm n:
+
+| Frame | Transitions |
+|---|---|
+| `cumulative` | those allowed by n and by every norm it derives from (`grounds(O, N, Ms)`), each taken without regard to precedence |
+| `separate` | those allowed by n alone |
+| `resolved` | as `cumulative`, counting only prevailing norms, with their exceptions; the states are the valid norms |
+
+In a model with the frame `resolved`, `lawful_transition(M, D, E)`, a transition from D
+to E at every state, holds just when the action that leads from D to E
+complies with the order.
 
 ### 14.2 Maps and arrays
 

@@ -1,0 +1,133 @@
+-- The frames of the model K (module kelsen): in the frame resolved, an action
+-- complies with a legal order just when its transition is at every state of the
+-- model. Checked in many orders, and shown on a hunter with a licence.
+module frames_test.
+accumulate lists, kelsen.
+
+kind fact ::= p | q | r | hunting | licence | fishing.
+
+func l  fact -> formula fact.
+l(A) = lit(A, 1.0).
+
+agent a : fact {
+    believe not p, q.
+    unknown r.
+    action do_p  post p.
+    action do_pr post p, r.
+    action undo  post not q.
+    action late  pre p post r.            -- only after p
+}
+
+-- ---------------------------------------------------------------------------
+-- The orders: the norms x and y, where y may derive from x, from the basic norm, from
+-- both, or from a norm that is not valid; with a precedence or without
+
+type some_norm  string -> norm fact -> o.
+some_norm(Id, norm(Id, "s", [], M, T, C)) :-
+    member(M, [obliged, permitted, forbidden]),
+    member(pr(T, C), [pr(to_do("do_p"), all_of([])), pr(to_be(l(p)), all_of([])), pr(to_be(l(p)), l(p)),
+                      pr(to_be(all_of([l(r), l(p)])), l(q)), pr(to_be(any_of([l(p), lit(q, -1.0)])), all_of([]))]).
+type some_order  lorder fact -> o.
+some_order(lorder([X, Y], Ps, Ls, [pr("b", "s")])) :-
+    some_norm("x", X), some_norm("y", Y),
+    member(Ps, [[], [pr("x", "y")], [pr("y", "x")]]),
+    member(Ls, [[pr("b", "x"), pr("b", "y")], [pr("b", "x"), pr("x", "y")],
+                [pr("b", "y"), pr("y", "x"), pr("b", "x")], [pr("b", "x"), pr("none", "y"), pr("y", "x")], [pr("b", "y"), pr("none", "x")]]).
+
+-- What an agent may do now, and has the opportunity to do
+type may  lorder fact -> agent fact -> list string -> o.
+may(O, K, As) :-
+    lawful_actions(O, K, Bs), actions(K, Acts), world(K, W),
+    filter(A\ sigma Pre\ sigma Post\ (member(action(A, Pre, Post), Acts), sat_s(W, Pre)), Bs, As).
+
+-- The transitions from the world D that are at every state, for the actions As
+type at_every_state  ihl_model -> string -> (string -> string) -> list string -> o.
+at_every_state(M, D, Name, As) :-
+    filter(A\ lawful_transition(M, D, Name(A)), ["do_p", "do_pr", "late", "undo"], As).
+
+type transitions  ihl_model -> list (pair string string) -> o.
+transitions(M, Ts) :-
+    ihl_states(M, Ss),
+    solutions(T\ sigma S\ sigma D\ sigma E\ (member(S, Ss), acc(M, S, D, E), T = pr(S, D ^ " " ^ E)), Ts).
+
+func claims  list string.
+claims = ["resolved: what complies is what every state allows", "... and after each action, in the joint model",
+          "resolved: it is an IHL model", "cumulative: it is an IHL model",
+          "resolved = cumulative, without a precedence"].
+type claim  string -> lorder fact -> o.
+claim("resolved: what complies is what every state allows", O) :-
+    a(K), may(O, K, As), kelsen_model(O, [K], resolved, M),
+    at_every_state(M, "a:now", A\ "a:" ^ A, As).
+claim("... and after each action, in the joint model", O) :-
+    a(K), world(K, W), joint_kelsen_model(O, [K], W, resolved, 2, M),
+    may(O, K, As), at_every_state(M, "now", A\ "a:" ^ A, As),
+    all(B\ sigma K1\ sigma Bs\
+           (perform(B, K, K1), may(O, K1, Bs),
+            at_every_state(M, "a:" ^ B, A\ "a:" ^ B ^ ">a:" ^ A, Bs)),
+        ["do_p", "do_pr", "undo"]).
+claim("resolved: it is an IHL model", O) :-
+    a(K), world(K, W), joint_kelsen_model(O, [K], W, resolved, 1, M), ihl_problems(M, []).
+claim("cumulative: it is an IHL model", O) :-
+    a(K), world(K, W), joint_kelsen_model(O, [K], W, cumulative, 1, M), ihl_problems(M, []).
+claim("resolved = cumulative, without a precedence", O) :-
+    O = lorder(Ns, _, Ls, Bs), O1 = lorder(Ns, [], Ls, Bs), a(K),
+    kelsen_model(O1, [K], resolved, M1), transitions(M1, Ts),
+    kelsen_model(O1, [K], cumulative, M2), transitions(M2, Ts).
+
+-- ---------------------------------------------------------------------------
+system game_law : fact {
+    basic crown.
+    norm no_hunting forbids hunting under crown.
+    norm licensed permits (licence, hunting) under crown.
+    precedence licensed > no_hunting.
+}
+template hunter : fact {
+    believe not hunting, not fishing.
+    action hunt post hunting.
+    action fish post fishing.
+    obeys game_law.
+}
+agent ann : fact uses hunter { believe licence. }
+agent bob : fact uses hunter { believe not licence. }
+
+-- two systems: the treaty derives from both
+system river : fact {
+    basic village.
+    norm no_fishing forbids fishing under village.
+    norm treaty permits anyone does rest under crown, no_fishing.
+}
+
+type show  string -> ihl_model -> o.
+show(T, M) :-
+    printf("  %s\n", [s(T)]), ihl_states(M, Ss),
+    forall(member(S, Ss),
+        (solutions(E\ sigma D\ acc(M, S, D, E), Es), printf("    %-12s %s\n", [s(S), s(join(", ", Es))]))).
+
+type main o.
+main :-
+    findall(O\ some_order(O), Os), length(Os, N),
+    printf("1. In %d legal orders\n", [i(N)]),
+    forall(member(C, claims),
+        (filter(O\ once(claim(C, O)), Os, Good), length(Good, G), printf("  %-54s %d\n", [s(C), i(G)]))),
+    filter(O\ sigma K\ sigma M1\ sigma M2\ sigma T1\ sigma T2\
+        (a(K), kelsen_model(O, [K], resolved, M1), kelsen_model(O, [K], cumulative, M2),
+         transitions(M1, T1), transitions(M2, T2), not(T1 = T2)), Os, Ds),
+    length(Ds, ND), printf("  precedence makes a difference in %d of them\n", [i(ND)]),
+
+    print("2. Hunting is forbidden, with a licence it is permitted\n"),
+    ann(A), bob(B), ann_order(O), lawful_actions(O, A, LA), lawful_actions(O, B, LB),
+    printf("  lawful for ann: %s; for bob: %s\n", [s(join(", ", LA)), s(join(", ", LB))]),
+    game_law_model([A, B], cumulative, M3), show("cumulative: each norm, whatever precedes it", M3),
+    game_law_model([A, B], resolved, M4), show("resolved: after the precedence", M4),
+    printf("  valid in the model: @ann dia hunting %s, @bob dia hunting %s\n",
+        [s(if (ihl_valid(M4, iat("ann", idia(iprop("hunting"))))) then "yes" else "no"),
+         s(if (ihl_valid(M4, iat("bob", idia(iprop("hunting"))))) then "yes" else "no")]),
+
+    print("3. A norm that derives from two others is bound by both\n"),
+    game_law(G1), river(R1), merge_orders([G1, R1], Both),
+    grounds(Both, "treaty", Gs), printf("  grounds of treaty: %s\n", [s(join(", ", Gs))]),
+    Rest = norm("rest", "s", [], permitted, to_do("rest"), all_of([])),
+    grounds(lorder([Rest], [], [pr("ghost", "rest"), pr("b", "rest")], [pr("b", "s")]), "rest", Gr),
+    printf("  grounds of rest, under b and a norm that is not valid: %s\n", [s(join(", ", Gr))]),
+    kelsen_model(Both, [A], cumulative, M5), show("cumulative", M5),
+    ihl_problems(M5, P5), length(P5, N5), printf("  problems with the model: %d\n", [i(N5)]).

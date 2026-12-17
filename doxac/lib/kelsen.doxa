@@ -69,6 +69,18 @@ chain_from(O, N, Acc, C) :-
     O = lorder(_, _, Ls, _), member(pr(M, N), Ls), not(memb(M, Acc)),
     chain_from(O, M, [M | Acc], C).
 
+-- grounds(O, N, Ms): the valid norm N and every valid norm its validity derives
+-- from. (A norm may derive from several; one that is not valid lends no validity)
+type grounds       lorder P -> string -> list string -> o.
+type grounds_from  lorder P -> list string -> list string -> list string -> o.   -- to visit, seen
+grounds(O, N, Ms) :- valid(O, N), grounds_from(O, [N], [], Rs), rev(Rs, Ms).
+grounds_from(_, [], Seen, Seen).
+grounds_from(O, [N | Ns], Seen, Ms) :-
+    if (memb(N, Seen)) then grounds_from(O, Ns, Seen, Ms)
+    else (O = lorder(_, _, Ls, _),
+          findall(M\ (member(pr(M, N), Ls), valid(O, M)), Ps),
+          append(Ps, Ns, Ns1), grounds_from(O, Ns1, [N | Seen], Ms)).
+
 -- (III) normative connections: links between norms of different systems
 type connections  lorder P -> list (pair string string) -> o.
 connections(O, Cs) :-
@@ -317,13 +329,19 @@ violations(O, Ag, W, Ids) :-
 -- ---------------------------------------------------------------------------
 -- Norms and the agent's actions (R^n_{a,g})
 
--- complies(O, K, A): the agent K may do its action A: the action is not
--- forbidden to it, and does not bring about a forbidden state
+-- stands_against(O, N, Ag, W, A, Act): the prevailing norm N forbids the agent Ag, in
+-- the beliefs W, its action A (Act, as a value): it forbids the action, or
+-- a state that the action brings about, and no exception is known to hold then
+type stands_against  lorder P -> string -> string -> list (belief P) -> string -> action P -> o.
+stands_against(O, N, Ag, W, A, _) :- prevailing(O, Ag, W, norm(N, _, _, forbidden, to_do(A), _)).
+stands_against(O, N, Ag, W, _, Act) :-
+    after(W, Act, W1), B = ban(N, _, _), ban_on(O, Ag, W, B), infringed(W1, B), not(infringed(W, B)).
+
+-- complies(O, K, A): the agent K may do its action A: no norm stands against it
 type complies  lorder P -> agent P -> string -> o.
 complies(O, K, A) :-
-    agent_name(K, Ag), world(K, W), has_action(K, A, Act), after(W, Act, W1),
-    not(is_forbidden(O, Ag, W, to_do(A))),
-    not(sigma B\ (ban_on(O, Ag, W, B), infringed(W1, B), not(infringed(W, B)))).
+    agent_name(K, Ag), world(K, W), has_action(K, A, Act),
+    not(sigma N\ stands_against(O, N, Ag, W, A, Act)).
 
 -- fulfils(O, K, A): the action A brings about a state the agent is obliged to
 type fulfils  lorder P -> agent P -> string -> o.
@@ -395,11 +413,37 @@ norm_relation(O, N, Ks, Ts) :-
 --          true, a belief of certainty -1 makes not_p true
 -- The names of the agents are nominals for their present worlds.
 
--- The transitions a norm allows: those it allows together with every norm its
--- validity derives from (cumulative: the model is monotone by construction),
--- or those it allows on its own (separate: ihl_problems then reports a lower
--- norm that permits what a higher one forbids)
-kind kframe ::= cumulative | separate.
+-- Which transitions belong to the state of a norm n (the frame):
+--   cumulative  those that n, and every norm its validity derives from, allow, each
+--               taken without regard to precedence. The model grows along <= by
+--               construction
+--   separate    those that n allows on its own. ihl_problems then reports a lower
+--               norm that permits what a higher one forbids
+--   resolved    as cumulative, after the conflicts between the norms of the order
+--               have been settled by precedence: a norm that does not prevail
+--               stands against nothing, and an exception is taken out of the
+--               prohibition. The states are the valid norms. An action
+--               complies with the order just when its transition is allowed at
+--               every state (lawful_transition)
+kind kframe ::= cumulative | separate | resolved.
+
+-- frame_states(O, F, Ids, Order): the states of the model and their order, pr(Lower, Higher)
+type frame_states  lorder P -> kframe -> list string -> list (pair string string) -> o.
+frame_states(O, F, Ids, Order) :-
+    O = lorder(Ns, _, Ls, Bs),
+    map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C), Ns, Ids0),
+    map(B\ I\ sigma S\ B = pr(I, S), Bs, Bids), append(Bids, Ids0, Ids1),
+    (if (F = resolved) then filter(valid(O), Ids1, Ids) else Ids = Ids1),
+    -- a norm does not derive its validity from one that is not valid
+    (if (F = separate) then Ls1 = Ls
+     else filter(L\ sigma M\ sigma N\ (L = pr(M, N), (valid(O, M) ; not(F = resolved), not(valid(O, N)))), Ls, Ls1)),
+    map(L\ Q\ sigma M\ sigma N\ (L = pr(M, N), Q = pr(N, M)), Ls1, Order).
+
+-- lawful_transition(M, D, E): at every state of M there is a transition from D to E
+type lawful_transition  ihl_model -> string -> string -> o.
+lawful_transition(M, D, E) :-
+    ihl_states(M, [S | Ss]), solutions(X\ sigma Y\ (acc(M, S, Y, X), Y = D), Xs), member(E, Xs),
+    all(T\ once((acc(M, T, D, E1), E1 = E)), Ss).
 
 -- The name of an agent's world: "agent:now", or "agent:action" after the action
 func world_name  agent P -> string -> string.
@@ -413,16 +457,14 @@ kstep(K, A, W1) :-
 
 -- allowed_at(O, F, N, K, A): at the norm N, in the frame F, K may do A
 type allowed_at  lorder P -> kframe -> string -> agent P -> string -> o.
-allowed_at(O, cumulative, N, K, A) :- validity_chain(O, N, C), all(M\ allows(O, M, K, A), C).
-allowed_at(O, separate, N, K, A) :- allows(O, N, K, A).
+allowed_at(O, F, N, K, A) :-
+    agent_name(K, Ag), world(K, W), has_action(K, A, Act), allowed_in(O, F, N, Ag, W, A, Act).
 
 -- kelsen_model(O, Ks, F, M): the legal order O, for the agents Ks, as the IHL
 -- model M
 type kelsen_model  lorder P -> list (agent P) -> kframe -> ihl_model -> o.
 kelsen_model(O, Ks, F, ihl(Order, States, Noms)) :-
-    O = lorder(Ns, _, Ls, Bs),
-    map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C), Ns, Ids0),
-    map(B\ I\ sigma S\ B = pr(I, S), Bs, Bids), append(Bids, Ids0, Ids),
+    frame_states(O, F, Ids, Order),
     solutions(Wn\ sigma K\ sigma A\ sigma W1\
         (member(K, Ks), (Wn = world_name(K, "now") ; (kstep(K, A, W1), Wn = world_name(K, A)))),
         Worlds),
@@ -431,7 +473,6 @@ kelsen_model(O, Ks, F, ihl(Order, States, Noms)) :-
          ( X >= 1.0, V = pr(term_to_string(P), world_name(K, A))
          ; X =< -1.0, V = pr("not_" ^ term_to_string(P), world_name(K, A)) )),
         Val),
-    map(L\ Q\ sigma M\ sigma N\ (L = pr(M, N), Q = pr(N, M)), Ls, Order),
     map(N\ St\ sigma Acc\
             (solutions(E\ sigma K\ sigma A\ sigma W1\
                  (member(K, Ks), kstep(K, A, W1), allowed_at(O, F, N, K, A),
@@ -467,9 +508,11 @@ allows_in(O, N, Ag, W, A, Act) :-
 
 type allowed_in  lorder P -> kframe -> string -> string -> list (belief P) -> string -> action P -> o.
 allowed_in(O, cumulative, N, Ag, W, A, Act) :-
-    validity_chain(O, N, C), all(M\ allows_in(O, M, Ag, W, A, Act), C).
+    grounds(O, N, Ms), all(M\ allows_in(O, M, Ag, W, A, Act), Ms).
 allowed_in(O, separate, N, Ag, W, A, Act) :-
     allows_in(O, N, Ag, W, A, Act).
+allowed_in(O, resolved, N, Ag, W, A, Act) :-
+    grounds(O, N, Ms), not(sigma M\ (stands_against(O, M, Ag, W, A, Act), memb(M, Ms))).
 
 func joint_next_name  string -> string -> string -> string.
 joint_next_name(WName, Ag, Act) =
@@ -517,9 +560,7 @@ type joint_kelsen_model
     lorder P -> list (agent P) -> list (belief P) -> kframe -> int -> ihl_model -> o.
 
 joint_kelsen_model(O, Ks, SharedW0, F, Horizon, ihl(Order, States, Noms)) :-
-    O = lorder(Ns, _, Ls, Bs),
-    map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C), Ns, Ids0),
-    map(B\ I\ sigma S\ B = pr(I, S), Bs, Bids), append(Bids, Ids0, Ids),
+    frame_states(O, F, Ids, Order),
     Root = jnode("now", SharedW0),
     unroll_joint(Ks, Horizon, [Root], [Root], [], AllNodes, AllSteps),
     map(Jn\ Wn\ sigma W\ Jn = jnode(Wn, W), AllNodes, Worlds),
@@ -528,7 +569,6 @@ joint_kelsen_model(O, Ks, SharedW0, F, Horizon, ihl(Order, States, Noms)) :-
          ( X >= 1.0, V = pr(term_to_string(P), Wn)
          ; X =< -1.0, V = pr("not_" ^ term_to_string(P), Wn) )),
         Val),
-    map(L\ Q\ sigma M\ sigma N\ (L = pr(M, N), Q = pr(N, M)), Ls, Order),
     map(N\ St\ sigma Edges\
             (solutions(Ed\ sigma D\ sigma W\ sigma Ag\ sigma A\ sigma Act\ sigma E\
                  (member(jstep(D, W, Ag, A, Act, E), AllSteps),

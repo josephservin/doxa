@@ -1,0 +1,29 @@
+1. In 3375 legal orders
+  resolved: what complies is what every state allows     3375
+  ... and after each action, in the joint model          3375
+  resolved: it is an IHL model                           3375
+  cumulative: it is an IHL model                         3375
+  resolved = cumulative, without a precedence            3375
+  precedence makes a difference in 84 of them
+2. Hunting is forbidden, with a licence it is permitted
+  lawful for ann: fish, hunt; for bob: fish
+  cumulative: each norm, whatever precedes it
+    crown        ann:fish, ann:hunt, bob:fish, bob:hunt
+    no_hunting   ann:fish, bob:fish
+    licensed     ann:fish, ann:hunt, bob:fish, bob:hunt
+  resolved: after the precedence
+    crown        ann:fish, ann:hunt, bob:fish, bob:hunt
+    no_hunting   ann:fish, ann:hunt, bob:fish
+    licensed     ann:fish, ann:hunt, bob:fish, bob:hunt
+  valid in the model: @ann dia hunting yes, @bob dia hunting no
+3. A norm that derives from two others is bound by both
+  grounds of treaty: treaty, crown, no_fishing, village
+  grounds of rest, under b and a norm that is not valid: rest, b
+  cumulative
+    crown        ann:fish, ann:hunt
+    village      ann:fish, ann:hunt
+    no_hunting   ann:fish
+    licensed     ann:fish, ann:hunt
+    no_fishing   ann:hunt
+    treaty       ann:hunt
+  problems with the model: 0
