@@ -957,7 +957,7 @@ The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
 | `cl` | Cohen and Levesque's Happ, AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record` |
 | `hybrid` | nominals and @ over timelines: `hsat`, `at_moment`, `bel_at` ($\mathrm{Bel}_g^t$), `well_named`, `run_timeline` |
-| `kelsen` | legal orders: `norm`, `valid`, `validity_chain`, `connections`, `precedes`, `prevailing`, `antinomy`, `is_obliged`, `is_permitted`, `is_forbidden` (with OS1: Op ≡ ¬P¬p), `complies`, `lawful_actions`, `allowed_in`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model`, `joint_kelsen_model` |
+| `kelsen` | legal orders: `norm`, `valid`, `validity_chain`, `connections`, `precedes`, `prevailing`, `antinomy`, `conflicting`, `coherent`, `is_obliged`, `is_permitted`, `is_forbidden` (the system OS), `complies`, `lawful_actions`, `allowed_in`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model`, `joint_kelsen_model` |
 | `ihl` | intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`. Multi-agent models: `mkstate`, labelled transitions `iedge`, epistemic relations `ieq`, and the formulas `ibox_act`/`idia_act` ([g:a], ⟨g:a⟩), `ibox_ag`/`idia_ag`, `iknow`, `iep_dia`. Communication as refinement: `comm_step`, `comm_ihl_model`, `comm_problems` |
 | `conversation` | the steps of a model from the messages that agents received: `recorder`, `serve_recorded`, `recorded`, `claim`, `comm_steps` (§14.1) |
 
@@ -1104,6 +1104,26 @@ comm_ihl_model "before" ["w_malice", "w_innocent"] []
 `iknow "livingston" (iprop "malice")` fails at `before` (Livingston cannot
 tell the two worlds apart) and holds at `message 1`; `ihl_problems M []`. The
 program does not write the step: it comes from the message that Livingston received.
+
+**Deontic status (module `kelsen`).** For a legal order `O`, an agent `Ag`
+and its beliefs `W`:
+
+| Predicate | Holds when |
+|---|---|
+| `is_forbidden(O, Ag, W, to_be(F))` | some prohibition of a state prevails, and F entails the disjunction of the forbidden states |
+| `is_permitted(O, Ag, W, T)` | `T` is not forbidden (OS1) |
+| `is_obliged(O, Ag, W, to_be(F))` | the negation of F is forbidden |
+| `is_obliged`, `is_forbidden` of `to_do(A)` | a prevailing norm obliges to, or forbids, the action A |
+| `coherent(O, Ag, W)` | the forbidden states do not cover all cases; then, and only then, Pp ∨ P¬p (OS2) |
+| `conflicting(O, Ag, W, Ids)` | a least set of prevailing norms whose forbidden states cover all cases |
+| `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
+| `satisfiable(Fs)`, `equivalent(F, G)` | the formulas can all be true; are true in the same cases |
+
+Entailment is that of propositional logic: a literal `lit(P, T)` is P if T > 0
+and not P otherwise, whatever the size of T; the content of a `check` is unknown.
+The variables of a norm stand for all their instances. A permission E that strictly precedes the
+prohibition of G, where E entails G, leaves G ∧ ¬E forbidden. The time grows exponentially
+with the number of alternatives in the worst case.
 
 ### 14.2 Maps and arrays
 
