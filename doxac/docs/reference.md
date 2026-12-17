@@ -719,8 +719,10 @@ The compiler infers, for each predicate:
   its arguments that are ground at the call. Procedures are created on
   demand, starting from `main`. Closures, and predicates that `=>` can
   extend, use the generic procedure, in which no argument is assumed ground.
-- **Groundness.** Which arguments are ground on success. This is a least
-  fixpoint.
+- **Groundness.** Which arguments are ground on success. This is a greatest
+  fixpoint, so a recursive predicate such as `append` is found to bind its result.
+  The results of `findall` count as ground only if the goal binds its solutions
+  completely.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
   - its clauses are mutually exclusive on a ground input;
@@ -730,7 +732,20 @@ The compiler infers, for each predicate:
   that leave no choice point. The analysis is conservative, so it never
   loses a solution.
 
-`doxac --dump` prints the inferred procedures.
+`doxac --dump` prints the inferred procedures. With `--check` it
+writes no executable.
+
+**Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
+argument apart without building a term. A predicate on lists or trees is fastest,
+and needs no stack for its last call, when:
+
+- it has at most one solution (see above), which needs an argument that is bound
+  at the call and has another constructor in each clause, or an if-then-else;
+- the recursive call is the last goal, as in
+  `app (X :: L) M (X :: N) :- app L M N`.
+
+**No occurs check.** As in most Prolog systems, `X = (1 :: X)` is not rejected. It
+makes a cyclic term, and printing or comparing that does not end.
 
 **Numbers.** Values of type `int` and `real` are kept as machine numbers where
 the compiler knows that they are bound, which makes arithmetic and counting

@@ -12,9 +12,13 @@ OUT=build/tests
 mkdir -p "$OUT"
 limit() { perl -e 'alarm 120; exec @ARGV' "$@"; } # a program that hangs is an error
 pass=0; fail=0
+names() { perl -pe 's/\b_(\d+)\b/"_" . ($n{$1} \/\/= ++$k)/ge'; }
 check() { # name actual expected
   if [ "$UPDATE" = 1 ]; then cp "$2" "$3"; fi
-  if diff -u "$3" "$2" > "$OUT/$1.diff" 2>&1; then
+  # the numbers in the names of unbound variables depend on the options: they
+  # are replaced by 1, 2, ... in the order of appearance
+  names < "$3" > "$OUT/$1.want"; names < "$2" > "$OUT/$1.got"
+  if diff -u "$OUT/$1.want" "$OUT/$1.got" > "$OUT/$1.diff" 2>&1; then
     pass=$((pass + 1)); echo "ok    $1"
   else
     fail=$((fail + 1)); echo "FAIL  $1"; cat "$OUT/$1.diff"
@@ -58,6 +62,9 @@ again many --workers 4
 again data_large --quantum 50 # no --gc-stress: too slow
 again data_large --workers 8 --quantum 100
 again numbers --stack-mb 1 # its loops need no stack
+again matching --stack-mb 1 # nor does building a list
+again matching --quantum 50 # no --gc-stress: too slow
+again matching --workers 8 --quantum 100
 $KC -O0 tests/numbers.doxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
 UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
 for n in patterns procs court logic faults data miller numbers; do # compiled for the debugger

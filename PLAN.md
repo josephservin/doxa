@@ -36,6 +36,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Higher-order pattern unification, with scoped `pi` constants | done (`doxac/runtime/term.cpp`; `doxac/tests/patterns.doxa`, `doxac/examples/miller_patterns.doxa`) |
 | Garbage collection and constant-stack last calls | done (`doxac/runtime/heap.cpp`, `doxac/src/codegen`; `doxac/tests/memory.doxa`) |
 | `int` and `real` as machine numbers, native entries | done (`doxac/src/codegen/codegen.cpp`; `doxac/tests/numbers.doxa`; times in report §5.5) |
+| Matching of constructors in place, selection of the clause, results of recursive predicates inferred | done (`doxac/src/codegen/codegen.cpp`, `doxac/src/check/infer.cpp`; `doxac/tests/matching.doxa`; comparison with SWI-Prolog in report §5.5) |
 | Collections shared by the workers | done (`doxac/runtime/heap.cpp`, `sched.cpp`; times in report §6.2) |
 | Preemption (`--quantum`) and parallel processes (`--workers`) | done (`doxac/runtime/sched.cpp`; `doxac/tests/fair.doxa`, `parallel.doxa`) |
 | Input, files, string splitting, program arguments | done (`builtin`; `doxac/tests/files.doxa`) |

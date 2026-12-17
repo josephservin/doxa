@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`120 passed, 0 failed`** (41 programs, 8 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 56 repeated runs under collector stress, preemption and parallel workers).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`124 passed, 0 failed`** (42 programs, 8 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 12 negative diagnostic `.err` suites + 59 repeated runs under collector stress, preemption and parallel workers).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).

@@ -11,20 +11,27 @@
 // still active (on top of it on the stack). Goals with at most one solution
 // are compiled inline and branch to a failure block.
 //
-// Numbers
-//   A variable of type int or real has two slots: one for its term, as other
-//   variables, and one for the machine number. At every point of a clause the
-//   compiler knows which of them are valid (State): neither before the first
-//   use of the variable, so most of them never become terms.
-//   A procedure with at most one solution that has such arguments also gets
-//   native entries, if its clauses need no continuation functions:
-//     {i32, numbers..} @proc$n(args..)  takes its ground numbers as machine
-//                                       numbers and returns those it computes
-//     i32 @proc$b(args..)               the same, but the others are terms
+// Variables
+//   A variable is created as a term only when something needs one: before its
+//   first use it is known to be unbound, so an equation just gives it a value.
+//   One of type int or real has two slots: one for its term, as the others, and
+//   one for the machine number. At every point of a clause the compiler knows
+//   which of them are valid (State).
+//   An equation with a constructor takes the other side apart in place, if it
+//   is bound, and builds a term only to bind it to a variable (match).
+//
+// Native entries
+//   A procedure with at most one solution also gets them, if its clauses need
+//   no continuation functions:
+//     {i32, results..} @proc$n(args..)  takes its ground numbers as machine
+//                                       numbers and returns what it computes
+//     i32 @proc$b(args..)               the same, but the others are variables
 //   They return 1 = success, 0 = failure, or 2 = the call that k_tail has
-//   recorded is still to be done; its numbers are then variables (as integers).
-//   A last call from one native entry to another is a jump.
-//   With -g there are only terms, for the debugger and the tracer.
+//   recorded is still to be done; numbers are then variables (as integers).
+//   A last call from one native entry to another is a jump. If the clauses have
+//   different constructors for a ground argument, it selects the clause.
+//
+// With -g there is none of this: the debugger and the tracer see terms.
 //
 // With -g every clause function and continuation function has debug
 // information. Their variables are described as slots of the clause frame,
@@ -235,12 +242,15 @@ char numKind(const TypeP &T) {
   }
   return T->Name == "int" ? 'I' : T->Name == "real" ? 'F' : 0;
 }
-llvm::Type *numTy(char K) { return K == 'I' ? (llvm::Type *)i64Ty() : llvm::Type::getDoubleTy(TheContext); }
+// Of a kind of number, or 'T': a term
+llvm::Type *numTy(char K) {
+  return K == 'I' ? (llvm::Type *)i64Ty() : K == 'F' ? llvm::Type::getDoubleTy(TheContext) : (llvm::Type *)ptrTy();
+}
 
 // The native entries of a procedure
 struct Native {
   std::vector<char> In;   // for each argument: its kind if it is passed as a number
-  std::vector<char> Kind; // the kind of its type
+  std::vector<char> Kind; // the kind of its type: 'I', 'F' or 'T'
   std::vector<int> Outs;  // the arguments that $n returns
   Function *N = nullptr, *B = nullptr;
 };
@@ -419,21 +429,23 @@ public:
   std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf, TailOf;
   NativeOf NativeFor;
 
-  // What is known of the numbers here. Term and Num: the slot is valid; a
+  // What is known of the variables here. Term and Num: the slot is valid; a
   // number is then bound to it. Neither: the variable has not been used.
   struct Known {
     bool Term = false, Num = false;
   };
   struct State {
     std::map<std::string, Known> V;
+    int Binds = 0;     // goals on the way here that may have bound variables
     bool Dead = false; // control does not get here
   };
   State St;
   std::map<std::string, char> Nums;         // the variables that are numbers, and their kind
   std::map<std::string, unsigned> NumSlots;
   Counts Occurs;                            // in the whole clause
-  int Binds = 0;                            // goals so far that may have bound variables
-  std::map<BasicBlock *, int> BindsAt;      // ... before the last jump to this block
+  // For a block that undoes bindings (failBlock): where to go instead if there
+  // are none, that is if Binds is still this number
+  std::map<BasicBlock *, std::pair<int, BasicBlock *>> Clean;
 
   // Of a native entry
   std::vector<TermP> Results; // the terms whose numbers it returns
@@ -643,13 +655,13 @@ public:
   void freshConstants(const GoalP &G) {
     std::set<std::string> New;
     newVarsOf(G, New);
-    for (auto &V : Nums) {
+    for (auto &V : Slots) {
       if (!New.count(V.first) && unused(V.first)) {
         term(V.first);
       }
     }
     for (auto &V : G->Vars) {
-      Builder.CreateStore(Builder.CreateCall(rt("k_fresh")), slotAddr(Slots.at(V)));
+      setTerm(V, Builder.CreateCall(rt("k_fresh")));
     }
   }
 
@@ -707,23 +719,26 @@ public:
     return BasicBlock::Create(TheContext, Name, Builder.GetInsertBlock()->getParent());
   }
 
+  // A goal fails here: where to go
+  BasicBlock *failTo(BasicBlock *Fail) {
+    auto It = Clean.find(Fail);
+    return It != Clean.end() && St.Binds == It->second.first ? It->second.second : Fail;
+  }
+
   void branchIf(Value *Ok, BasicBlock *Fail) {
     BasicBlock *Cont = newBlock("ok");
-    BindsAt[Fail] = std::max(BindsAt[Fail], Binds);
+    Fail = failTo(Fail);
     Builder.CreateCondBr(Ok, Cont, Fail);
     Builder.SetInsertPoint(Cont);
   }
 
   // On the result of a call that may have bound variables
   void branchOn(Value *Ok, BasicBlock *Fail) {
-    ++Binds;
+    ++St.Binds;
     branchIf(Builder.CreateICmpNE(Ok, i32c(0)), Fail);
   }
 
-  void jump(BasicBlock *B) {
-    BindsAt[B] = std::max(BindsAt[B], Binds);
-    Builder.CreateBr(B);
-  }
+  void jump(BasicBlock *B) { Builder.CreateBr(failTo(B)); }
 
   // What follows is not reached
   void dead() {
@@ -731,12 +746,35 @@ public:
     St.Dead = true;
   }
 
-  // Undo the bindings since Mark, at the start of a block that is reached when
-  // a goal fails; not needed if no goal before has bound anything
-  void undoIn(BasicBlock *B, Value *Mark, int BindsBefore) {
-    if (Dbg || BindsAt[B] > BindsBefore) {
+  // A block to go to when a goal fails from now on
+  BasicBlock *failBlock(const char *Name) {
+    BasicBlock *B = newBlock(Name);
+    if (!Dbg) {
+      Clean[B] = {St.Binds, newBlock(Name)};
+    }
+    return B;
+  }
+
+  // Go on at such a block, with the bindings since Mark undone
+  void failed(BasicBlock *B, Value *Mark) {
+    if (Dbg) {
+      Builder.SetInsertPoint(B);
       Builder.CreateCall(rt("k_undo"), {Mark});
-    } else if (Mark->use_empty()) {
+      return;
+    }
+    BasicBlock *C = Clean.at(B).second;
+    Clean.erase(B); // a new block may get the same address
+    if (B->use_empty()) {
+      B->eraseFromParent();
+    } else {
+      Builder.SetInsertPoint(B);
+      Builder.CreateCall(rt("k_undo"), {Mark});
+      Builder.CreateBr(C);
+    }
+    Builder.SetInsertPoint(C);
+  }
+  static void dropMark(Value *Mark) {
+    if (Mark->use_empty()) {
       cast<Instruction>(Mark)->eraseFromParent();
     }
   }
@@ -746,8 +784,9 @@ public:
   bool isNum(const std::string &V) const { return Nums.count(V) > 0; }
   bool unused(const std::string &V) {
     const Known &K = St.V[V];
-    return !K.Term && !K.Num;
+    return !Dbg && !K.Term && !K.Num;
   }
+  bool unused(const TermP &T) { return T->K == Term::Var && unused(T->Name); }
   bool known(const TermP &T) { // its number is known here
     return T->K == Term::Int || T->K == Term::Float || (T->K == Term::Var && isNum(T->Name) && St.V[T->Name].Num);
   }
@@ -757,7 +796,7 @@ public:
 
   // The term of a variable
   Value *term(const std::string &V) {
-    if (isNum(V) && !St.V[V].Term) {
+    if (!Dbg && !St.V[V].Term) {
       Known &K = St.V[V];
       Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("k_var"));
       Builder.CreateStore(T, slotAddr(Slots.at(V)));
@@ -774,9 +813,7 @@ public:
   }
   void setTerm(const std::string &V, Value *T) {
     Builder.CreateStore(T, slotAddr(Slots.at(V)));
-    if (isNum(V)) {
-      St.V[V].Term = true;
-    }
+    St.V[V].Term = true;
   }
 
   // The fields of KTerm that are read here: see the layout in runtime/rt.h
@@ -820,7 +857,94 @@ public:
     return force(build(T), K);
   }
 
-  // T = X
+  // ---- taking terms apart ----------------------------------------------------------
+
+  Value *field(Value *T, llvm::Type *Ty, int Offset) {
+    return Builder.CreateLoad(Ty, Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, Offset));
+  }
+  Value *isStruct(Value *T) { return Builder.CreateICmpEQ(Builder.CreateLoad(i32Ty(), T), i32c(4)); }
+
+  static bool isCtor(const TermP &T) {
+    return T->K == Term::Functor && T->R == Term::RCtor && T->Ct;
+  }
+  static int functors(const TermP &T) {
+    int N = T->K == Term::Functor;
+    for (auto &A : T->Args) {
+      N += functors(A);
+    }
+    return N;
+  }
+
+  // Go to Struct if the term T is bound to a constructor, else to Other. The
+  // dereferenced term is the result, in both.
+  std::pair<Value *, Value *> split(Value *T, BasicBlock *Struct, BasicBlock *Other) {
+    BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("deref");
+    Builder.CreateCondBr(isStruct(T), Struct, Deref);
+    Builder.SetInsertPoint(Deref);
+    Value *D = Builder.CreateCall(rt("k_deref"), {T});
+    Builder.CreateCondBr(isStruct(D), Struct, Other);
+    Builder.SetInsertPoint(Struct);
+    PHINode *P = Builder.CreatePHI(ptrTy(), 2);
+    P->addIncoming(T, From);
+    P->addIncoming(D, Deref);
+    return {P, D};
+  }
+
+  // The term X = the number N
+  void matchNum(Value *X, Value *N, char K, BasicBlock *Fail) {
+    BasicBlock *Fast = newBlock("num"), *Slow = newBlock("num.slow"), *Done = newBlock("num.ok");
+    Builder.CreateCondBr(hasTag(X, K), Fast, Slow);
+    Builder.SetInsertPoint(Fast);
+    Value *Y = payload(X, K);
+    branchIf(K == 'I' ? Builder.CreateICmpEQ(Y, N) : Builder.CreateFCmpOEQ(Y, N), Fail);
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Slow);
+    branchOn(Builder.CreateCall(rt("k_unify"), {X, makeNum(N, K)}), Fail);
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Done);
+  }
+
+  // The term X = T
+  void match(Value *X, const TermP &T, BasicBlock *Fail) {
+    if (Dbg) {
+      branchOn(Builder.CreateCall(rt("k_unify"), {X, build(T)}), Fail);
+    } else if (unused(T)) {
+      setTerm(T->Name, X);
+    } else if (known(T)) {
+      matchNum(X, num(T, kindOf(T)), kindOf(T), Fail);
+    } else if (isCtor(T) && functors(T) <= 8) { // the code for a larger one would be too long
+      BasicBlock *Struct = newBlock("bound"), *Other = newBlock("unbound");
+      State Before = St;
+      std::vector<Arm> Arms;
+      auto D = split(X, Struct, Other);
+      branchIf(Builder.CreateICmpEQ(field(D.first, i32Ty(), 8), i32c(T->Ct->Index)), Fail);
+      if (!T->Args.empty()) {
+        Value *Args = field(D.first, ptrTy(), 32);
+        std::vector<std::pair<Value *, TermP>> Parts;
+        for (size_t I = 0; I < T->Args.size(); ++I) {
+          const TermP &A = T->Args[I];
+          if (!unused(A) || Occurs[A->Name] > 1) { // else it occurs nowhere else
+            Parts.push_back({Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(ptrTy(), Args, I)), A});
+          }
+        }
+        for (auto &X : Parts) {
+          match(X.first, X.second, Fail);
+        }
+      }
+      endArm(Arms);
+      Builder.SetInsertPoint(Other);
+      St = Before;
+      branchOn(Builder.CreateCall(rt("k_unify"), {D.second, build(T)}), Fail);
+      endArm(Arms);
+      Counts In;
+      countTerm(T, In);
+      join(Arms, In);
+    } else {
+      branchOn(Builder.CreateCall(rt("k_unify"), {X, build(T)}), Fail);
+    }
+  }
+
+  // T = X, a number
   void assign(const TermP &T, Value *X, char K, BasicBlock *Fail) {
     if (known(T)) {
       Value *Y = num(T, K);
@@ -829,12 +953,12 @@ public:
     }
     if (T->K == Term::Var && isNum(T->Name)) {
       if (!unused(T->Name)) {
-        branchOn(Builder.CreateCall(rt("k_unify"), {term(T->Name), makeNum(X, K)}), Fail);
+        matchNum(term(T->Name), X, K, Fail);
       }
       setNum(T->Name, X);
       return;
     }
-    branchOn(Builder.CreateCall(rt("k_unify"), {build(T), makeNum(X, K)}), Fail);
+    match(makeNum(X, K), T, Fail);
   }
 
   // An operation of runtime/builtins.cpp on numbers; false if it is another goal
@@ -924,14 +1048,23 @@ public:
   // Go on after the arms of G. What every arm knows is still known; a variable
   // that is needed later and for which they know different things becomes a term.
   void join(std::vector<Arm> &Arms, const GoalP &G) {
+    Counts In;
+    countGoal(G, In);
+    join(Arms, In);
+  }
+  void join(std::vector<Arm> &Arms, Counts &In) {
     if (Arms.empty()) {
       dead();
       return;
     }
-    Counts In;
-    countGoal(G, In);
     State R;
-    for (auto &N : Nums) {
+    for (Arm &A : Arms) {
+      R.Binds = std::max(R.Binds, A.S.Binds);
+    }
+    for (auto &N : Slots) {
+      if (Dbg) {
+        break;
+      }
       const std::string &V = N.first;
       bool Term = true, Num = true, Used = false;
       for (Arm &A : Arms) {
@@ -965,7 +1098,7 @@ public:
   void settle(const GoalP &G, bool All) {
     Counts In;
     countGoal(G, In);
-    for (auto &N : Nums) {
+    for (auto &N : Slots) {
       int C = In[N.first];
       if (C && unused(N.first) && (All || Occurs[N.first] > C)) {
         term(N.first);
@@ -976,7 +1109,7 @@ public:
     Counts In;
     countGoal(G, In);
     for (auto &V : In) {
-      if (isNum(V.first)) {
+      if (!Dbg) {
         term(V.first);
       }
     }
@@ -1038,7 +1171,7 @@ public:
     }
     for (int I : N.Outs) {
       const TermP &A = G->Args[I];
-      if (A->K != Term::Var || !isNum(A->Name) || !unused(A->Name) || C[A->Name] > 1) {
+      if (!unused(A) || (N.Kind[I] != 'T' && !isNum(A->Name)) || C[A->Name] > 1) {
         return false;
       }
     }
@@ -1053,7 +1186,7 @@ public:
       }
       Vs.push_back(N.In[I] ? num(G->Args[I], N.In[I]) : build(G->Args[I]));
     }
-    ++Binds;
+    ++St.Binds;
     CallInst *C = Builder.CreateCall(Return ? N.N : N.B, Vs);
     C->setCallingConv(CallingConv::Tail);
     return C;
@@ -1072,12 +1205,15 @@ public:
     BasicBlock *Ok = newBlock("called"), *Not = newBlock("call.not"), *Pending = newBlock("call.pending");
     Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(1)), Ok, Not);
     Builder.SetInsertPoint(Not);
-    BindsAt[Fail] = std::max(BindsAt[Fail], Binds);
-    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(2)), Pending, Fail);
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(2)), Pending, failTo(Fail));
     Builder.SetInsertPoint(Pending);
     branchOn(Builder.CreateCall(rt("k_run_pending")), Fail);
     std::vector<Value *> Ps;
     for (size_t I = 0; I < Rs.size(); ++I) {
+      if (N.Kind[N.Outs[I]] == 'T') {
+        Ps.push_back(Rs[I]);
+        continue;
+      }
       Value *Bits = Builder.CreateBitCast(Rs[I], i64Ty());
       Ps.push_back(force(Builder.CreateIntToPtr(Bits, ptrTy()), N.Kind[N.Outs[I]]));
     }
@@ -1092,7 +1228,8 @@ public:
       Phis.push_back(P);
     }
     for (size_t I = 0; I < Rs.size(); ++I) {
-      setNum(G->Args[N.Outs[I]]->Name, Phis[I]);
+      const std::string &V = G->Args[N.Outs[I]]->Name;
+      N.Kind[N.Outs[I]] == 'T' ? setTerm(V, Phis[I]) : setNum(V, Phis[I]);
     }
   }
 
@@ -1177,7 +1314,9 @@ public:
   void nativeReturn() {
     std::vector<Value *> Rs;
     for (size_t I = 0; I < Results.size(); ++I) {
-      if (known(Results[I])) {
+      if (ResultKinds[I] == 'T') {
+        Rs.push_back(build(Results[I]));
+      } else if (known(Results[I])) {
         Rs.push_back(num(Results[I], ResultKinds[I]));
       } else {
         missing(I);
@@ -1210,6 +1349,12 @@ public:
       C->setTailCallKind(CallInst::TCK_MustTail);
       Builder.CreateRet(C);
     } else {
+      // to return a term is not worth a call that is not a jump
+      for (size_t I = 0; N && I < Results.size(); ++I) {
+        if (ResultKinds[I] == 'T') {
+          missing(I);
+        }
+      }
       leaveCall(G, Return ? N : nullptr);
     }
     if (NotNumbers) {
@@ -1224,6 +1369,10 @@ public:
     std::vector<Value *> Rs;
     for (size_t I = 0; I < Results.size(); ++I) {
       const TermP &R = Results[I];
+      if (ResultKinds[I] == 'T') {
+        Rs.push_back(build(R));
+        continue;
+      }
       bool Ok = known(R);
       for (size_t J = 0; N && !Ok && J < N->Outs.size(); ++J) {
         const TermP &A = G->Args[N->Outs[J]];
@@ -1259,7 +1408,7 @@ public:
       return;
     case Goal::NewVars:
       for (auto &V : G->Vars) {
-        if (isNum(V)) {
+        if (!Dbg) {
           St.V[V] = Known();
           continue;
         }
@@ -1277,9 +1426,17 @@ public:
         }
         for (int Side = 0; Side < 2; ++Side) {
           const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
-          if (X->K == Term::Var && Y->K == Term::Var && isNum(X->Name) && isNum(Y->Name) && unused(X->Name) &&
-              X->Name != Y->Name) {
-            setTerm(X->Name, term(Y->Name)); // X is Y from now on
+          Counts In;
+          countTerm(Y, In);
+          if (unused(X) && !In.count(X->Name)) {
+            setTerm(X->Name, build(Y)); // X is Y from now on
+            return;
+          }
+        }
+        for (int Side = 0; Side < 2; ++Side) {
+          const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
+          if (X->K == Term::Var) {
+            match(term(X->Name), Y, Fail);
             return;
           }
         }
@@ -1321,16 +1478,15 @@ public:
       return;
     case Goal::ITE: {
       Value *Mark = Builder.CreateCall(rt("k_mark"));
-      int BindsBefore = Binds;
       State Before = St;
-      BasicBlock *ElseB = newBlock("else");
+      BasicBlock *ElseB = failBlock("else");
       std::vector<Arm> Arms;
       inlineGoal(G->Sub[0], ElseB);
       inlineGoal(G->Sub[1], Fail);
       endArm(Arms);
-      Builder.SetInsertPoint(ElseB);
+      failed(ElseB, Mark);
+      dropMark(Mark);
       St = Before;
-      undoIn(ElseB, Mark, BindsBefore);
       inlineGoal(G->Sub[2], Fail);
       endArm(Arms);
       join(Arms, G);
@@ -1367,18 +1523,14 @@ public:
     for (auto &S : Inner) {
       AllInline &= isInline(S);
     }
-    BasicBlock *Ok = BasicBlock::Create(TheContext, "not.ok", F);
-    BasicBlock *Bad = BasicBlock::Create(TheContext, "not.bad", F);
+    BasicBlock *Ok = failBlock("not.ok"), *Bad = failBlock("not.bad");
     State Before = St;
-    int BindsBefore = Binds;
     if (AllInline) {
       for (auto &S : Inner) {
         inlineGoal(S, Ok);
       }
       jump(Bad);
     } else {
-      ++Binds;
-      BindsAt[Ok] = BindsAt[Bad] = Binds;
       unsigned Slot = BarrierSlots.at(G.get());
       Value *B = Builder.CreateCall(rt("k_barrier"));
       Builder.CreateStore(B, slotAddr(Slot));
@@ -1402,14 +1554,11 @@ public:
       Builder.SetInsertPoint(Prop);
       Builder.CreateRet(St);
     }
-    Builder.SetInsertPoint(Bad);
-    if (Dbg || BindsAt[Bad] > BindsBefore) {
-      Builder.CreateCall(rt("k_undo"), {Mark});
-    }
-    jump(Fail);
-    Builder.SetInsertPoint(Ok);
+    failed(Bad, Mark);
     St = Before;
-    undoIn(Ok, Mark, BindsBefore);
+    jump(Fail);
+    failed(Ok, Mark);
+    dropMark(Mark);
   }
 
   // Emit Gs[I..] followed by N in the current function. Ends with a return.
@@ -1592,9 +1741,8 @@ public:
     }
     Value *Mark = Builder.CreateCall(rt("k_mark"));
     if (CondInline) {
-      BasicBlock *ElseB = BasicBlock::Create(TheContext, "else", F);
+      BasicBlock *ElseB = failBlock("else");
       State Before = St;
-      int BindsBefore = Binds;
       for (auto &S : Cond) {
         inlineGoal(S, ElseB);
       }
@@ -1602,7 +1750,8 @@ public:
       Builder.SetInsertPoint(ElseB);
       St = Before;
       at(G->Line);
-      undoIn(ElseB, Mark, BindsBefore);
+      failed(ElseB, Mark);
+      dropMark(Mark);
       seq(Else, 0, R, Fail);
       return;
     }
@@ -1664,9 +1813,8 @@ public:
       }
     }
     Value *Ix = Builder.CreateCall(rt("k_select"), {i32c((int)N), Kinds, array(Chans), array(Msgs)});
-    ++Binds;
-    BindsAt[Fail] = std::max(BindsAt[Fail], Binds);
-    return Builder.CreateSwitch(Ix, Fail, N);
+    ++St.Binds;
+    return Builder.CreateSwitch(Ix, failTo(Fail), N);
   }
 
   void select(const GoalP &G, const Next &R, BasicBlock *Fail) {
@@ -1747,7 +1895,6 @@ public:
     layout(C, Body);
     Allocas = Entry;
     Frame = IRBuilder<>(Entry, Entry->begin()).CreateAlloca(FrameTy, nullptr, "frame");
-    std::set<std::string> Direct;
     std::vector<bool> Done(C.Head.size());
     for (size_t I = 0; I < C.Head.size(); ++I) {
       const TermP &H = C.Head[I];
@@ -1755,15 +1902,10 @@ public:
         Results.push_back(H);
         ResultKinds.push_back(N.Kind[I]);
         Done[I] = true;
-      } else if (H->K == Term::Var && Direct.insert(H->Name).second) {
+      } else if (unused(H)) {
         N.In[I] && isNum(H->Name) ? setNum(H->Name, Args[I])
                                   : setTerm(H->Name, N.In[I] ? makeNum(Args[I], N.In[I]) : Args[I]);
         Done[I] = true;
-      }
-    }
-    for (auto &S : Slots) {
-      if (!Direct.count(S.first) && !isNum(S.first)) {
-        Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(S.second));
       }
     }
     for (size_t I = 0; I < C.Head.size(); ++I) {
@@ -1773,7 +1915,7 @@ public:
       if (N.In[I]) {
         assign(C.Head[I], Args[I], N.In[I], Fail);
       } else {
-        branchOn(Builder.CreateCall(rt("k_unify"), {Args[I], build(C.Head[I])}), Fail);
+        match(Args[I], C.Head[I], Fail);
       }
     }
     std::vector<GoalP> Goals;
@@ -1806,7 +1948,7 @@ public:
       }
     }
     for (auto &S : Slots) {
-      if (!Direct.count(S.first) && !isNum(S.first)) {
+      if (Dbg && !Direct.count(S.first)) {
         Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(S.second));
       }
     }
@@ -1835,7 +1977,7 @@ public:
         continue;
       }
       Value *A = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), Args, I));
-      branchOn(Builder.CreateCall(rt("k_unify"), {A, build(H)}), Fail);
+      match(A, H, Fail);
     }
     std::vector<GoalP> Goals;
     flattenConj(Body, Goals);
@@ -2016,19 +2158,20 @@ public:
         continue;
       }
       Native N;
-      bool Any = false;
-      for (size_t I = 0; I < P.arity(); ++I) {
-        char K = numKind(P.ArgTypes[I]);
-        Any |= K != 0;
-        N.Kind.push_back(K);
-        N.In.push_back(PM.Args[I].In ? K : 0);
-        if (K && !PM.Args[I].In && N.Outs.size() < 2) { // as many as fit in registers everywhere
-          N.Outs.push_back((int)I);
+      for (bool Terms : {false, true}) { // the numbers first
+        for (size_t I = 0; I < P.arity(); ++I) {
+          char K = numKind(P.ArgTypes[I]);
+          if (!Terms) {
+            N.Kind.push_back(K ? K : 'T');
+            N.In.push_back(PM.Args[I].In ? K : 0);
+          }
+          if ((K == 0) == Terms && !PM.Args[I].In && N.Outs.size() < 2) { // as many as fit in registers everywhere
+            N.Outs.push_back((int)I);
+          }
         }
       }
-      if (Any) {
-        Natives[{&P, PM.Index}] = N;
-      }
+      std::sort(N.Outs.begin(), N.Outs.end());
+      Natives[{&P, PM.Index}] = N;
     }
   }
 
@@ -2052,6 +2195,19 @@ public:
     N.B = Make(false);
   }
 
+  // An argument for which every clause has another constructor, or -1
+  static int selector(const PredDecl &P, const std::vector<Value *> &Args) {
+    for (size_t I = 0; I < Args.size() && P.Clauses.size() > 1; ++I) {
+      std::set<int> Seen;
+      if (Args[I] && std::all_of(P.Clauses.begin(), P.Clauses.end(), [&](auto &C) {
+            return ClauseGen::isCtor(C->Head[I]) && Seen.insert(C->Head[I]->Ct->Index).second;
+          })) {
+        return (int)I;
+      }
+    }
+    return -1;
+  }
+
   // The body of $n (Return) or $b; returns the results that it may not know
   std::set<size_t> defineNative(const PredDecl &P, int M, const Native &N, bool Return) {
     Function *F = Return ? N.N : N.B;
@@ -2073,22 +2229,79 @@ public:
     }
     std::set<size_t> Missing;
     const std::vector<GoalP> &Bodies = P.ModeBodies[M];
-    Value *Mark = Bodies.size() > 1 ? Builder.CreateCall(rt("k_mark")) : nullptr;
-    for (size_t I = 0; I < Bodies.size(); ++I) {
+    size_t Count = Bodies.size();
+    auto Block = [&](const Twine &Name) { return BasicBlock::Create(TheContext, Name, F); };
+    std::vector<BasicBlock *> Starts;
+    for (size_t I = 0; I < Count; ++I) {
+      Starts.push_back(Block("clause"));
+    }
+    BasicBlock *None = Block("none");
+    Starts.push_back(None);
+
+    // If an argument that selects the clause is bound to a constructor, go to
+    // the clause at once; when it fails, no other can succeed. Else the clauses
+    // are tried in order, after undoing the bindings of the one before.
+    int Index = selector(P, Args);
+    auto Slot = [&](llvm::Type *T) { return IRBuilder<>(Entry, Entry->begin()).CreateAlloca(T); };
+    Value *Mark = nullptr, *MarkSlot = nullptr, *Selected = nullptr, *Arg = nullptr;
+    if (Index >= 0) {
+      Selected = Slot(Builder.getInt1Ty());
+      MarkSlot = Slot(i64Ty());
+      Arg = Slot(ptrTy());
+      BasicBlock *Bound = Block("select"), *Other = Block("unbound");
+      auto T = ClauseGen(P, P.Modes[M], "").split(Args[Index], Bound, Other);
+      Builder.SetInsertPoint(Bound);
+      Builder.CreateStore(Builder.getTrue(), Selected);
+      Builder.CreateStore(i64c(0), MarkSlot);
+      Builder.CreateStore(T.first, Arg);
+      Value *Ctor = Builder.CreateLoad(i32Ty(), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T.first, 8));
+      SwitchInst *Sw = Builder.CreateSwitch(Ctor, None, (unsigned)Count);
+      for (size_t I = 0; I < Count; ++I) {
+        Sw->addCase(ConstantInt::get(i32Ty(), P.Clauses[I]->Head[Index]->Ct->Index), Starts[I]);
+      }
+      Builder.SetInsertPoint(Other);
+      Builder.CreateStore(Builder.getFalse(), Selected);
+      Builder.CreateStore(Builder.CreateCall(rt("k_mark")), MarkSlot);
+      Builder.CreateStore(T.second, Arg);
+    } else if (Count > 1) {
+      Mark = Builder.CreateCall(rt("k_mark"));
+    }
+    Builder.CreateBr(Starts[0]);
+    for (size_t I = 0; I < Count; ++I) {
+      Builder.SetInsertPoint(Starts[I]);
+      std::vector<Value *> As = Args;
+      if (Index >= 0) {
+        As[Index] = Builder.CreateLoad(ptrTy(), Arg);
+      }
       ClauseGen G(P, P.Modes[M], procName(&P, M));
       setFunctions(G);
-      BasicBlock *Fail = BasicBlock::Create(TheContext, "fail", F);
-      G.nativeClause(*P.Clauses[I], Bodies[I], Args, N, Entry, Fail);
+      BasicBlock *Fail = G.failBlock("fail");
+      G.nativeClause(*P.Clauses[I], Bodies[I], As, N, Entry, Fail);
       Missing.insert(G.MissingIx.begin(), G.MissingIx.end());
-      Builder.SetInsertPoint(Fail);
-      if (I + 1 < Bodies.size() && G.BindsAt[Fail] > 0) {
-        Builder.CreateCall(rt("k_undo"), {Mark});
+      for (BasicBlock *B : {Fail, G.Clean.at(Fail).second}) {
+        if (B->use_empty()) {
+          B->eraseFromParent();
+          continue;
+        }
+        Builder.SetInsertPoint(B);
+        if (I + 1 < Count) {
+          if (Index >= 0) {
+            BasicBlock *Next = Block("next");
+            Builder.CreateCondBr(Builder.CreateLoad(Builder.getInt1Ty(), Selected), None, Next);
+            Builder.SetInsertPoint(Next);
+          }
+          if (B == Fail) {
+            Builder.CreateCall(rt("k_undo"), {Index >= 0 ? Builder.CreateLoad(i64Ty(), MarkSlot) : Mark});
+          }
+        }
+        Builder.CreateBr(Starts[I + 1]);
       }
     }
-    Builder.CreateRet(Constant::getNullValue(F->getReturnType()));
-    if (Mark && Mark->use_empty()) {
-      cast<Instruction>(Mark)->eraseFromParent();
+    if (Mark) {
+      ClauseGen::dropMark(Mark);
     }
+    Builder.SetInsertPoint(None);
+    Builder.CreateRet(Constant::getNullValue(F->getReturnType()));
     // LLVM turns recursion into loops, but with a jump to another function in
     // the same one its code may be invalid (seen in LLVM 23.1)
     for (BasicBlock &B : *F) {

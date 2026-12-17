@@ -543,8 +543,14 @@ A module that contains blocks accumulates the libraries they need.
      ground arguments at a call. Procedures are created on demand from
      `main`. Closures, and predicates that `=>` may extend, use the
      generic procedure.
-   - **Groundness on success.** A least fixpoint, starting from "only the
-     inputs".
+   - **Groundness on success.** A greatest fixpoint: at first every argument
+     is assumed to be ground when the predicate succeeds, and what a clause does
+     not bear out is withdrawn. A call that succeeds has a finite derivation, so
+     the assumption about a recursive call is about a shorter one. A least
+     fixpoint would never find that a recursive predicate such as `append`
+     binds its result. The result of `findall` is ground only if the goal
+     grounds its solutions; a closure is called ground only if it grounds its
+     arguments.
    - **At most one solution.** A greatest fixpoint. A procedure has at most
      one solution when two conditions hold:
      - its clauses are mutually exclusive on a ground input, by different
@@ -611,7 +617,30 @@ i32 @proc$b(args..)               -- the same, but the other numbers are terms
   `pi`. Unless the number is known, the caller tests it, and calls the ordinary
   entry if it is not one.
 
-Code like this allocates nothing, so each native entry also checks whether a
+**Matching.** An equation with a constructor, in the head of a clause or in its
+body, is compiled for both of its uses:
+
+- If the other side is bound, its constructor is compared and its arguments are
+  matched one by one, without building a term. Otherwise the term is built and
+  the variable is bound to it. Patterns with more than eight constructors are
+  always built and unified, to keep the code short.
+- A variable is created only when something needs one. Until then an equation
+  with it, or the result of a call, only gives it a value. The exception is `pi`:
+  the unused variables of the clause are created before its constant, so that
+  they count as older.
+- Bindings are undone only where a goal that failed may have bound something.
+- Every procedure with at most one solution has native entries if its clauses need
+  no continuation functions, also without numbers. `$n` can return terms, but
+  only if that does not turn a last call into an ordinary one.
+- If the clauses have different constructors for one argument, and this is bound
+  at the call, a native entry jumps to the right clause, and to failure if that
+  clause fails.
+
+Together with the inference of results (§5.4), this lets ordinary list programs
+run without choice points: `append` builds a list of any length in constant
+stack.
+
+Native code allocates nothing by itself, so each native entry also checks whether a
 collection, a cancellation or another process is waiting, if there can be any.
 
 With `-g` all this is switched off, so the debugger and the tracer see terms.
@@ -627,7 +656,24 @@ change, and of the same program in Go 1.27:
 | 20,000 processes, one message from each | 0.19 | 0.19 | 0.01 |
 | 8 processes with maps of strings (8 workers) | 2.83 | 2.31 | — |
 
-Programs that mostly search, or work on lists and other terms, gain little.
+These programs mostly compute. The next table is about lists and trees. It gives
+seconds and megabytes in a virtual machine with Linux on the same computer (best
+of 5 runs): before and after matching was compiled in place, and for the same
+program in SWI-Prolog 9.0.4 with `-O`.
+
+| Program | Before | After | SWI-Prolog |
+|---|---|---|---|
+| Fibonacci of 36 | 0.05 s, 3 MB | 0.05 s, 3 MB | 2.25 s, 7 MB |
+| Reversing a list of 30 naively, 200,000 times | 1.50 s, 2485 MB | 1.92 s, 49 MB | 3.40 s, 7 MB |
+| Quicksort of 100,000 numbers, 10 times | 1.57 s, 2595 MB | 1.34 s, 118 MB | 1.45 s, 25 MB |
+| All solutions of the 12 queens | 1.96 s, 47 MB | 0.87 s, 47 MB | 1.64 s, 12 MB |
+| Search tree: 100,000 insertions, 1,000,000 look-ups | 5.46 s, 3497 MB | 0.39 s, 81 MB | 1.98 s, 791 MB |
+| Symbolic derivatives, 300,000 times | 1.69 s, 2469 MB | 0.96 s, 46 MB | 4.69 s, 7 MB |
+
+Before, three of these programs ended with a stack overflow on macOS, and the
+gigabytes are mostly stack. Two things still cost time when a list is built: a
+list cell takes 64 bytes, and each tail is first a variable, which is then
+bound and recorded on the trail.
 
 **Backtracking.**
 
@@ -1056,14 +1102,15 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 120 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 124 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
 
 **Compiler and library tests.**
 
-- 41 programs are compared with their expected output. They cover:
+- 42 programs are compared with their expected output, apart from the numbers in
+  the names of unbound variables. They cover:
   - syntax, kinds, standard notation, comments;
   - logic: `pi`, `sigma`, `=>`, higher order;
   - processes: outcomes, cancellation, time limits, closed channels, TCP;
@@ -1079,7 +1126,7 @@ possible scenario, not implemented.
   - block errors, nominal without parentheses;
   - failure, instantiation error, deadlock, an equation that is not a
     pattern, a process failure that nobody watches.
-- 56 runs repeat some of the programs with the collector at every opportunity,
+- 59 runs repeat some of the programs with the collector at every opportunity,
   with preemption and with parallel workers. The output must not change. The
   test with large maps and arrays (`data_large`) is left out of the runs with the
   collector at every opportunity, where it would take minutes.
@@ -1096,6 +1143,14 @@ negation, processes and errors. About a quarter of them do not end or exhaust th
 stack; the others had the same output and the same errors, except for the numbers
 in the names of unbound variables (`_12`). Four mistakes that were put into the
 compiler on purpose were all found.
+
+Matching was tested in the same way, with 5,500 programs that also have
+constructors of their own, nested patterns, and structures with variables inside.
+The only other differences were in programs that make a cyclic term
+(`X = 1 :: X`) after a `pi`. Doxa has no occurs check, and whether such an equation
+fails there depends on the age of the variable. Of six planted mistakes, the tests
+found five. The sixth, variables created too late for `pi`, led to a new case in
+`doxac/tests/matching.doxa`, which finds it.
 
 A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
 LLDB needs the permission of the system.

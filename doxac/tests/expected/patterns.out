@@ -1,6 +1,6 @@
 types:
-arr _34 _34
-arr (arr _84 (arr _96 _85)) (arr (arr _84 _96) (arr _84 _85))
+arr _2 _2
+arr (arr _19 (arr _26 _20)) (arr (arr _19 _26) (arr _19 _20))
 omega has a type: no
 abstractions print and unify:
 abs (x1\ x1)

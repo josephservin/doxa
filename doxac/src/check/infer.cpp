@@ -11,8 +11,12 @@
 //     ground. Dynamic predicates (those that => may extend) are generic.
 //
 //  2. Groundness. For each procedure, the arguments that are ground when it
-//     succeeds. A least fixpoint: it starts from "only the inputs" and grows
-//     as callees are found to bind their arguments.
+//     succeeds. A greatest fixpoint: it starts from "all of them", and what a
+//     clause does not bear out is withdrawn. This is sound because a call that
+//     succeeds has a finite derivation: the claim for a recursive call is
+//     about a shorter one. (A least fixpoint would never find that a recursive
+//     predicate such as append binds its result.) Nothing is claimed for
+//     predicates that => may extend.
 //
 //  3. At most one solution. A greatest fixpoint: a procedure has at most one
 //     solution when its clauses are mutually exclusive on some ground input
@@ -43,6 +47,7 @@ struct Proc {
   bool AMO = true;
   std::vector<GoalP> Bodies;
   std::set<Proc *> Callers;
+  bool Shadow = false; // only analysed, to learn what a closure returns
 };
 
 GoalP copyGoal(const GoalP &G) {
@@ -65,11 +70,13 @@ struct GState {
 class Inferer {
 public:
   std::map<PredDecl *, std::map<Pattern, Proc *>> Procs;
-  std::vector<std::unique_ptr<Proc>> All;
+  std::map<PredDecl *, std::map<Pattern, Proc *>> Shadows;
+  std::vector<std::unique_ptr<Proc>> All, AllShadows;
   std::deque<Proc *> Work;
   std::set<Proc *> Queued;
   std::map<const Goal *, Proc *> CallProc;
   Proc *Current = nullptr;
+  const std::set<std::string> Simple{intType()->Name, floatType()->Name, stringType()->Name, charType()->Name};
 
   void enqueue(Proc *P) {
     if (Queued.insert(P).second) {
@@ -77,8 +84,32 @@ public:
     }
   }
 
-  Proc *get(PredDecl *P, Pattern In) {
-    if (P->Dynamic || P->IsLambda) {
+  // Shadow: for the analysis only. What such a procedure calls is also one,
+  // unless it is compiled anyway.
+  Proc *get(PredDecl *P, Pattern In, bool Shadow = false) {
+    Shadow |= Current && Current->Shadow;
+    if (Shadow && !P->Dynamic) {
+      auto It = Procs.find(P);
+      if (It == Procs.end() || !It->second.count(In)) {
+        Proc *&R = Shadows[P][In];
+        if (!R) {
+          auto N = std::make_unique<Proc>();
+          N->P = P;
+          N->In = In;
+          N->Out = Pattern(In.size(), true);
+          N->Shadow = true;
+          for (auto &C : P->Clauses) {
+            N->Bodies.push_back(copyGoal(C->Body));
+          }
+          R = N.get();
+          AllShadows.push_back(std::move(N));
+          enqueue(R);
+        }
+        R->Callers.insert(Current);
+        return R;
+      }
+    }
+    if (P->Dynamic || (P->IsLambda && !Shadow)) {
       In.assign(P->arity(), false); // generic
     }
     auto &M = Procs[P];
@@ -90,7 +121,7 @@ public:
       auto N = std::make_unique<Proc>();
       N->P = P;
       N->In = In;
-      N->Out = In;
+      N->Out = P->Dynamic ? In : Pattern(In.size(), true);
       N->Ix = (int)P->Modes.size();
       ProcMode PM;
       for (bool B : In) {
@@ -115,7 +146,31 @@ public:
 
   // ---- groundness ------------------------------------------------------------
 
-  static bool ground(const TermP &T, const GState &S) {
+  // A value of a type without variables or functions has none inside
+  static bool closedType(const TypeP &T) {
+    return T->K == Type::Con && (T->Name == "channel" || std::all_of(T->Args.begin(), T->Args.end(), closedType));
+  }
+
+  // The closure T, whose captured arguments are ground: does it make the
+  // others ground when it succeeds? (The result, if it is a function.) Only
+  // such a closure is called ground, so that this holds for the values of
+  // ground variables too.
+  bool yieldsGround(const TermP &T) {
+    PredDecl &F = *T->Fn;
+    size_t Params = F.arity() - (F.IsFunc || F.FuncValue);
+    if (!F.Foreign.empty()) {
+      return Params < F.arity() ||
+             std::all_of(F.ArgTypes.begin() + (std::ptrdiff_t)T->Args.size(), F.ArgTypes.end(), closedType);
+    }
+    Pattern In(F.arity(), false);
+    for (size_t I = 0; I < F.arity(); ++I) {
+      In[I] = I < T->Args.size() || (Params < F.arity() && I < Params);
+    }
+    const Pattern &Out = get(&F, In, true)->Out;
+    return std::all_of(Out.begin(), Out.end(), [](bool B) { return B; });
+  }
+
+  bool ground(const TermP &T, const GState &S) {
     if (T->K == Term::Var) {
       return S.Ground.count(T->Name) > 0;
     }
@@ -124,7 +179,7 @@ public:
         return false;
       }
     }
-    return true;
+    return T->K != Term::Functor || T->R != Term::RClosure || yieldsGround(T);
   }
 
   void groundVar(const std::string &V, GState &S) {
@@ -169,7 +224,7 @@ public:
 
   // Closures in a term use the generic procedure of their predicate
   void closures(const TermP &T) {
-    if (T->K != Term::Functor) {
+    if (T->K != Term::Functor || Current->Shadow) {
       return;
     }
     if (T->R == Term::RClosure) {
@@ -206,7 +261,38 @@ public:
       G = N;
     }
     Into.Ground = G;
-    Into.Deps = Live[0]->Deps;
+    // Every alternative must bear out a dependency. If they say different
+    // things of a variable, it is ground when what any of them needs is.
+    std::set<std::string> Seen;
+    std::vector<std::pair<std::string, std::vector<std::string>>> Deps;
+    for (const GState *B : Live) {
+      for (auto &D : B->Deps) {
+        if (G.count(D.first) || !Seen.insert(D.first).second) {
+          continue;
+        }
+        std::set<std::string> Needs;
+        bool All = true;
+        for (const GState *C : Live) {
+          auto It = std::find_if(C->Deps.begin(), C->Deps.end(), [&](auto &E) { return E.first == D.first; });
+          if (It != C->Deps.end()) {
+            Needs.insert(It->second.begin(), It->second.end());
+          } else {
+            All &= C->Ground.count(D.first) > 0;
+          }
+        }
+        if (All) {
+          Deps.push_back({D.first, {Needs.begin(), Needs.end()}});
+        }
+      }
+    }
+    for (auto &D : Live[0]->Deps) { // and those that all have in common
+      if (!G.count(D.first) && std::all_of(Live.begin(), Live.end(), [&](const GState *C) {
+            return std::count(C->Deps.begin(), C->Deps.end(), D) > 0;
+          })) {
+        Deps.push_back(D);
+      }
+    }
+    Into.Deps = Deps;
   }
 
   void walk(const GoalP &G, GState &S) {
@@ -230,12 +316,21 @@ public:
         std::vector<std::string> VA, VB;
         termVars(G->A, VA);
         termVars(G->B, VB);
-        if (G->A->K == Term::Var) {
-          S.Deps.push_back({G->A->Name, VB});
-        }
-        if (G->B->K == Term::Var) {
-          S.Deps.push_back({G->B->Name, VA});
-        }
+        auto Depend = [&](const TermP &X, const std::vector<std::string> &VX, const TermP &Y,
+                          const std::vector<std::string> &VY) {
+          if (X->K == Term::Var) {
+            S.Deps.push_back({X->Name, VY});
+            std::vector<std::string> Parts;
+            plainVars(Y, Parts);
+            for (auto &P : Parts) {
+              if (Y->K != Term::Var) {
+                S.Deps.push_back({P, VX});
+              }
+            }
+          }
+        };
+        Depend(G->A, VA, G->B, VB);
+        Depend(G->B, VB, G->A, VA);
       }
       return;
     }
@@ -262,8 +357,15 @@ public:
         }
         G->ModeIx = Chosen;
         G->CallDet = P->Modes[Chosen].D;
+        // A result can contain variables if an input does and the type lets it
+        // pass them on (findall). A number or a string was used, so it is known.
+        bool AllIn = true;
         for (size_t I = 0; I < G->Args.size(); ++I) {
-          if (!P->Modes[Chosen].Args[I].In) {
+          AllIn &= !P->Modes[Chosen].Args[I].In || ground(G->Args[I], S);
+        }
+        for (size_t I = 0; I < G->Args.size(); ++I) {
+          const TypeP &T = P->ArgTypes[I];
+          if (P->Modes[Chosen].Args[I].In ? T->K == Type::Con && Simple.count(T->Name) : AllIn || closedType(T)) {
             makeGround(G->Args[I], S);
           }
         }
@@ -300,6 +402,11 @@ public:
         }
         G->CallDet = Det::Det;
       } else {
+        if (ground(G->Args[0], S)) { // see yieldsGround
+          for (auto &A : G->Args) {
+            makeGround(A, S);
+          }
+        }
         G->CallDet = Det::Nondet;
       }
       return;
@@ -391,7 +498,7 @@ public:
       }
     }
     for (size_t I = 0; I < Out.size(); ++I) {
-      Out[I] = Out[I] || P->In[I];
+      Out[I] = P->In[I] || (Out[I] && P->Out[I]);
     }
     if (Out != P->Out) {
       P->Out = Out;

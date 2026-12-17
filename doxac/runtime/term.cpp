@@ -21,9 +21,10 @@ static std::atomic<int64_t> Stamp{0};
 static const size_t SmallCell = offsetof(KTerm, args);
 static const size_t StructCell = offsetof(KTerm, cps);
 
-static KTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
+// Inlined, so that size is a constant and clearing the cell is a few stores
+__attribute__((always_inline)) static inline KTerm *newCell(int32_t tag, size_t size, int32_t nargs) {
   KTerm *t = (KTerm *)heapAlloc(H_CELL, size + sizeof(KTerm *) * nargs);
-  memset(t, 0, size + sizeof(KTerm *) * nargs);
+  memset(t, 0, size);
   t->tag = tag;
   if (size > SmallCell) {
     t->args = (KTerm **)((char *)t + size);
@@ -31,8 +32,24 @@ static KTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
   return t;
 }
 
+// The caller stores the arguments before it allocates again
+static void copyArgs(KTerm *t, KTerm **args, int32_t n) {
+  switch (n) { // most terms are small: no call of memcpy
+  case 3: t->args[2] = args[2]; [[fallthrough]];
+  case 2: t->args[1] = args[1]; [[fallthrough]];
+  case 1: t->args[0] = args[0]; break;
+  default: memcpy(t->args, args, sizeof(KTerm *) * n);
+  }
+}
+
+static KTerm *newTerm(int32_t tag, size_t size, int32_t nargs = 0) {
+  KTerm *t = newCell(tag, size, nargs);
+  memset((char *)t + size, 0, sizeof(KTerm *) * nargs);
+  return t;
+}
+
 static KTerm *varWithStamp(int64_t stamp) {
-  KTerm *t = newTerm(T_REF, SmallCell);
+  KTerm *t = newCell(T_REF, SmallCell, 0);
   t->ref = t;
   t->stamp = stamp;
   t->serial = ++currentWorker()->serial;
@@ -42,13 +59,13 @@ static KTerm *varWithStamp(int64_t stamp) {
 extern "C" KTerm *k_var(void) { return varWithStamp(Stamp.load(std::memory_order_relaxed)); }
 
 extern "C" KTerm *k_int(int64_t v) {
-  KTerm *t = newTerm(T_INT, SmallCell);
+  KTerm *t = newCell(T_INT, SmallCell, 0);
   t->i = v;
   return t;
 }
 
 extern "C" KTerm *k_float(double v) {
-  KTerm *t = newTerm(T_FLOAT, SmallCell);
+  KTerm *t = newCell(T_FLOAT, SmallCell, 0);
   t->f = v;
   return t;
 }
@@ -113,11 +130,11 @@ extern "C" KTerm *k_struct(const char *name, int32_t tag, int32_t arity, KTerm *
   if (arity == 0) {
     return k_atom(name, tag);
   }
-  KTerm *t = newTerm(T_STRUCT, StructCell, arity);
+  KTerm *t = newCell(T_STRUCT, StructCell, arity);
   t->name = name;
   t->ctor = tag;
   t->arity = arity;
-  memcpy(t->args, args, sizeof(KTerm *) * arity);
+  copyArgs(t, args, arity);
   return t;
 }
 
