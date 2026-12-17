@@ -75,6 +75,7 @@ doxac [options] main.doxa [-- program arguments]
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
   -O0 | -O2      optimization level (default -O2)
+  -g             debug information for the debugger (§13.6); implies -O0
   --run          compile, link and run
 ```
 
@@ -781,6 +782,48 @@ execute(K, K1, E)      -- one step of the current intention:
 deliberate(K, K1)      -- with no intention: commit to the best option
 pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
 ```
+
+### 13.6 The debugger
+
+`doxac -g` adds source lines, predicates and variables to the executable (on
+macOS, to `<out>.dSYM` next to it). The debugger is LLDB with the commands of
+`doxac/debug/doxa_lldb.py`:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+doxac/debug/doxa-lldb prog            # program arguments may follow
+```
+
+| Command | Effect |
+|---|---|
+| `b path/3`, `b prog.doxa:12` | a breakpoint on every clause of a predicate; on a line |
+| `run`, `continue`, `kill`, `quit` | as in LLDB |
+| `doxa step` | go on to the next goal, of whatever clause or process. With `-a`, goals of the library count too |
+| `doxa next` | go on to the next goal of this clause, or of the clause that called it |
+| `doxa finish` | go on until this clause is done |
+| `doxa where` | the clauses being proved, from the innermost outwards |
+| `doxa vars` | the variables of the clause, with their types |
+| `p X` | one variable |
+| `doxa processes` | every process, what it waits for, and where |
+
+A run-time error stops the program at the goal that made it.
+
+Use these commands instead of `next`, `finish` and `bt` of LLDB, which follow
+the C stack: in compiled Doxa the rest of a clause runs inside the predicate it
+has called. Note also:
+
+- A step is a line. Goals on one line are passed together, unless they call a
+  predicate of the program.
+- After a failure the program returns to an earlier choice. `next` and `finish`
+  stop there if its clause is still being proved.
+- A last call leaves no trace (§13.4), so `doxa where` does not show the clause
+  that made it.
+- `<<process 1>>` is the number of a handle; `doxa processes` shows the numbers
+  that error messages use.
+- With `--workers`, several processes move during one step. Debug with one
+  worker if the error allows it.
+- On macOS, LLDB needs the permission to run programs: `sudo DevToolsSecurity
+  -enable`, if it asks.
 
 ## 14. Standard library
 

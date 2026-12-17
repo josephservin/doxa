@@ -1,0 +1,5 @@
+#!/bin/sh
+# Debug a program compiled with doxac -g:  doxa-lldb prog [program arguments]
+here=$(cd "$(dirname "$0")" && pwd) || exit 2
+[ $# -gt 0 ] || { echo "usage: doxa-lldb <program> [arguments]" >&2; exit 2; }
+exec "${LLDB:-lldb}" -o "command script import '$here/doxa_lldb.py'" -o "doxa errors" -- "$@"

@@ -56,6 +56,9 @@ struct KTerm {
   KProc cps;
   KDirect direct;
 };
+static_assert(offsetof(KTerm, ctor) == 8 && offsetof(KTerm, ref) == 16 && offsetof(KTerm, name) == 24 &&
+                  offsetof(KTerm, args) == 32 && offsetof(KTerm, cps) == 40 && T_HANDLE == 9,
+              "debug/doxa_lldb.py reads terms with this layout");
 
 KTerm *normApp(KTerm *t);
 

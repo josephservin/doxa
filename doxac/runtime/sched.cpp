@@ -1727,7 +1727,7 @@ extern "C" int k_main(int argc, char **argv, KDirect main_proc) {
   if (RtSeed) {
     Rng.seed(RtSeed);
   }
-  setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
+  setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py
   signal(SIGPIPE, SIG_IGN); // a write to a closed connection fails instead
   heapInit();
   for (int i = 0; i < NumWorkers; ++i) {

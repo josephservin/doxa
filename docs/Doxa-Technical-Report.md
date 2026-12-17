@@ -46,7 +46,7 @@ covers:
   - Atkinson and Bench-Capon's theory of practical reasoning;
   - *Pierson v. Post* as a multi-agent hearing.
 
-All 109 automated checks pass, and 14 theorems about models of the compilation
+All 117 automated checks pass, and 14 theorems about models of the compilation
 scheme, the scheduler and unification are checked by Lean (§9.1).
 
 ---
@@ -604,6 +604,26 @@ The module is verified, optimised with the LLVM pass pipeline (`-O2` by
 default) and emitted for the host target. The driver links it with
 `libdoxart.a`.
 
+### 5.6 Debug information
+
+With `-g` the compiler describes lines, predicates and variables in DWARF, as
+chapter 9 of the Kaleidoscope tutorial does, and LLDB is the debugger. Two
+things differ from a language with a call stack:
+
+- **Variables** are slots of the clause frame, which the clause function and its
+  continuation functions share. Each of them keeps the address of the frame, and
+  the variables are described relative to it.
+- **Stepping** cannot follow the C stack, because a continuation runs on top of
+  the predicate that calls it. The address of the frame identifies an activation
+  of a clause: the debugger's `next` stops at the next line whose function has
+  the same frame, or that of a caller. The callers are found by skipping the C
+  frames between a continuation and the beginning of its own clause; those are
+  predicates that have succeeded but may have more solutions.
+
+The script `doxac/debug/doxa_lldb.py` reads terms and processes directly from
+memory, so it also works when the program has stopped in the middle of the
+runtime.
+
 ## 6. The runtime
 
 - **Terms** are heap cells:
@@ -936,14 +956,14 @@ possible scenario, not implemented.
 
 | Suite | Command | Result |
 |---|---|---|
-| Compiler and library | `sh doxac/tests/run.sh` | 102 passed, 0 failed |
+| Compiler and library | `sh doxac/tests/run.sh` | 110 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
 
 **Compiler and library tests.**
 
-- 39 programs are compared with their expected output. They cover:
+- 40 programs are compared with their expected output. They cover:
   - syntax, kinds, standard notation, comments;
   - logic: `pi`, `sigma`, `=>`, higher order;
   - processes: outcomes, cancellation, time limits, closed channels, TCP;
@@ -963,6 +983,11 @@ possible scenario, not implemented.
   with preemption and with parallel workers. The output must not change. The
   test with large maps and arrays (`data_large`) is left out of the runs with the
   collector at every opportunity, where it would take minutes.
+
+- 7 programs are also compiled with `-g`. Their output must not change.
+
+A session in the debugger (`doxac/tests/debugger.sh`) is a separate test, since
+LLDB needs the permission of the system.
 
 **The Pierson suite** checks three things:
 

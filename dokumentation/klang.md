@@ -46,6 +46,7 @@ The complete grammar is in [doxagrammar.md](../doxagrammar.md).
 12. [Processes in practice: the module `processes`](#12-processes-in-practice-the-module-processes)
 13. [Programs that talk to each other: the module `net`](#13-programs-that-talk-to-each-other-the-module-net)
 14. [Maps, arrays, JSON and dates](#14-maps-arrays-json-and-dates)
+15. [Finding errors: the debugger](#15-finding-errors-the-debugger)
 
 Appendix
 
@@ -1812,6 +1813,55 @@ A date is `date Y M D`. `string_to_date` and `date_to_days` fail for a day that
 does not exist. Weekdays are numbered from Monday, 1, to Sunday, 7. A time is a
 number of milliseconds since 1970 in UTC: `now T` gives it, and
 `time_to_local T D` turns it into a date and a time of day in the local time zone.
+
+---
+
+## 15. Finding errors: the debugger
+
+Compile with `-g` and start the program in the debugger:
+
+```sh
+doxac/build/doxac -g doxac/tests/debugger/trip.doxa -o trip
+doxac/debug/doxa-lldb trip
+```
+
+The program looks for a path, then lets two processes compute a divisor, which
+turns out to be 0. `run` goes on until the error:
+
+```
+Doxa error: integer division by zero
+in halve/2 at trip.doxa:26
+(lldb) doxa where
+> #0   halve/2 at trip.doxa:26
+  #1   main/0 at trip.doxa:38
+(lldb) doxa vars
+X : int = 0
+Y : int = _1
+```
+
+`halve` has received 0. `Y` is still unbound, which is why it has the name of a
+variable. To see where the 0 comes from, start again, stop in the process and go
+through its goals:
+
+```
+(lldb) b worker/3
+(lldb) run
+(lldb) doxa processes
+  main waits to send 10, in main/0 at trip.doxa:35
+* process 2 runs, in worker/3 at trip.doxa:19
+(lldb) doxa next
+worker/3 at trip.doxa:20
+-> 20       In ? X,
+(lldb) doxa next
+worker/3 at trip.doxa:21
+-> 21       Y is X + N,
+```
+
+`doxa step` enters predicates and follows the program from process to process;
+`doxa next` stays in the clause. The program backtracks as usual, and a
+predicate that fails simply leads to the next clause that is tried, which makes
+`doxa step` a way to watch the search. All commands are in the language
+reference, §13.6.
 
 ---
 

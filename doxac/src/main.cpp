@@ -40,6 +40,9 @@
 #ifndef DOXAC_CXX
 #define DOXAC_CXX "clang++"
 #endif
+#ifndef DOXAC_DSYMUTIL
+#define DOXAC_DSYMUTIL "dsymutil"
+#endif
 #ifndef DOXAC_MACOS_MIN
 #define DOXAC_MACOS_MIN ""
 #endif
@@ -49,8 +52,8 @@ using namespace llvm;
 struct Options {
   std::string Input, Output;
   std::vector<std::string> Includes;
-  bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false;
-  int OptLevel = 2;
+  bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
+  int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;
 };
 
@@ -65,6 +68,7 @@ static void usage() {
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
           "  -O0 | -O2      optimization level (default -O2)\n"
+          "  -g             debug information, for debug/doxa-lldb (implies -O0)\n"
           "  --run          compile, link and run\n");
 }
 
@@ -83,6 +87,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Check = true;
     } else if (A == "--dump") {
       O.Dump = true;
+    } else if (A == "-g") {
+      O.Debug = true;
     } else if (A == "-O0") {
       O.OptLevel = 0;
     } else if (A == "-O2") {
@@ -102,6 +108,9 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       fprintf(stderr, "doxac: more than one input file\n");
       return false;
     }
+  }
+  if (O.OptLevel < 0) {
+    O.OptLevel = O.Debug ? 0 : 2;
   }
   return !O.Input.empty();
 }
@@ -247,11 +256,14 @@ int main(int argc, char **argv) {
   }
   TargetOptions TOpts;
   std::unique_ptr<TargetMachine> TM(T->createTargetMachine(TT, "generic", "", TOpts, Reloc::PIC_));
+  if (O.OptLevel == 0) {
+    TM->setOptLevel(CodeGenOptLevel::None); // keep the instructions in the order of the source
+  }
 
   TheModule = std::make_unique<llvm::Module>(Prog.Main->Name, TheContext);
   TheModule->setTargetTriple(TT);
   TheModule->setDataLayout(TM->createDataLayout());
-  if (!generateProgram(Prog)) {
+  if (!generateProgram(Prog, O.Debug)) {
     return 1;
   }
   if (verifyModule(*TheModule, &errs())) {
@@ -303,6 +315,15 @@ int main(int argc, char **argv) {
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
     return 1;
+  }
+  if (O.Debug && TT.isOSDarwin()) {
+    // The linker leaves debug information in the object files: collect it, and
+    // that of the runtime, in <out>.dSYM, where the debugger finds it
+    std::string Collect = std::string(DOXAC_DSYMUTIL) + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
+    if (std::system(Collect.c_str()) != 0) {
+      fprintf(stderr, "doxac: dsymutil failed: %s\n", Collect.c_str());
+      return 1;
+    }
   }
   std::remove(Obj.c_str());
   if (O.Run) {

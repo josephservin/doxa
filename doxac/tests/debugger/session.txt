@@ -1,0 +1,28 @@
+b path/3
+run
+doxa vars
+breakpoint disable 3
+doxa step
+doxa step
+doxa step
+doxa next
+doxa step
+doxa where
+doxa finish
+doxa next
+doxa next
+doxa vars
+doxa step
+doxa next
+b worker/3
+continue
+doxa processes
+doxa next
+doxa step
+doxa next
+doxa step
+doxa vars
+continue
+doxa where
+doxa vars
+kill

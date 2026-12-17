@@ -14,7 +14,8 @@ extern llvm::LLVMContext TheContext;
 extern llvm::IRBuilder<> Builder;
 extern std::unique_ptr<llvm::Module> TheModule;
 
-// Generate LLVM IR for the whole program into TheModule
-bool generateProgram(Program &P);
+// Generate LLVM IR for the whole program into TheModule; with Debug, also
+// source lines, predicates and variables for a debugger
+bool generateProgram(Program &P, bool Debug = false);
 
 #endif

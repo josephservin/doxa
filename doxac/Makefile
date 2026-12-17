@@ -19,14 +19,14 @@ DOXAC_HEADERS = $(shell find src -name '*.h')
 DOXAC_OBJ     = $(patsubst src/%.cpp,$(BUILD)/src/%.o,$(DOXAC_SOURCES))
 DOXAC_CXXFLAGS = $(shell $(LLVM_CONFIG) --cxxflags) -Isrc -g -O1 -Wall -Wno-unused-parameter \
               -DDOXAC_RUNTIME_LIB='"$(ROOT)/$(BUILD)/libdoxart.a"' -DDOXAC_LIB_DIR='"$(ROOT)/lib"' \
-              -DDOXAC_CXX='"$(CXX)"' -DDOXAC_MACOS_MIN='"$(MACOS_MIN)"'
+              -DDOXAC_CXX='"$(CXX)"' -DDOXAC_DSYMUTIL='"$(LLVM_BIN)/dsymutil"' -DDOXAC_MACOS_MIN='"$(MACOS_MIN)"'
 DOXAC_LDFLAGS  = $(shell $(LLVM_CONFIG) --ldflags --system-libs --libs core native passes target)
 
 RT_SOURCES  = $(wildcard runtime/*.cpp)
 RT_OBJ      = $(patsubst %.cpp,$(BUILD)/%.o,$(RT_SOURCES))
 RT_CXXFLAGS = -std=c++17 -O2 -g -Wall
 
-.PHONY: all clean test install
+.PHONY: all clean test test-debugger install
 
 all: $(BUILD)/doxac $(BUILD)/libdoxart.a
 
@@ -47,8 +47,13 @@ $(BUILD)/src/%.o: src/%.cpp $(DOXAC_HEADERS)
 test: all
 	./tests/run.sh
 
+test-debugger: all
+	./tests/debugger.sh
+
 install: all
-	@mkdir -p "$(PREFIX)/bin" "$(PREFIX)/lib" "$(PREFIX)/include/doxa" "$(PREFIX)/share/doxa/lib"
+	@mkdir -p "$(PREFIX)/bin" "$(PREFIX)/lib" "$(PREFIX)/include/doxa" "$(PREFIX)/share/doxa/lib" "$(PREFIX)/share/doxa/debug"
+	install -m 755 debug/doxa-lldb "$(PREFIX)/share/doxa/debug/"
+	install -m 644 debug/doxa_lldb.py "$(PREFIX)/share/doxa/debug/"
 	install -m 755 "$(BUILD)/doxac" "$(PREFIX)/bin/doxac"
 	install -m 644 "$(BUILD)/libdoxart.a" "$(PREFIX)/lib/libdoxart.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/doxa/"

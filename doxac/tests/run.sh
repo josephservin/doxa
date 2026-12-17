@@ -57,6 +57,13 @@ again network --quantum 20 # preemption while a term is decoded
 again many --workers 4
 again data_large --quantum 50 # no --gc-stress: too slow
 again data_large --workers 8 --quantum 100
+for n in patterns procs court logic faults data miller; do # compiled for the debugger
+  f=tests/$n.doxa; [ -e "$f" ] || f=examples/$n.doxa
+  if $KC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
+    limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null
+  fi
+  UPDATE= check "$n-g" "$OUT/$n-g.out" "tests/expected/$n.out"
+done
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}

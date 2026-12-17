@@ -10,13 +10,24 @@
 // which can use the frame because they run while the clause function is
 // still active (on top of it on the stack). Goals with at most one solution
 // are compiled inline and branch to a failure block.
+//
+// With -g every clause function and continuation function has debug
+// information. Their variables are described as slots of the clause frame,
+// whose address each of them keeps in a variable of its own, __frame, so a
+// debugger can tell which functions on the stack belong to one activation of a
+// clause (see debug/doxa_lldb.py).
 #include "codegen/codegen.h"
 #include "check/check.h"
 #include "logger/logger.h"
 
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/Verifier.h"
 
+#include <algorithm>
+#include <climits>
+#include <cstdlib>
 #include <functional>
 
 llvm::LLVMContext TheContext;
@@ -76,6 +87,70 @@ Constant *cstr(const std::string &S) {
   }
   return C;
 }
+
+// Debug information (doxac -g)
+struct DebugInfo {
+  DIBuilder B;
+  DICompileUnit *CU = nullptr;
+  DISubroutineType *FnTy = nullptr;
+  DIType *TermTy = nullptr, *FrameTy = nullptr;
+  std::map<std::string, DIFile *> Files;
+  std::map<std::string, DIType *> Types;
+
+  DebugInfo(llvm::Module &M, const std::string &Main) : B(M) {
+    M.addModuleFlag(llvm::Module::Warning, "Debug Info Version", DEBUG_METADATA_VERSION);
+    M.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
+    // Debuggers have no notion of Doxa; the symbols and values are those of C
+    CU = B.createCompileUnit(DISourceLanguageName(dwarf::DW_LANG_C99), file(Main), "doxac", false, "", 0);
+    FnTy = B.createSubroutineType(B.getOrCreateTypeArray({}));
+    DIType *Cell = B.createForwardDecl(dwarf::DW_TAG_structure_type, "KTerm", CU, CU->getFile(), 0);
+    TermTy = B.createPointerType(Cell, 64);
+    FrameTy = B.createPointerType(nullptr, 64);
+  }
+  DIFile *file(const std::string &Path) {
+    DIFile *&F = Files[Path];
+    if (!F) {
+      char Buf[PATH_MAX];
+      std::string Full = realpath(Path.c_str(), Buf) ? Buf : Path;
+      size_t S = Full.rfind('/');
+      F = S == std::string::npos ? B.createFile(Full, ".") : B.createFile(Full.substr(S + 1), Full.substr(0, S));
+    }
+    return F;
+  }
+  // Every value is a KTerm *; the type of the program is the name of a typedef
+  DIType *type(const std::string &Full) {
+    // Type variables are called A, B, ...
+    std::string Name;
+    std::vector<std::string> Vars;
+    for (size_t I = 0; I < Full.size();) {
+      size_t E = I + (Full[I] == '\'');
+      if (E + 1 < Full.size() && Full[E] == 'T' && isdigit((unsigned char)Full[E + 1]) &&
+          (E == 0 || !isalnum((unsigned char)Full[E - 1]))) {
+        while (++E < Full.size() && isdigit((unsigned char)Full[E])) {
+        }
+        auto V = std::find(Vars.begin(), Vars.end(), Full.substr(I, E - I));
+        size_t N = (size_t)(V - Vars.begin());
+        if (V == Vars.end()) {
+          Vars.push_back(Full.substr(I, E - I));
+        }
+        Name += std::string(1, (char)('A' + N % 26));
+      } else {
+        Name += Full[I];
+        E = I + 1;
+      }
+      I = E;
+    }
+    if (Name == "int" || Name == "char") {
+      Name += " (Doxa)"; // LLDB would take it for the type of C
+    }
+    DIType *&T = Types[Name];
+    if (!T) {
+      T = B.createTypedef(TermTy, Name, CU->getFile(), 0, CU);
+    }
+    return T;
+  }
+};
+std::unique_ptr<DebugInfo> Dbg;
 
 // How the runtime may treat a closure of F (see k_closure): 2 when its code
 // is a single clause that only builds a term
@@ -200,6 +275,8 @@ public:
   ArrayType *FrameTy = nullptr;
   Value *Frame = nullptr;
   std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf, TailOf;
+  const Clause *Cl = nullptr;
+  DISubprogram *Sub = nullptr; // of the function that is being generated
 
   ClauseGen(const PredDecl &P, const ProcMode &PM, std::string Base) : P(P), PM(PM), Base(std::move(Base)) {}
 
@@ -278,16 +355,69 @@ public:
   struct SavedIP {
     IRBuilderBase::InsertPoint IP;
     Value *Frame;
+    DISubprogram *Sub;
+    DebugLoc Loc;
   };
   SavedIP enter(Function *F) {
-    SavedIP S{Builder.saveIP(), Frame};
+    SavedIP S{Builder.saveIP(), Frame, Sub, Builder.getCurrentDebugLocation()};
+    unsigned Line = S.Loc ? S.Loc.getLine() : 0;
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
     Frame = F->getArg(0);
+    debugFunction(F, Line, " (continued)");
+    at(Line);
     return S;
   }
   void leave(const SavedIP &S) {
     Builder.restoreIP(S.IP);
     Frame = S.Frame;
+    Sub = S.Sub;
+    Builder.SetCurrentDebugLocation(S.Loc);
+  }
+
+  // ---- debug information ---------------------------------------------------
+
+  // What follows comes from this line
+  void at(int Line) {
+    if (Sub && Line > 0) {
+      Builder.SetCurrentDebugLocation(DILocation::get(TheContext, Line, 0, Sub));
+    }
+  }
+
+  // The name in the program: not for variables that the compiler has made
+  static std::string sourceName(const std::string &V) {
+    std::string N = V.substr(0, V.find('$'));
+    return N.empty() || N[0] == '_' || N.rfind("V__", 0) == 0 ? "" : N;
+  }
+
+  // Describe F, whose frame is in Frame, at the start of its entry block
+  void debugFunction(Function *F, int Line, const char *Suffix) {
+    if (!Dbg) {
+      return;
+    }
+    Builder.SetCurrentDebugLocation(DebugLoc());
+    DIFile *File = Dbg->file(Cl->File);
+    Sub = Dbg->B.createFunction(File, P.Name + "/" + std::to_string(P.arity()) + Suffix, F->getName(), File, Line,
+                                Dbg->FnTy, Line, DINode::FlagPrototyped,
+                                DISubprogram::SPFlagDefinition | DISubprogram::SPFlagLocalToUnit);
+    F->setSubprogram(Sub);
+    Value *Addr = Builder.CreateAlloca(ptrTy(), nullptr, "frame.addr");
+    Builder.CreateStore(Frame, Addr);
+    DILocation *Loc = DILocation::get(TheContext, Line, 0, Sub);
+    auto Declare = [&](const std::string &Name, DIType *T, ArrayRef<uint64_t> Expr) {
+      DILocalVariable *V = Dbg->B.createAutoVariable(Sub, Name, File, Line, T, true);
+      Dbg->B.insertDeclare(Addr, V, Dbg->B.createExpression(Expr), Loc, Builder.GetInsertBlock());
+    };
+    Declare("__frame", Dbg->FrameTy, {});
+    std::set<std::string> Seen;
+    for (auto &S : Slots) {
+      std::string N = sourceName(S.first);
+      if (N.empty() || !Seen.insert(N).second) {
+        continue;
+      }
+      auto T = Cl->VarTypes.find(S.first);
+      Declare(N, T == Cl->VarTypes.end() ? Dbg->TermTy : Dbg->type(T->second->str()),
+              {dwarf::DW_OP_deref, dwarf::DW_OP_plus_uconst, 8 * (uint64_t)S.second});
+    }
   }
 
   BasicBlock *retZeroBlock() {
@@ -413,6 +543,7 @@ public:
   }
 
   void inlineGoal(const GoalP &G, BasicBlock *Fail) {
+    at(G->Line);
     switch (G->K) {
     case Goal::True:
       return;
@@ -516,6 +647,7 @@ public:
   void seq(std::vector<GoalP> Gs, size_t I, const Next &N, BasicBlock *Fail) {
     for (; I < Gs.size(); ++I) {
       const GoalP &G = Gs[I];
+      at(G->Line);
       if (G->K == Goal::Conj || G->K == Goal::Some) {
         std::vector<GoalP> Expanded;
         flattenConj(G, Expanded);
@@ -688,6 +820,7 @@ public:
       }
       seq(Then, 0, R, Fail);
       Builder.SetInsertPoint(ElseB);
+      at(G->Line);
       Builder.CreateCall(rt("k_undo"), {Mark});
       seq(Else, 0, R, Fail);
       return;
@@ -776,8 +909,9 @@ public:
     FrameTy = ArrayType::get(i64Ty(), NSlots);
 
     Function *F = Function::Create(cpsTy(), Function::InternalLinkage,
-                                   Base + ".clause" + std::to_string(Index), TheModule.get());
+                                   Base + ".clause" + std::to_string(Index) + (Dbg ? ".frame" : ""), TheModule.get());
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
+    Cl = &C;
     Frame = Builder.CreateAlloca(FrameTy, nullptr, "frame");
     Value *Args = F->getArg(0);
     Builder.CreateStore(Args, slotAddr(0));
@@ -798,6 +932,22 @@ public:
         Builder.CreateStore(Builder.CreateCall(rt("k_var")), slotAddr(S.second));
       }
     }
+    if (Dbg) {
+      // The rest is a function of its own, so that a breakpoint on the
+      // predicate stops when the variables exist
+      Function *Body = Function::Create(contTy(), Function::InternalLinkage, Base + ".clause" + std::to_string(Index),
+                                        TheModule.get());
+      Builder.CreateRet(Builder.CreateCall(Body, {Frame}));
+      Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Body));
+      Frame = Body->getArg(0);
+      debugFunction(Body, C.Line, "");
+      at(C.Line);
+      // volatile: instructions that stay, for the line of the head. Two, since
+      // LLDB does not report a breakpoint that it reaches by stepping over one
+      for (int I = 0; I < 2; ++I) {
+        Args = Builder.CreateLoad(ptrTy(), slotAddr(0), true);
+      }
+    }
     BasicBlock *Fail = retZeroBlock();
     std::set<std::string> Seen;
     for (size_t I = 0; I < C.Head.size(); ++I) {
@@ -814,6 +964,7 @@ public:
     Next N;
     N.K = Tail ? Next::Tail : Next::OuterK;
     seq(Goals, 0, N, Fail);
+    Builder.SetCurrentDebugLocation(DebugLoc());
     return F;
   }
 };
@@ -995,4 +1146,13 @@ public:
 
 } // namespace
 
-bool generateProgram(Program &P) { return Generator(P).run(); }
+bool generateProgram(Program &P, bool Debug) {
+  if (Debug) {
+    Dbg = std::make_unique<DebugInfo>(*TheModule, P.Main->File);
+  }
+  bool Ok = Generator(P).run();
+  if (Dbg) {
+    Dbg->B.finalize();
+  }
+  return Ok;
+}

@@ -30,7 +30,7 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`102 passed, 0 failed`** (39 programs + 12 negative diagnostic `.err` suites + 51 repeated runs under collector stress, preemption and parallel workers).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`110 passed, 0 failed`** (40 programs, 7 of them also with `-g`, + 12 negative diagnostic `.err` suites + 51 repeated runs under collector stress, preemption and parallel workers).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
@@ -142,6 +142,10 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Known gaps**: `--profile` does nothing, and its help text names a `-g` option that `doxac` does not have. `within` cannot stop a busy computation without `--quantum` or `--workers`.
 - **Documentation**: reference §8, §13.3, §14.2–14.4; manual chapters 12–14; technical report §6.3–6.5; grammar §5, §8.2, §9.
 
+### K. Debugger, and a Hang of the Network Library (2026-12-16)
+- **Debugger**: `doxac -g` ([doxac/src/codegen/codegen.cpp](doxac/src/codegen/codegen.cpp), `DebugInfo`) and [doxac/debug/doxa_lldb.py](doxac/debug/doxa_lldb.py); start with `doxac/debug/doxa-lldb prog`. Test: `make -C doxac test-debugger`. Reference §13.6, manual chapter 15, report §5.6. The layout of `KTerm` is checked by a `static_assert` in `runtime/rt.h`; after changing `Proc` or `Offer`, run the test.
+- **Bug fixed**: closing a socket could hang the whole program for ever on macOS, in state `U`, where even `kill -9` does not end it. `close()` waited for the poller thread, which was in `poll()` on the same socket. `closeFd` in [doxac/runtime/sched.cpp](doxac/runtime/sched.cpp) now makes the poller let go of it first. The test `close_race` exercises this, but did not provoke the hang on the old runtime; a C++ program without Doxa did.
+
 ---
 
 ## 3. Standard Library Architecture (`doxac/lib/`)
@@ -193,7 +197,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac (run `make clean && make` if the parent directory path ever moves)
 make -C doxac all
 
-# 2. Run all 102 compiler + standard-library tests
+# 2. Run all 110 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
