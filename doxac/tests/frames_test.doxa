@@ -25,8 +25,10 @@ agent a : fact {
 type some_norm  string -> norm fact -> o.
 some_norm(Id, norm(Id, "s", [], M, T, C)) :-
     member(M, [obliged, permitted, forbidden]),
-    member(pr(T, C), [pr(to_do("do_p"), all_of([])), pr(to_be(l(p)), all_of([])), pr(to_be(l(p)), l(p)),
-                      pr(to_be(all_of([l(r), l(p)])), l(q)), pr(to_be(any_of([l(p), lit(q, -1.0)])), all_of([]))]).
+    member(pr(T, C), [pr(to_do("do_p"), all_of([])), pr(to_be(l(p)), l(p)),
+                      pr(to_be(all_of([l(r), l(p)])), l(q)),
+                      pr(to_act(any_of([lit("do_p", 1.0), lit("undo", 1.0)])), all_of([])),
+                      pr(to_act(all_of([lit("do_p", 1.0), lit("undo", -1.0)])), all_of([]))]).
 type some_order  lorder fact -> o.
 some_order(lorder([X, Y], Ps, Ls, [pr("b", "s")])) :-
     some_norm("x", X), some_norm("y", Y),

@@ -3,12 +3,15 @@
   OS1  Op <-> not P not p                              465
   OS2  Pp or P not p, if the order is coherent         465
        and only then                                   465
-  OS3  P(p or q) <-> Pp or Pq                          465
+  OS3  P(p or q) <-> Pp or Pq, if it is coherent       465
   OS4  equivalent states have the same status          465
-  KD1  O(p -> q) -> (Op -> Oq)                         465
+  KD1  O(p -> q) -> (Op -> Oq), if it is coherent      465
   KD4  Fp <-> not Pp                                   465
   O(p or not p), just when some state is forbidden     465
   a conflict is found just when it is not coherent     465
+  Pp or Pq -> P(p or q), coherent or not               465
+  what no norm is about is neither obliged nor forbidden 465
+  the same norms about actions give the same status    465
   435 of the orders are coherent
 2. An exception: hunting is forbidden, with a licence it is permitted
   F hunting                                                      no

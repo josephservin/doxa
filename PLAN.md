@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (162), `make -C atkinson test` (4), `case_study/run.sh` (3) |
+| Tests | done: `doxac/tests/run.sh` (164), `make -C atkinson test` (4), `case_study/run.sh` (3) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
@@ -32,6 +32,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Communication between agents: a sender must know what it says (`comm_ihl_model`, `comm_problems`); the steps of the model come from the messages that agents received (module `conversation`) | done (`doxac/lib/ihl.doxa`, `doxac/lib/conversation.doxa`; `doxac/tests/comm_test.doxa`, `conversation_test.doxa`) |
 | The deontic system OS (OS0–OS4, von Wright; from Mascardi, Martelli & Sterling 2003): O, P, F by the meaning of a state, exceptions, conflicts of several norms | done (`doxac/lib/kelsen.doxa`; `doxac/tests/deontic_test.doxa`) |
 | The model K after precedence and exceptions (frame `resolved`): an action complies with the order just when every state of the model allows it | done (`doxac/lib/kelsen.doxa`; `doxac/tests/frames_test.doxa`) |
+| Norms about actions: "a or b", a duty to refrain, actions not to be done together; what has been left undone (`breaches`); a conflict forbids nothing that has no part in it | done (`doxac/lib/kelsen.doxa`, `doxac/src/front`; `doxac/tests/actions_test.doxa`) |
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/doxalang.md](dokumentation/doxalang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
@@ -62,8 +63,9 @@ The previous version of Doxa is archived in
     blocks);
   - Kelsenian norms (a precedence preorder, conflict resolution): done
     (`kelsen`, system blocks);
-  - deontic O/P: the system OS done (`kelsen`), for states of affairs; actions
-    have no opposite and no disjunction yet (no O(a or b), no duty to refrain);
+  - deontic O/P: the system OS done (`kelsen`), for states of affairs and for
+    actions. Remaining: what an agent has done is not recorded, so `complies` looks at
+    the next action alone (`breaches` judges a whole course of conduct); sanctions;
   - ontologies (FIPA): an ontology is a `kind`, and each agent is typed by its
     own; translating between ontologies remains (see "To decide").
 - Communication between agents:

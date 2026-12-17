@@ -1110,12 +1110,13 @@ and its beliefs `W`:
 
 | Predicate | Holds when |
 |---|---|
-| `is_forbidden(O, Ag, W, to_be(F))` | some prohibition of a state prevails, and F entails the disjunction of the forbidden states |
+| `is_forbidden(O, Ag, W, to_be(F))` | F entails the disjunction of the states that some prevailing norms forbid, where these norms can all be complied with. (In a coherent order: of all the forbidden states, if there are any) |
 | `is_permitted(O, Ag, W, T)` | `T` is not forbidden (OS1) |
 | `is_obliged(O, Ag, W, to_be(F))` | the negation of F is forbidden |
-| `is_obliged`, `is_forbidden` of `to_do(A)` | a prevailing norm obliges to, or forbids, the action A |
-| `coherent(O, Ag, W)` | the forbidden states do not cover all cases; then, and only then, Pp ∨ P¬p (OS2) |
-| `conflicting(O, Ag, W, Ids)` | a least set of prevailing norms whose forbidden states cover all cases |
+| the same for `to_act(F)`, `to_do(A)` | F is a formula of actions (`formula string`); `to_do("a")` is `to_act(lit("a", 1.0))` |
+| `coherent(O, Ag, W)` | neither the forbidden states nor the forbidden conduct cover all cases; then, and only then, Pp ∨ P¬p (OS2) |
+| `conflicting(O, Ag, W, Ids)` | a least set of prevailing norms, about states or about actions, whose prohibitions cover all cases |
+| `breaches(O, Ag, W, Done, Ids)` | `Ids` are the norms about actions not complied with, when the actions `Done` (names) are all that Ag did |
 | `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
 | `satisfiable(Fs)`, `equivalent(F, G)` | the formulas can all be true; are true in the same cases |
 

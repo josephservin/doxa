@@ -950,11 +950,16 @@ permitted when it is not forbidden, and obligatory when its opposite is
 forbidden. So, if `p, q` is forbidden, so is `q, p`; if `r ; p` is
 forbidden, so are `r` and `p`.
 
-- **OS1, OS3 and OS4** then hold in every legal order.
-- **OS2** holds just when the prevailing norms can all be complied with
+- **OS1 and OS4** then hold in every legal order.
+- **OS2 and OS3** hold when the prevailing norms can all be complied with
   (`coherent`). A legal order can be incoherent; the library then says so
   instead of hiding it. `conflicting` names the norms. Three norms can be in
   conflict though no two are: O p, O q and O ¬(p ∧ q).
+- **A conflict stays where it is.** In ordinary logic everything follows from a
+  contradiction; two contradictory norms on ownership would make murder
+  obligatory. Here something is forbidden only by norms that can be complied with
+  together, so a conflict has no effect on what it is not about. The price is that, in
+  a conflict, p and q may each be forbidden while `p ; q` is not.
 - **O(p ∨ ¬p)** is not a law of OS: von Wright did not accept that something is obligatory
   even where there are no norms. Here it fails when no prohibition of a state
   prevails, and holds otherwise, as the laws then require. It is the only
@@ -977,7 +982,49 @@ is obligatory. Whoever relies on an exception must know that it holds: an agent
 that does not know whether it has a licence may not hunt (`complies`), and if it
 does, `violations` reports `no_hunting`.
 
-**What to keep in mind.** These are known properties of OS, not of the library:
+### Norms about actions
+
+After `does` stands the name of an action, or a formula of names in
+parentheses, with `;` (or), `,` (and) and `not`:
+
+```prolog
+system lease : fact {
+    basic contract.
+    norm rent    obliges tenant does (pay ; leave) when rented under contract.
+    norm quiet_hours forbids anyone does (play_drums, open_window) under contract.
+    norm no_pets obliges anyone does (not keep_dog) under contract.
+    norm notice  obliges tenant does (not leave ; warn) under contract.   -- to leave, warn
+}
+```
+
+The laws are the same as for states. `to_act(F)` asks for the status of a formula,
+whose literals are `lit("pay", 1.0)`, done, and `lit("pay", -1.0)`, not done;
+`to_do("pay")` is short for the first. So, for the tenant:
+
+- it is obliged to `pay ; leave`, but not to `pay`: it may choose;
+- the duty not to keep a dog and the prohibition to keep one are the same thing;
+- it may play the drums, and may open the window, but not both;
+- from `rent` and `notice` together: if it does not pay, it must warn.
+
+Two questions about what an agent does:
+
+| Question | Predicate |
+|---|---|
+| May it do this next? | `complies(O, K, A)`: not if the action is forbidden whatever else the agent does |
+| Has it kept the norms, now that its time is over? | `breaches(O, Ag, W, Done, Ids)`: `Done` are all the actions it did; `Ids` the norms it broke, by doing something or by leaving it undone |
+
+```
+tenant did [], and broke                    [rent]
+tenant did [pay], and broke                 []
+tenant did [leave], and broke               [notice]
+```
+
+An obligation does not make the other actions unlawful: whoever must pay may warn
+first. `fulfils` says which actions would fulfil one.
+
+### What to keep in mind
+
+These are known properties of OS, not of the library:
 
 - From O p follows O(p ∨ q) (Ross's paradox): who must post a letter
   must "post it or burn it".
@@ -1212,8 +1259,10 @@ The test also shows:
   a, but IHL's ≺ is a plain relation. The action is recorded in the name of
   the world it leads to (`"court:find_for_defendant"`).
 - **The laws of O and P.** The chapter quotes only OS1; the others come from the
-  paper it cites. They are about states. An action has no opposite and no
-  disjunction in `target`, so its status is that given by the norms about it.
+  paper it cites.
+- **States and actions are judged apart.** A norm that obliges to an action and one
+  that forbids a state which the action brings about are not reported as a conflict;
+  `complies` then says that the action is not lawful.
 - **True or false.** For the laws, a proposition is true or false, so a norm about
   `p >= 0.5` is a norm about p. The certainties matter for `applicable`,
   `complies` and `violations`, which look at what an agent believes.
@@ -1222,9 +1271,10 @@ The test also shows:
 - **Precedence in the model $\mathcal{K}$.** The chapter does not say how precedence bears on
   $R^n_{a,g}$. The frame `resolved` is our reading; *Pierson v. Post* uses
   `cumulative`, since it asks what a single norm, such as occupancy, says.
-- **Obligations to act** are checked when asked (`is_obliged`). There is no
-  record of past actions, so an unfulfilled obligation to act is not
-  reported as a violation; violations are about states.
+- **Obligations to act.** There is no record of past actions: `complies` looks at
+  the next action alone, and so does the model $\mathcal{K}$. A program that keeps
+  its own list can ask `breaches`, or the status of `to_act` for the actions done
+  and the next one together. `violations` is about states.
 - **Conflicts** are resolved only by precedence (*lex superior*). *Lex
   posterior* and *lex specialis* can be expressed as precedence pairs.
 

@@ -1,0 +1,45 @@
+1. What the tenant must, may and must not do
+  O (pay or leave)                                             yes
+  O pay                                                        no
+  P not pay                                                    yes
+  O (leave -> warn)                                            yes
+  O (not pay -> warn), from the two                            yes
+  F keep_dog, from the duty to refrain                         yes
+  F keep_dog, for the blind                                    no
+  F play_drums                                                 no
+  F (play_drums and open_window)                               yes
+  O (pay or leave), for the blind (not addressed)              no
+  coherent                                                     yes
+2. The next action
+  lawful for tenant                                            [leave, open_window, pay, play_drums, warn]
+  lawful for blind                                             [keep_dog, leave, open_window, pay, play_drums, warn]
+  fulfils an obligation of tenant                              [leave, pay, warn]
+3. When the time is over
+  tenant did [], and broke                                     [rent]
+  tenant did [pay], and broke                                  []
+  tenant did [leave], and broke                                [notice]
+  tenant did [leave, warn], and broke                          []
+  tenant did [keep_dog, play_drums, open_window, pay], and broke [no_pets, quiet_hours]
+  blind did [keep_dog, play_drums], and broke                  []
+4. A conflict about the dog, and nothing else
+  in conflict: [["one", "two"]]
+  an antinomy of one and two                                   yes
+  O keep_dog                                                   yes
+  F keep_dog                                                   yes
+  F leave                                                      no
+  lawful                                                       [leave, open_window, pay, play_drums, warn]
+  fulfils an obligation                                        [keep_dog]
+5. Forbidden only by two norms together
+  F pay                                                        yes
+  pay complies                                                 no
+  the norms against it                                         [x, y]
+  lawful in the model                                          no
+  the same beside the conflict about the dog: F pay            yes
+  F warn                                                       no
+6. One obligation, an exception, and a norm that obliges to the impossible
+  O warn                                                       yes
+  O play_drums                                                 no
+  tenant did [warn, play_drums], and broke                     [silence]
+  tenant did [warn, play_drums, pay], and broke                []
+  F (pay and not pay), by the impossible norm                  no
+  lawful                                                       [keep_dog, leave, open_window, pay, play_drums, warn]
