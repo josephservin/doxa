@@ -69,6 +69,19 @@ The previous version of Doxa is archived in
     actions ("warn before leaving"); the agent keeps no record itself (the program
     keeps a `conduct`), and the model K looks at the next action alone; a sanction
     says what the organ must do, not to whom;
+  - from Shams, De Vos, Padget & Vasconcelos (2017), *Practical reasoning with
+    norms for autonomous software agents* (converted in
+    `doxastic/literature/md/`):
+    1. **Norms triggered by an action, with a deadline:** ⟨o|f, a_con, a_sub, dl, c⟩,
+       "once a_con is done, do (or do not do) a_sub within dl", with an instance
+       for each time a_con is done (their Definitions 5 and 11–14). The order of a
+       `conduct` gives the times; e.g. `norm notice obliges tenant does warn within 2
+       after give_notice`. This removes the limit "the order of actions".
+    2. **Breaking a norm as a choice with a cost:** a sanction (or a norm) carries a
+       cost, a goal a value; the agent's `plan` weighs them (their utility, Eq. 19).
+       `kelsen` still says that a breach is a breach: only the agent's decision weighs
+       the cost.
+    3. **Their disaster scenario as the test of the ASP idea** (see "To decide").
   - ontologies (FIPA): an ontology is a `kind`, and each agent is typed by its
     own; translating between ontologies remains (see "To decide").
 - Communication between agents:
@@ -140,7 +153,14 @@ many combinations, which Doxa programs have to write themselves. Where it could 
 
 To look at first:
 
-- which of these the project needs, on a real example;
+- which of these the project needs, on a real example. Doxa does not need a solver
+  to be correct: its search can do all of this, but it learns nothing from a
+  failed branch. So measure first: write the disaster scenario of Shams et al.
+  (2017, Appendix A: 7 actions, 2 goals, 2 norms) in Doxa, and compare the plans
+  and the time, as the length of plans grows, with their ASP encoding (§4.2, about
+  50 lines, with proofs that it finds exactly the right plans). Only if Doxa is
+  too slow at the sizes legal examples need, a solver, as an optional module for
+  the search alone; judging and explaining stay in Doxa;
 - how to connect the two: the solver as a library called through `foreign`, or as
   a separate program;
 - how terms go over: ASP works on finite sets of facts, without Doxa's functions and
