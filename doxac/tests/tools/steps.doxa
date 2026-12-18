@@ -1,0 +1,10 @@
+-- For the debugger, the tracer and the profiler (see run.sh)
+module steps.
+accumulate lists.
+type fib int -> int -> o.
+fib N F :- (N < 2 -> F = N ; A is N - 1, B is N - 2, fib A X, fib B Y, F is X + Y).
+type even int -> list int -> o.
+even X L :- member X L, 0 is X mod 2.
+type bad int -> int -> o.
+bad N X :- fib N F, X is 10 div (F - F).
+main :- program_args As, (As = [A], string_to_int A N -> fib N F, print F, nl ; fib 2 F, print F, nl, even X [1, 2], print X, nl, bad 3 _).

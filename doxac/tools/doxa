@@ -1,0 +1,184 @@
+#!/bin/sh
+# doxa -- projects: create, build, run, test, and use packages.
+#
+# A project is a directory with a file doxa.project:
+#
+#   name     hello
+#   main     src/hello.doxa
+#   require  https://example.org/shapes.git 3f2a91c...   # URL, commit
+#
+# Its modules are in src/ and its tests in tests/: a test is a program; its
+# output is compared with tests/NAME.out. A package is a project whose modules
+# others use; it is fetched with git into deps/, at exactly that commit.
+set -e
+PROJECT=doxa.project
+
+die() { echo "doxa: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'U'
+usage: doxa new NAME            make a project in the directory NAME
+       doxa build [options]     compile it (options go to doxac, e.g. -g)
+       doxa run [arguments]     compile and run it
+       doxa test                run the programs in tests/
+       doxa test --update       ... and take their output as the right one
+       doxa add URL [REVISION]  use a package, at that revision or the latest
+       doxa fetch               get the packages again (after a checkout)
+       doxa check               report the errors of every module
+The compiler is $DOXAC, or doxac next to this script or on the PATH. build/ and
+deps/ can be deleted at any time.
+U
+}
+
+compiler() {
+  [ -n "$DOXAC" ] && return
+  here=$(cd "$(dirname "$0")" && pwd)
+  for c in "$here/doxac" "$here/../build/doxac"; do
+    [ -x "$c" ] && { DOXAC=$c; return; }
+  done
+  DOXAC=$(command -v doxac) || die "doxac not found; set DOXAC"
+}
+
+enter() { # go to the root of the project
+  while [ ! -f $PROJECT ]; do
+    [ "$(pwd)" = / ] && die "no $PROJECT here or above"
+    cd ..
+  done
+  name=$(field name); main=$(field main)
+  [ -n "$name" ] || die "$PROJECT has no name"
+}
+field() { sed -n "s/^$1[[:space:]][[:space:]]*//p" $PROJECT | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' | head -1; }
+requirements() { sed -n 's/^require[[:space:]][[:space:]]*//p' "$1" | sed 's/[[:space:]]#.*$//'; }
+package() { # the directory name of a URL
+  p=$(basename "$1" .git)
+  case $p in ''|.*|*[!A-Za-z0-9._-]*) die "not a package URL: $1" ;; esac
+  echo "$p"
+}
+
+get() { # URL COMMIT: deps/NAME at exactly that commit
+  case $1 in -*) die "not a package URL: $1" ;; esac
+  case $2 in ''|*[!0-9a-f]*) die "$1: not a commit: '$2'" ;; esac
+  d=deps/$(package "$1")
+  if [ -d "$d/.git" ]; then
+    [ "$(git -C "$d" remote get-url origin)" = "$1" ] || die "two packages are called $(package "$1")"
+  else
+    echo "fetching $1"
+    git clone -q --no-checkout -- "$1" "$d"
+  fi
+  if [ "$(git -C "$d" rev-parse -q --verify HEAD 2>/dev/null)" != "$2" ] || [ ! -f "$d/$PROJECT" ]; then
+    git -C "$d" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$d" fetch -q origin
+    git -C "$d" checkout -q --detach "$2" || die "$1 has no commit $2"
+  fi
+}
+
+fetch() { # the packages of this project, and the packages that those use
+  mkdir -p deps build
+  seen=build/packages; : > $seen
+  todo=build/todo; requirements $PROJECT > $todo
+  while [ -s $todo ]; do
+    read -r url commit < $todo
+    sed 1d $todo > $todo.2; mv $todo.2 $todo
+    old=$(awk -v u="$url" '$1 == u { print $2 }' $seen)
+    if [ -n "$old" ]; then
+      [ "$old" = "$commit" ] || echo "doxa: $url is wanted at $old and at $commit; using $old" >&2
+      continue
+    fi
+    get "$url" "$commit"
+    echo "$url $commit" >> $seen
+    f=deps/$(package "$url")/$PROJECT
+    if [ -f "$f" ]; then requirements "$f" >> $todo; fi
+  done
+}
+
+includes() { # -I options, one word per line
+  echo -I; echo src
+  for d in deps/*/src; do
+    if [ -d "$d" ]; then echo -I; echo "$d"; fi
+  done
+}
+
+compile() { # SOURCE OUTPUT [options]
+  source=$1; output=$2; shift 2
+  old=$IFS; IFS='
+'
+  set -- $(includes) "$@"
+  IFS=$old
+  "$DOXAC" "$source" -o "$output" "$@"
+}
+
+needed() { if requirements $PROJECT | grep -q .; then fetch; fi; }
+
+build() {
+  [ -n "$main" ] || die "$PROJECT names no main module: this is a package"
+  needed
+  mkdir -p build
+  compile "$main" "build/$name" "$@"
+}
+
+cmd=$1; [ $# -gt 0 ] && shift
+case $cmd in
+new)
+  case $1 in ''|[!a-z]*|*[!a-z0-9_]*) die "a name is made of a-z, 0-9 and _, and starts with a letter" ;; esac
+  [ -e "$1" ] && die "$1 exists already"
+  mkdir -p "$1/src" "$1/tests"
+  printf 'name     %s\nmain     src/%s.doxa\n' "$1" "$1" > "$1/$PROJECT"
+  printf 'build/\ndeps/\n' > "$1/.gitignore"
+  printf -- '-- %s\nmodule %s.\n\nmain :- print "Hello from %s.", nl.\n' "$1" "$1" "$1" > "$1/src/$1.doxa"
+  echo "made $1; try: cd $1 && doxa run"
+  ;;
+build) compiler; enter; build "$@" ;;
+run) compiler; enter; build; exec "build/$name" "$@" ;;
+check)
+  compiler; enter; needed
+  mkdir -p build
+  bad=0
+  for f in src/*.doxa; do
+    compile "$f" build/check --check > build/check.out 2>&1 || true
+    if grep -v 'main module must define main' build/check.out; then bad=1; fi
+  done
+  exit $bad
+  ;;
+test)
+  compiler; enter; needed
+  mkdir -p build/tests
+  pass=0; fail=0
+  for f in tests/*.doxa; do
+    [ -e "$f" ] || die "no tests in tests/"
+    t=$(basename "$f" .doxa)
+    if compile "$f" "build/tests/$t" > "build/tests/$t.out" 2>&1; then
+      "build/tests/$t" > "build/tests/$t.out" 2>&1 < /dev/null || echo "exit status $?" >> "build/tests/$t.out"
+    fi
+    if [ "$1" = --update ]; then cp "build/tests/$t.out" "tests/$t.out"; fi
+    if diff -u "tests/$t.out" "build/tests/$t.out"; then
+      pass=$((pass + 1)); echo "ok    $t"
+    else
+      fail=$((fail + 1)); echo "FAIL  $t"
+    fi
+  done
+  echo "$pass passed, $fail failed"
+  [ $fail = 0 ]
+  ;;
+add)
+  url=$1; [ -n "$url" ] || die "which package?"
+  case $url in
+  -*) die "not a package URL: $url" ;;
+  *://*|*@*:*) ;;
+  *) url=$(cd "$url" 2>/dev/null && pwd) || die "no such directory: $1" ;;
+  esac
+  enter
+  d=deps/$(package "$url")
+  mkdir -p deps
+  if [ ! -d "$d/.git" ]; then git clone -q -- "$url" "$d"; else git -C "$d" fetch -q origin; fi
+  rev=${2:-origin/HEAD}
+  commit=$(git -C "$d" rev-parse -q --verify "$rev^{commit}" || git -C "$d" rev-parse -q --verify "origin/$rev^{commit}") ||
+    die "$url has no revision $rev"
+  awk -v u="$url" '!($1 == "require" && $2 == u)' $PROJECT > $PROJECT.new
+  echo "require  $url $commit" >> $PROJECT.new
+  mv $PROJECT.new $PROJECT
+  fetch
+  echo "using $url at $commit"
+  ;;
+fetch) enter; fetch ;;
+''|help|-h|--help) usage ;;
+*) usage >&2; exit 2 ;;
+esac
