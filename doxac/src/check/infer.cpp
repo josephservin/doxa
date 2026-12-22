@@ -48,6 +48,10 @@ struct Proc {
   Pattern In;
   std::vector<bool> Out;
   bool AMO = true;
+  // At most one solution if the closures it calls through its parameters do:
+  // Reqs, each a parameter and the pattern of the arguments it is called with
+  bool AMOIf = true;
+  std::set<std::pair<size_t, std::vector<bool>>> Reqs, NewReqs;
   std::vector<GoalP> Bodies;
   std::set<Proc *> Callers;
   bool Shadow = false; // only analysed, to learn what a closure returns
@@ -79,6 +83,33 @@ public:
   std::set<Proc *> Queued;
   std::map<const Goal *, Proc *> CallProc;
   Proc *Current = nullptr;
+  const Clause *CurClause = nullptr;
+  // Calls of a closure parameter (HOCall goals), by goal: the parameter
+  std::map<const Goal *, size_t> ParamCalls;
+  // At a call of a procedure with Reqs, how each is met: by the procedure Sh
+  // (the closure passed, in the pattern of the call), by a foreign closure,
+  // by a closure parameter of the caller (then the caller has the Req), or not
+  struct HOSite {
+    enum Kind { ByProc, ByForeign, Inherited, Unmet } K;
+    Proc *Sh = nullptr;
+  };
+  std::map<const Goal *, std::vector<HOSite>> HOSites;
+  std::set<const Goal *> Committed; // calls already wrapped in a commit
+
+  // V is a parameter of the current clause: a head argument by itself. (It
+  // need not be ground: a closure counts as ground only if calling it binds
+  // all its arguments. At the call, it is the value the caller passed.)
+  int headParam(const std::string &V) const {
+    if (!CurClause || !Current) {
+      return -1;
+    }
+    for (size_t I = 0; I < CurClause->Head.size(); ++I) {
+      if (CurClause->Head[I]->K == Term::Var && CurClause->Head[I]->Name == V) {
+        return (int)I;
+      }
+    }
+    return -1;
+  }
   const std::set<std::string> Simple{intType()->Name, floatType()->Name, stringType()->Name, charType()->Name};
 
   void enqueue(Proc *P) {
@@ -145,6 +176,48 @@ public:
       R->Callers.insert(Current);
     }
     return R;
+  }
+
+  // ---- higher-order calls ----------------------------------------------------
+  //
+  // map P (X :: Xs) (Y :: Ys) :- P X Y, map P Xs Ys.  map is compiled once
+  // for each mode, and its callers pass it closures with any number of
+  // solutions, so it stays nondet. But in mode (in, in, out) it has at most
+  // one solution if P, called with its first argument input, has: a Req of
+  // map. At a call that passes a closure, the closure is analysed in that
+  // pattern; if it has at most one solution, so has the call, which then
+  // commits to its first solution (an implicit once) and leaves no choice
+  // point. A caller that passes on a closure parameter of its own takes over
+  // the Req.
+
+  void hoSites(const GoalP &G, Proc *Callee, const GState &S) {
+    auto &Sites = HOSites[G.get()];
+    Sites.clear();
+    for (auto &[Param, Pat] : Callee->Reqs) {
+      const TermP &A = G->Args[Param];
+      HOSite Site{HOSite::Unmet};
+      if (A->K == Term::Functor && A->R == Term::RClosure && A->Fn) {
+        PredDecl &F = *A->Fn;
+        if (!F.Foreign.empty()) {
+          Site.K = !F.Modes.empty() && atMostOne(F.Modes[0].D) ? HOSite::ByForeign : HOSite::Unmet;
+        } else if (!F.IsFunc && !F.FuncValue && A->Args.size() + Pat.size() == F.arity()) {
+          Pattern In;
+          for (auto &C : A->Args) {
+            In.push_back(ground(C, S));
+          }
+          In.insert(In.end(), Pat.begin(), Pat.end());
+          Site.K = HOSite::ByProc;
+          Site.Sh = get(&F, In, true);
+        }
+      } else if (A->K == Term::Var) {
+        int I = headParam(A->Name);
+        if (I >= 0) {
+          Current->NewReqs.insert({(size_t)I, Pat});
+          Site.K = HOSite::Inherited;
+        }
+      }
+      Sites.push_back(Site);
+    }
   }
 
   // ---- groundness ------------------------------------------------------------
@@ -384,6 +457,7 @@ public:
       Proc *Callee = get(P, Pat);
       CallProc[G.get()] = Callee;
       G->ModeIx = Callee->Ix;
+      hoSites(G, Callee, S);
       for (size_t I = 0; I < G->Args.size(); ++I) {
         if (Callee->Out[I]) {
           makeGround(G->Args[I], S);
@@ -405,6 +479,19 @@ public:
         }
         G->CallDet = Det::Det;
       } else {
+        if (G->Args[0]->K == Term::Var) {
+          int I = headParam(G->Args[0]->Name);
+          if (I >= 0) {
+            Pattern Pat;
+            for (size_t A = 1; A < G->Args.size(); ++A) {
+              Pat.push_back(ground(G->Args[A], S));
+            }
+            ParamCalls[G.get()] = (size_t)I;
+            Current->NewReqs.insert({(size_t)I, Pat});
+          } else {
+            ParamCalls.erase(G.get());
+          }
+        }
         if (ground(G->Args[0], S)) { // see yieldsGround
           for (auto &A : G->Args) {
             makeGround(A, S);
@@ -483,8 +570,10 @@ public:
     Current = P;
     PredDecl &D = *P->P;
     std::vector<bool> Out(D.arity(), true);
+    P->NewReqs.clear();
     for (size_t C = 0; C < D.Clauses.size(); ++C) {
       const Clause &Cl = *D.Clauses[C];
+      CurClause = &Cl;
       GState S;
       for (size_t I = 0; I < Cl.Head.size(); ++I) {
         closures(Cl.Head[I]);
@@ -503,13 +592,15 @@ public:
     for (size_t I = 0; I < Out.size(); ++I) {
       Out[I] = P->In[I] || (Out[I] && P->Out[I]);
     }
-    if (Out != P->Out) {
+    if (Out != P->Out || P->NewReqs != P->Reqs) {
       P->Out = Out;
+      P->Reqs = P->NewReqs;
       for (Proc *C : P->Callers) {
         enqueue(C);
       }
     }
     Current = nullptr;
+    CurClause = nullptr;
   }
 
   // ---- at most one solution --------------------------------------------------
@@ -752,7 +843,25 @@ public:
     return exclusive(*P->P->Clauses[I], *P->P->Clauses[J], P->In) || bodyExclusive(P, I, J);
   }
 
-  bool goalAMO(const GoalP &G) {
+  // The Reqs of the procedure called by G are met at G
+  bool sitesMet(const GoalP &G, bool Cond) {
+    auto It = HOSites.find(G.get());
+    if (It == HOSites.end()) {
+      return true; // no Reqs
+    }
+    for (auto &Site : It->second) {
+      bool Met = Site.K == HOSite::ByForeign || (Site.K == HOSite::ByProc && Site.Sh->AMO) ||
+                 (Site.K == HOSite::Inherited && Cond);
+      if (!Met) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Cond: for AMOIf, where the closure parameters count as having at most one
+  // solution (their Reqs say so)
+  bool goalAMO(const GoalP &G, bool Cond = false) {
     switch (G->K) {
     case Goal::True:
     case Goal::NewVars:
@@ -765,29 +874,32 @@ public:
         return atMostOne(G->CallDet);
       }
       auto It = CallProc.find(G.get());
-      return It != CallProc.end() && It->second->AMO;
+      if (It == CallProc.end()) {
+        return false;
+      }
+      return It->second->AMO || (It->second->AMOIf && sitesMet(G, Cond));
     }
     case Goal::HOCall:
-      return G->Name == "$apply";
+      return G->Name == "$apply" || (Cond && ParamCalls.count(G.get()));
     case Goal::Conj:
     case Goal::Some:
     case Goal::Pi:
     case Goal::ParConj:
       for (auto &S : G->Sub) {
-        if (!goalAMO(S)) {
+        if (!goalAMO(S, Cond)) {
           return false;
         }
       }
       return true;
     case Goal::Disj:
-      return G->Sub.size() <= 1 && (G->Sub.empty() || goalAMO(G->Sub[0]));
+      return G->Sub.size() <= 1 && (G->Sub.empty() || goalAMO(G->Sub[0], Cond));
     case Goal::ITE:
-      return goalAMO(G->Sub[1]) && goalAMO(G->Sub[2]);
+      return goalAMO(G->Sub[1], Cond) && goalAMO(G->Sub[2], Cond);
     case Goal::Assume:
-      return goalAMO(G->Sub[0]);
+      return goalAMO(G->Sub[0], Cond);
     case Goal::Select:
       for (auto &B : G->Branches) {
-        if (!goalAMO(B.Body)) {
+        if (!goalAMO(B.Body, Cond)) {
           return false;
         }
       }
@@ -796,7 +908,7 @@ public:
     return false;
   }
 
-  bool procAMO(Proc *P) {
+  bool procAMO(Proc *P, bool Cond = false) {
     PredDecl &D = *P->P;
     if (D.Dynamic) {
       return false;
@@ -807,7 +919,7 @@ public:
           return false;
         }
       }
-      if (!goalAMO(P->Bodies[I])) {
+      if (!goalAMO(P->Bodies[I], Cond)) {
         return false;
       }
     }
@@ -852,7 +964,25 @@ public:
         return "";
       }
       Proc *C = It->second;
-      return At("the call " + G->str(), C->P->id() + "(" + modeStr(C->In) + ") is nondet");
+      std::string Detail = C->P->id() + "(" + modeStr(C->In) + ") is nondet";
+      auto Sites = HOSites.find(G.get());
+      if (C->AMOIf && Sites != HOSites.end()) {
+        // nondet only through a closure passed to it: which one
+        size_t K = 0;
+        for (auto &[Param, Pat] : C->Reqs) {
+          const HOSite &Site = Sites->second[K++];
+          std::string Arg = "argument " + std::to_string(Param + 1);
+          if (Site.K == HOSite::ByProc && !Site.Sh->AMO) {
+            return At("the call " + G->str(), Detail + " with its " + Arg + ", " + Site.Sh->P->id() + "(" +
+                                                   modeStr(Site.Sh->In) + "), which is nondet");
+          }
+          if (Site.K == HOSite::Unmet || (Site.K == HOSite::Inherited)) {
+            return At("the call " + G->str(), Detail + " unless its " + Arg +
+                                                   " is a closure with at most one solution, written at the call");
+          }
+        }
+      }
+      return At("the call " + G->str(), Detail);
     }
     case Goal::HOCall:
       return goalAMO(G) ? "" : At("the call of the predicate value " + G->Args[0]->str());
@@ -1062,7 +1192,22 @@ public:
     if (G->K == Goal::Call) {
       auto It = CallProc.find(G.get());
       if (It != CallProc.end()) {
-        G->CallDet = It->second->AMO ? Det::Semidet : Det::Nondet;
+        Proc *C = It->second;
+        G->CallDet = C->AMO ? Det::Semidet : Det::Nondet;
+        if (!C->AMO && !Committed.count(G.get()) && goalAMO(G)) {
+          // nondet in general, at most one solution with these closures:
+          // commit to it, as once(G) = (G -> true ; fail) does
+          auto Inner = std::make_shared<Goal>(*G);
+          CallProc[Inner.get()] = C;
+          Committed.insert(Inner.get());
+          HOSites[Inner.get()] = HOSites[G.get()];
+          G->K = Goal::ITE;
+          G->Sub = {Inner, Goal::make(Goal::True, G->Line), Goal::make(Goal::Fail, G->Line)};
+          G->Args.clear();
+          G->Pred = nullptr;
+          G->Name.clear();
+          CallProc.erase(G.get());
+        }
       }
     }
     for (auto &S : G->Sub) {
@@ -1141,12 +1286,20 @@ public:
       Queued.erase(P);
       analyze(P);
     }
+    // Greatest fixpoints, together: AMO depends on AMOIf (at calls that meet
+    // their Reqs), and on the AMO of the closures passed (often shadows)
     for (bool Changed = true; Changed;) {
       Changed = false;
-      for (auto &P : All) {
-        if (P->AMO && !procAMO(P.get())) {
-          P->AMO = false;
-          Changed = true;
+      for (auto *L : {&All, &AllShadows}) {
+        for (auto &P : *L) {
+          if (P->AMOIf && !procAMO(P.get(), true)) {
+            P->AMOIf = false;
+            Changed = true;
+          }
+          if (P->AMO && !procAMO(P.get())) {
+            P->AMO = false;
+            Changed = true;
+          }
         }
       }
     }

@@ -774,6 +774,24 @@ The compiler infers, for each predicate:
   `examples/determinism.doxa` shows both rules, and what goes wrong with the
   pattern inside the call.
 
+  **Calls through closures.** `map`, `filter`, `foldl` and other predicates
+  that call a closure are compiled once for each mode, and stay `nondet`: their
+  callers may pass closures with several solutions. But a call that passes a
+  closure with at most one solution, in the pattern in which it is called,
+  has at most one solution too:
+
+  ```prolog
+  twice(L, M) :- map(double, L, M).                    -- semidet
+  flip(both(Fs)) = both(Gs) :- map(F\ G\ G = flip(F), Fs, Gs).
+  picks(L, M) :- map(pick, L, M).                      -- nondet: pick is
+  ```
+
+  Such a call commits to its first solution, as `once` would, and leaves no
+  choice point; this loses nothing. A predicate that passes a closure
+  parameter of its own on (`apply_all(P, L, M) :- map(P, L, M).`) has the same
+  property, for its callers. The closure must be written at the call (a
+  predicate's name or a lambda), not held in a variable.
+
 **Mode declarations.** Modes and determinism are inferred, and nothing needs
 to be declared. A predicate may still state, for a mode, how many solutions it
 has; the compiler checks the promise against what it infers:
