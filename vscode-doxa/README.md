@@ -6,7 +6,7 @@ the π-calculus (see `../doxagrammar.md` and `../dokumentation/`).
 ## Features
 
 - **Highlighting** of Doxa's syntax:
-  - declarations (`module`, `kind ... ::=`, `type`, `func`, `foreign`), with the names they declare;
+  - declarations (`module`, `kind ... ::=`, `type`, `func`, `foreign`, `mode`), with the names they declare;
   - clause heads;
   - agent, system and model blocks, whose keywords are ordinary names elsewhere (`believe`, `action`, `desire`, `intend`, `pre`, `post`, `when`, `promotes`, `prefer`, `on`, ...);
   - quantifiers and control (`pi`, `sigma`, `nu`, `not`, `if`/`then`/`else`, `forall`, `once`);
@@ -19,7 +19,7 @@ the π-calculus (see `../doxagrammar.md` and `../dokumentation/`).
   - bracket matching and auto-closing;
   - indentation after `:-`, `-->`, `::=` and `{`;
   - folding between `-- -----` separator lines.
-- **Snippets:** `module`, `main`, `pred`, `func`, `kind`, `dcg`, `agent`, `template`, `on`, `ask` (request with a reply channel), `server`, `solutions`, `if`, `forall`.
+- **Snippets:** `module`, `main`, `pred`, `func`, `mode` (a mode declaration, checked by the compiler), `kind`, `dcg`, `agent`, `template`, `on`, `ask` (request with a reply channel), `server`, `solutions`, `if`, `forall`.
 - **Commands** (Command Palette, the editor title bar, keys):
   - `Doxa: Check File`: `doxac --check`; errors go to the Problems panel;
   - `Doxa: Build File` (`Shift+F5`): compile to an executable next to the file (named after the module);

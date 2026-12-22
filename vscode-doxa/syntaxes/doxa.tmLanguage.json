@@ -272,6 +272,33 @@
             }
           ],
           "comment": "foreign \"doxa_sym\" name (in, out) semidet : string -> int -> o."
+        },
+        {
+          "begin": "^\\s*(mode)\\s+([a-z][A-Za-z0-9_']*)(?=\\s*\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.doxa"
+            },
+            "2": {
+              "name": "entity.name.function.doxa"
+            }
+          },
+          "end": "\\.(?=\\s|$|--|/\\*)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.terminator.doxa"
+            }
+          },
+          "patterns": [
+            {
+              "name": "storage.modifier.mode.doxa",
+              "match": "(?<![A-Za-z0-9_'])(?:cc_nondet|erroneous|cc_multi|failure|semidet|nondet|multi|det|out|in)(?![A-Za-z0-9_'])"
+            },
+            {
+              "include": "#punctuation"
+            }
+          ],
+          "comment": "mode name (in, out) semidet.   (mode(X) :- ... is a clause)"
         }
       ]
     },
