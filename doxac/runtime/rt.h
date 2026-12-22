@@ -280,6 +280,7 @@ struct TraceState {
 TraceState &traceState();     // of the running process (sched.cpp)
 std::string processLabel();   // "" for main
 extern bool Tracing;
+extern bool TraceSilent; // the calls are followed for the profiler only
 bool traceOption(const std::string &option); // is it one of the tracer's?
 void traceStart();
 void traceClose(TraceBox *base, bool ok); // calls that end together
@@ -288,6 +289,8 @@ std::string showCall(const doxaTraceInfo *info, doxaTerm **args);
 // Profiling (tools.cpp)
 extern bool Profiling;
 void profileStart();
+void profileThread();             // a worker thread begins
 void profileReport();
+bool runningTop(TraceBox **top); // the open calls of the process this thread runs; false if none (sched.cpp)
 
 #endif

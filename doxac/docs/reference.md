@@ -75,7 +75,7 @@ doxac [options] main.doxa [-- program arguments]
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
   -O0 | -O2      optimization level (default -O2)
-  -g             for the debugger and the tracer (§13.6, §13.7); implies -O0
+  -g             for the debugger, the tracer and the profiler (§13.6–13.8); implies -O0
   --run          compile, link and run
 ```
 
@@ -91,6 +91,7 @@ after `--`, are given by `program_args`:
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
 | `--gc-stats` | report the collections at the end, on standard error |
 | `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
+| `--profile` | at the end, report where the time went and how often each predicate was called (§13.8); the program must be compiled with `-g` |
 | `--report-blocked` | at the end, report the processes that are still blocked, and whether they wait to send or to receive |
 
 `doxac` searches for an accumulated module `m` as `m.doxa` in:
@@ -1048,6 +1049,50 @@ arguments have at that moment. Indentation shows which call made it:
 - The goals `=`, `!`, `?`, `->` and lambda abstractions are not reported, and
   lines are cut after 500 characters.
 - A trace is long and slow. Name the predicates that matter, with `--trace=…`.
+
+### 13.8 The profiler
+
+`--profile` tells where a program compiled with `-g` spends its time:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+./prog --profile
+```
+
+At the end it writes a table to standard error, after the program's output:
+
+```
+profile: 33.08 s, 25026 samples, about one a millisecond (0.0% outside the predicates)
+  self%  total%        calls  predicate
+   19.7    19.7     66065541  member/2  (library)
+   10.9    16.4      9712067  sat/2  (library)
+    7.7     7.7     24012198  append/3  (library)
+    7.3    18.8     10687308  chain_from/4  (library)
+    5.0    36.1      2736268  applicable/4  (library)
+```
+
+| Column | Meaning |
+|---|---|
+| `self%` | of the samples, those taken while the predicate itself was running |
+| `total%` | those taken while it was running or waiting for a call it made, however deep |
+| `calls` | how often it was called; exact, not sampled |
+
+- Every millisecond, each worker that runs a process notes the predicate it is
+  in and the open calls below it. A sample that falls in a lambda abstraction or
+  in the runtime counts for the predicate that is open. One "outside the
+  predicates" was taken before `main`, or in a process that is not running a
+  predicate.
+- The rows are sorted by `self%`, and the first 40 are shown.
+- A last call replaces its caller, as in the tracer: the time of `app` in
+  `nrev([X | L], R) :- nrev(L, R1), app(R1, [X], R)` does not count in the total
+  of `nrev`.
+- With `--workers N`, the samples of all workers are added together.
+- The numbers are those of the `-g` program, which keeps terms readable for the
+  debugger and runs about three times slower than an optimized one. Following
+  the calls makes it another third slower. The proportions usually stay about
+  the same in the optimized program, but this is not guaranteed.
+- `--profile` can be combined with `--trace`, which reports the same lines as
+  without it.
 
 ## 14. Standard library
 
