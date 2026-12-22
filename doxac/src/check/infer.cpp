@@ -1,8 +1,9 @@
 // Mode and determinism inference.
 //
-// Doxa programs declare no modes and no determinism. Goals run left to right,
-// as in lambdaProlog, and the compiler infers what it needs to compile them
-// well:
+// Doxa programs need not declare modes or determinism. Goals run left to
+// right, as in lambdaProlog, and the compiler infers what it needs to compile
+// them well. (A mode declaration, mode p (in, out) semidet., is only a promise:
+// it is checked against what is inferred, at the end of run.)
 //
 //  1. Procedures. A predicate is compiled once per *call pattern*: the set
 //     of its arguments that are ground when it is called. Starting from
@@ -20,7 +21,7 @@
 //
 //  3. At most one solution. A greatest fixpoint: a procedure has at most one
 //     solution when its clauses are mutually exclusive on some ground input
-//     argument (different constructors or constants), or call the same
+//     argument (different constructors or constants, at any depth), or call the same
 //     procedure with at most one solution on the same ground inputs and test
 //     its new result variable against different constructors, and each
 //     clause body has at most one solution. Such procedures are compiled as direct calls
@@ -531,7 +532,20 @@ public:
       if (A->R == Term::RClosure || B->R == Term::RClosure) {
         return false;
       }
-      return A->Name != B->Name || A->Args.size() != B->Args.size();
+      if (A->Name != B->Name || A->Args.size() != B->Args.size()) {
+        return true;
+      }
+      // the same constructor: distinct if some arguments are (no ground value
+      // matches both). Only for constructors, not for terms still to be computed.
+      if ((A->R != Term::RNone && A->R != Term::RCtor) || (B->R != Term::RNone && B->R != Term::RCtor)) {
+        return false;
+      }
+      for (size_t I = 0; I < A->Args.size(); ++I) {
+        if (distinct(A->Args[I], B->Args[I])) {
+          return true;
+        }
+      }
+      return false;
     default:
       return false;
     }
@@ -966,7 +980,7 @@ public:
     if (!allExclusive(D, Pattern(N, true), &I, &J)) {
       return "no mode tells apart the heads of the clauses at lines " + std::to_string(D.Clauses[I]->Line) +
              " and " + std::to_string(D.Clauses[J]->Line) +
-             ": no argument has different constants or constructors in them (a test in a body is not looked at)";
+             ": no argument has different constants or constructors in them";
     }
     // subsets of up to three arguments, smallest first, in order
     for (size_t K = 1; K <= std::min<size_t>(3, N); ++K) {
@@ -1078,6 +1092,49 @@ public:
       }
     }
     get(Main, {});
+    // declared modes: each is a procedure, used or not, checked below
+    struct Declared {
+      const Module::ModeDecl *MD;
+      Module *M;
+      Proc *P;
+    };
+    std::vector<Declared> Decls;
+    for (auto &M : Prog.Modules) {
+      for (auto &MD : M->ModeDecls) {
+        std::string Id = MD.Name + "/" + std::to_string(MD.In.size());
+        PredDecl *P = nullptr;
+        for (auto &Q : M->Preds) {
+          if (Q->Name == MD.Name && Q->arity() == MD.In.size() && !Q->IsLambda) {
+            P = Q.get();
+          }
+        }
+        if (!P) {
+          std::string Other;
+          for (auto &Q : M->Preds) {
+            if (Q->Name == MD.Name && !Q->IsLambda) {
+              Other = Q->Name + "/" + std::to_string(Q->arity());
+            }
+          }
+          LogErrorAt(M->File, MD.Line,
+                     "mode " + Id + ": " +
+                         (Other.empty() ? "no predicate " + Id + " is defined in this module"
+                                        : Other + " has " + Other.substr(Other.rfind('/') + 1) +
+                                              " arguments: give in or out for each"));
+          continue;
+        }
+        if (!P->Foreign.empty()) {
+          LogErrorAt(M->File, MD.Line, "mode " + Id + ": a foreign predicate states its modes in its foreign declaration");
+          continue;
+        }
+        if (MD.D != Det::Semidet && MD.D != Det::Nondet) {
+          LogErrorAt(M->File, MD.Line,
+                     "mode " + Id + ": only semidet and nondet can be checked (" + detName(MD.D) +
+                         " also says that a call succeeds, which is not inferred)");
+          continue;
+        }
+        Decls.push_back({&MD, M.get(), get(P, MD.In)});
+      }
+    }
     while (!Work.empty()) {
       Proc *P = Work.front();
       Work.pop_front();
@@ -1115,6 +1172,26 @@ public:
     for (auto &P : All) {
       for (auto &B : P->Bodies) {
         annotate(B);
+      }
+    }
+    // a declared semidet must be inferred semidet; a declared nondet allows
+    // either (semidet is stricter)
+    for (auto &D : Decls) {
+      if (D.MD->D == Det::Semidet && !D.P->AMO) {
+        ProcMode &PM = D.P->P->Modes[D.P->Ix];
+        std::string Msg = D.MD->Name + "/" + std::to_string(D.MD->In.size()) + " is declared semidet, but ";
+        if (D.P->P->Dynamic) {
+          LogErrorAt(D.M->File, D.MD->Line, Msg + "=> may add clauses to it, so it may have several solutions");
+          continue;
+        }
+        Msg += "in mode (" + modeStr(D.MD->In) + ") it is nondet";
+        if (!PM.Why.empty()) {
+          Msg += ":\n  because " + PM.Why;
+        }
+        if (!PM.Hint.empty()) {
+          Msg += "\n  hint: " + PM.Hint;
+        }
+        LogErrorAt(D.M->File, D.MD->Line, Msg);
       }
     }
     return ErrorCount == 0;

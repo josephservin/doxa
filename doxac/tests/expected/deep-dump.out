@@ -1,0 +1,16 @@
+deep.form/2(in, out) is semidet
+  form((norm _$1 (to_do A)), A) :- true
+  form((norm _$2 (to_act N)), S) :- int_to_string(N, S)
+deep.head/2(in, out) is semidet
+  head([1 | _$3], "one") :- true
+  head([2 | _$4], "two") :- true
+  head(nil, "none") :- true
+deep.same/2(in, out) is nondet
+  because the clauses at lines 15 and 16 can both match: no input argument has different constants or constructors in them
+  hint: no mode tells apart the heads of the clauses at lines 15 and 16: no argument has different constants or constructors in them
+  called in this mode by same((norm "n" (to_do "x")), C) at line 21, in deep.main/0
+  same((norm N _$5), N) :- true
+  same((norm _$6 (to_do A)), A) :- true
+deep.main/0() is nondet
+  because the call same((norm "n" (to_do "x")), C) at line 21 may have several solutions (deep.same/2(in, out) is nondet)
+  main() :- (form((norm "n" (to_act 3)), A), print(A), nl, head([2, 1], B), print(B), nl, same((norm "n" (to_do "x")), C), print(C), nl)

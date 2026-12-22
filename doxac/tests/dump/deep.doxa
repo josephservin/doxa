@@ -1,0 +1,21 @@
+-- doxac --check --dump: clauses told apart below the top of an argument
+module deep.
+kind act ::= to_do string | to_act int.
+kind norm ::= norm string act.
+type form  norm -> string -> o.          -- told apart inside norm(...)
+form(norm(_, to_do(A)), A).
+form(norm(_, to_act(N)), S) :- S = int_to_string(N).
+
+type head  list int -> string -> o.      -- told apart below the list cell
+head([1 | _], "one").
+head([2 | _], "two").
+head([], "none").
+
+type same  norm -> string -> o.          -- the same below the top: nondet
+same(norm(N, _), N).
+same(norm(_, to_do(A)), A).
+
+type main  o.
+main :- form(norm("n", to_act(3)), A), print(A), nl,
+        head([2, 1], B), print(B), nl,
+        same(norm("n", to_do("x")), C), print(C), nl.

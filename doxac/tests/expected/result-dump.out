@@ -5,19 +5,19 @@ res.area/3(in, in, out) is semidet
   area(L, N, A) :- (find(L, N, S), S = (square R), *(R, R, A))
 res.area2/3(in, in, out) is nondet
   because the clauses at lines 13 and 14 can both match: no input argument has different constants or constructors in them
-  hint: no mode tells apart the heads of the clauses at lines 13 and 14: no argument has different constants or constructors in them (a test in a body is not looked at)
+  hint: no mode tells apart the heads of the clauses at lines 13 and 14: no argument has different constants or constructors in them
   called in this mode by area2(L, "b", B) at line 27, in res.main/0
   area2(L, N, A) :- (find(L, N, (circle R)), (*(3, R, V__2), *(V__2, R, A)))
   area2(L, N, A) :- (find(L, N, (square R)), *(R, R, A))
 res.area3/3(in, in, out) is nondet
   because the clauses at lines 17 and 18 can both match: no input argument has different constants or constructors in them
-  hint: no mode tells apart the heads of the clauses at lines 17 and 18: no argument has different constants or constructors in them (a test in a body is not looked at)
+  hint: no mode tells apart the heads of the clauses at lines 17 and 18: no argument has different constants or constructors in them
   called in this mode by area3(L, "b", C) at line 28, in res.main/0
   area3(L, N, A) :- (member((pr N S), L), S = (circle R), (*(3, R, V__3), *(V__3, R, A)))
   area3(L, N, A) :- (member((pr N S), L), S = (square R), *(R, R, A))
 res.area4/3(in, in, out) is nondet
   because the clauses at lines 21 and 22 can both match: no input argument has different constants or constructors in them
-  hint: no mode tells apart the heads of the clauses at lines 21 and 22: no argument has different constants or constructors in them (a test in a body is not looked at)
+  hint: no mode tells apart the heads of the clauses at lines 21 and 22: no argument has different constants or constructors in them
   called in this mode by area4(L, "a", D) at line 29, in res.main/0
   area4(L, N, A) :- (find(L, N, S), S = (circle R), (*(3, R, V__4), *(V__4, R, A)))
   area4(L, _$1, A) :- (find(L, "b", S), S = (square R), *(R, R, A))

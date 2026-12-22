@@ -38,7 +38,7 @@ why.fact/1(out) is nondet
   fact(1) :- true
 why.twice/1(out) is nondet
   because the clauses at lines 32 and 33 can both match: no argument is input, so nothing tells them apart
-  hint: no mode tells apart the heads of the clauses at lines 32 and 33: no argument has different constants or constructors in them (a test in a body is not looked at)
+  hint: no mode tells apart the heads of the clauses at lines 32 and 33: no argument has different constants or constructors in them
   called in this mode by twice(I) at line 49, in why.main/0
   twice(1) :- true
   twice(1) :- true

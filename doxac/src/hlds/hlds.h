@@ -223,6 +223,15 @@ struct Module {
   std::vector<std::string> Imports;
   std::vector<std::unique_ptr<TypeDef>> Types;
   std::vector<std::unique_ptr<PredDecl>> Preds;
+  // mode name (in, out, ...) det.  A promise that the compiler checks
+  // against the determinism it infers.
+  struct ModeDecl {
+    std::string Name;
+    std::vector<bool> In;
+    Det D = Det::Nondet;
+    int Line = 0;
+  };
+  std::vector<ModeDecl> ModeDecls;
   bool IsLibrary = false;
 
   TypeDef *findType(const std::string &Name, size_t Arity) const;

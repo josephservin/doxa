@@ -187,6 +187,7 @@ that type-checks (§15).
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
 | `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+| `mode p (modes) det.` | a promise, checked by the compiler (§13.2) | `mode lookup (in, out) semidet.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
 
@@ -751,8 +752,10 @@ The compiler infers, for each predicate:
   completely.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
-  - its clauses are mutually exclusive: on a ground input, or by the result
-    of a call (below);
+  - its clauses are mutually exclusive: on a ground input, where they have
+    different constants or constructors, also below the top (`norm(_, to_do(A))`
+    and `norm(_, to_act(F))`, or `[1 | _]` and `[2 | _]`), or by the result of a
+    call (below);
   - each clause body has at most one solution.
 
   Two clauses are also mutually exclusive when each calls the same procedure,
@@ -768,6 +771,41 @@ The compiler infers, for each predicate:
   `kst(M, S, kstate(_, _, _, _, V))`, the pattern goes into the call, and a
   callee that commits to its first solution (with `once`) may find a different
   result for each pattern; such clauses are not taken as exclusive.
+  `examples/determinism.doxa` shows both rules, and what goes wrong with the
+  pattern inside the call.
+
+**Mode declarations.** Modes and determinism are inferred, and nothing needs
+to be declared. A predicate may still state, for a mode, how many solutions it
+has; the compiler checks the promise against what it infers:
+
+```prolog
+type lookup  string -> int -> o.
+mode lookup (in, out) semidet.        -- given the first argument: at most one
+mode lookup (out, out) nondet.        -- given nothing: a search
+```
+
+- A mode gives `in` or `out` for each argument (for a function, the result is
+  the last argument). `in` means ground at the call.
+- The determinism is `semidet` (at most one solution) or `nondet` (any
+  number). `det` and `multi` also say that a call succeeds, which is not
+  inferred; they are refused.
+- `semidet` must be inferred `semidet`. `nondet` allows either, since a
+  procedure with at most one solution keeps that promise too.
+- Each declared mode is compiled and checked, even if no call uses it: a
+  declaration is part of the module's interface.
+- A predicate without a declaration is inferred as before; declarations
+  change no compiled code.
+- `mode` begins a declaration only when a name and `(` follow, so `mode(X)`
+  can still be a clause.
+
+A broken promise is an error at the declaration, with the reason that
+`--dump` gives:
+
+```
+lk.doxa:6: error: lookup/2 is declared semidet, but in mode (in, out) it is nondet:
+  because the clauses at lines 7 and 9 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 2 is input
+```
 
   This is a greatest fixpoint. Such procedures are compiled as direct calls
   that leave no choice point. The analysis is conservative, so it never

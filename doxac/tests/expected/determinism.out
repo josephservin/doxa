@@ -1,0 +1,10 @@
+hours of ann: 0
+hours of bob: 3
+hours of cy: 0
+hours_in(bob): 3
+hours(cy):     [0]
+hours_in(cy):  [0, 5]
+norm "bob" (to_do "report"): report is required
+norm "bob" (to_do "report"): audit is free
+norm "bob" (to_avoid "audit"): report is free
+norm "bob" (to_avoid "audit"): audit is forbidden

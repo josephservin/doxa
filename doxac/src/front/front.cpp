@@ -900,6 +900,46 @@ public:
     M->Types.push_back(std::move(Def));
   }
 
+  // mode name (in, out, ...) det.
+  void modeDecl(int Line) {
+    Module::ModeDecl MD;
+    MD.Name = R.cur().Text;
+    MD.Line = Line;
+    R.advance();
+    R.advance(); // (
+    while (!R.isPunct(")") && R.cur().Kind != tok_end && R.cur().Kind != tok_eof) {
+      if (R.cur().Kind == tok_name) {
+        if (R.cur().Text != "in" && R.cur().Text != "out") {
+          error(Line, "mode " + MD.Name + ": expected in or out, not " + R.cur().Text);
+          R.skipToEnd();
+          return;
+        }
+        MD.In.push_back(R.cur().Text == "in");
+      } else if (!R.isPunct(",")) {
+        error(Line, "mode " + MD.Name + ": expected in or out");
+        R.skipToEnd();
+        return;
+      }
+      R.advance();
+    }
+    if (!R.isPunct(")")) {
+      error(Line, "mode " + MD.Name + ": expected )");
+      R.skipToEnd();
+      return;
+    }
+    R.advance();
+    if (R.cur().Kind != tok_name || !parseDet(R.cur().Text, MD.D)) {
+      error(Line, "mode " + MD.Name + ": expected a determinism (semidet or nondet)");
+      R.skipToEnd();
+      return;
+    }
+    R.advance();
+    if (!end()) {
+      return;
+    }
+    M->ModeDecls.push_back(MD);
+  }
+
   // foreign "symbol" name [(in, out, ...)] [det] : type.
   void foreignDecl(int Line) {
     if (R.cur().Kind != tok_string) {
@@ -2053,6 +2093,12 @@ public:
       if (K == "foreign") {
         R.advance();
         foreignDecl(Line);
+        return;
+      }
+      // mode name (in, out, ...) det.   (mode(X) :- ... stays a clause)
+      if (K == "mode" && R.peek(1).Kind == tok_name && R.peek(2).Kind == tok_punct && R.peek(2).Text == "(") {
+        R.advance();
+        modeDecl(Line);
         return;
       }
       if (K == "agent" || K == "template") {
