@@ -961,6 +961,11 @@ doxac/debug/doxa-lldb prog            # program arguments may follow
 
 After `make install`, the two commands are `doxac` and `doxa-lldb`.
 
+In VS Code, with the extension in `vscode-doxa/`, *Doxa: Debug File* compiles the
+file with `-g` and runs it under LLDB through `lldb-dap`: breakpoints are set in
+the gutter of `.doxa` files, the call stack shows Doxa lines and the variables
+Doxa values, and the commands below work in the Debug Console.
+
 | Command | Effect |
 |---|---|
 | `b path/3`, `b prog.doxa:12` | a breakpoint on every clause of a predicate; on a line |
