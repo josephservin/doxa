@@ -63,9 +63,9 @@ kind df ::= dprop string
 -- doxastic-epistemic model by attaching plausibility edges Plaus.
 type from_ihl_state  ihl_model -> string -> list plaus -> dmodel -> o.
 from_ihl_state(M, S, Plaus, dmodel(Ws, Val, Eqs, Plaus)) :-
-    kst(M, S, mkstate(_, Ws, _, _, Eqs, Val)).
+    kst(M, S, K), K = mkstate(_, Ws, _, _, Eqs, Val).
 from_ihl_state(M, S, Plaus, dmodel(Ws, Val, [], Plaus)) :-
-    kst(M, S, kstate(_, Ws, _, _, Val)).
+    kst(M, S, K), K = kstate(_, Ws, _, _, Val).
 
 -- ---------------------------------------------------------------------------
 -- Epistemic cells and plausibility order

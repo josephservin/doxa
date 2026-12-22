@@ -751,8 +751,23 @@ The compiler infers, for each predicate:
   completely.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
-  - its clauses are mutually exclusive on a ground input;
+  - its clauses are mutually exclusive: on a ground input, or by the result
+    of a call (below);
   - each clause body has at most one solution.
+
+  Two clauses are also mutually exclusive when each calls the same procedure,
+  which has at most one solution, on the same ground inputs, into a new
+  variable, and then tests that variable against different constructors:
+
+  ```prolog
+  val(M, S, P, D) :- kst(M, S, K), K = kstate(_, _, _, _, V), memb(pr(P, D), V).
+  val(M, S, P, D) :- kst(M, S, K), K = mkstate(_, _, _, _, _, V), memb(pr(P, D), V).
+  ```
+
+  The result must be tested after the call. Written as
+  `kst(M, S, kstate(_, _, _, _, V))`, the pattern goes into the call, and a
+  callee that commits to its first solution (with `once`) may find a different
+  result for each pattern; such clauses are not taken as exclusive.
 
   This is a greatest fixpoint. Such procedures are compiled as direct calls
   that leave no choice point. The analysis is conservative, so it never

@@ -20,8 +20,10 @@
 //
 //  3. At most one solution. A greatest fixpoint: a procedure has at most one
 //     solution when its clauses are mutually exclusive on some ground input
-//     argument (different constructors or constants) and each clause body
-//     has at most one solution. Such procedures are compiled as direct calls
+//     argument (different constructors or constants), or call the same
+//     procedure with at most one solution on the same ground inputs and test
+//     its new result variable against different constructors, and each
+//     clause body has at most one solution. Such procedures are compiled as direct calls
 //     that commit to their solution; the others deliver every solution on
 //     backtracking. The analysis is conservative, so committing never loses
 //     a solution.
@@ -544,6 +546,198 @@ public:
     return false;
   }
 
+  // ---- exclusive by the result of a call -------------------------------------
+  //
+  // Two clauses also exclude one another when each calls the same procedure,
+  // which has at most one solution, on the same ground inputs, and tests its
+  // result against different constructors:
+  //
+  //   val(M, S, P, D) :- kst(M, S, K), K = kstate(_, _, _, _, V), ...
+  //   val(M, S, P, D) :- kst(M, S, K), K = mkstate(_, _, _, _, _, V), ...
+  //
+  // The same inputs give the same single result, which cannot match both. The
+  // result must be a new variable at the call: kst(M, S, kstate(...)) passes the
+  // pattern in, and a callee that commits (once) may then find another result.
+
+  static bool mentions(const TermP &T, const std::string &V) {
+    if (!T) {
+      return false;
+    }
+    if (T->K == Term::Var) {
+      return T->Name == V;
+    }
+    for (auto &A : T->Args) {
+      if (mentions(A, V)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool mentions(const GoalP &G, const std::string &V) {
+    if (G->K == Goal::Assume || G->K == Goal::NewVars ||
+        std::find(G->Vars.begin(), G->Vars.end(), V) != G->Vars.end()) {
+      return true; // conservatively
+    }
+    if (mentions(G->A, V) || mentions(G->B, V)) {
+      return true;
+    }
+    for (auto &A : G->Args) {
+      if (mentions(A, V)) {
+        return true;
+      }
+    }
+    for (auto &S : G->Sub) {
+      if (mentions(S, V)) {
+        return true;
+      }
+    }
+    for (auto &B : G->Branches) {
+      if (mentions(B.Chan, V) || mentions(B.Msg, V) || mentions(B.Body, V)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static std::vector<GoalP> topGoals(const GoalP &G) {
+    if (G->K == Goal::Conj) {
+      std::vector<GoalP> R;
+      for (auto &S : G->Sub) {
+        auto T = topGoals(S);
+        R.insert(R.end(), T.begin(), T.end());
+      }
+      return R;
+    }
+    return {G};
+  }
+
+  // A and B, arguments of calls in the clauses X and Y, have the same ground
+  // value: the same input argument of the heads, or the same constant
+  static bool sameInput(const Clause &X, const TermP &A, const Clause &Y, const TermP &B, const Pattern &In) {
+    if (A->K == Term::Var && B->K == Term::Var) {
+      for (size_t I = 0; I < In.size(); ++I) {
+        if (In[I] && X.Head[I]->K == Term::Var && Y.Head[I]->K == Term::Var && X.Head[I]->Name == A->Name &&
+            Y.Head[I]->Name == B->Name) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (A->K != B->K || !A->Args.empty() || !B->Args.empty()) {
+      return false;
+    }
+    switch (A->K) {
+    case Term::Int:
+      return A->I == B->I;
+    case Term::Float:
+      return A->F == B->F;
+    case Term::String:
+      return A->Name == B->Name;
+    case Term::Functor:
+      return A->Name == B->Name && A->R != Term::RClosure && B->R != Term::RClosure;
+    default:
+      return false;
+    }
+  }
+
+  // In the goals Gs after the call at C, a test V = T (or T = V): T
+  static TermP testOf(const std::vector<GoalP> &Gs, size_t C, const std::string &V) {
+    for (size_t K = C + 1; K < Gs.size(); ++K) {
+      const Goal &G = *Gs[K];
+      if (G.K == Goal::Unify) {
+        if (G.A->K == Term::Var && G.A->Name == V && !mentions(G.B, V)) {
+          return G.B;
+        }
+        if (G.B->K == Term::Var && G.B->Name == V && !mentions(G.A, V)) {
+          return G.A;
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  // Is the I-th goal of Gs, in the clause Cl, a call whose arguments are each
+  // an input (In of the callee) or a new variable? The new variables, by position.
+  bool resultCall(const Clause &Cl, const std::vector<GoalP> &Gs, size_t I, std::vector<std::string> &New) {
+    const GoalP &G = Gs[I];
+    if (G->K != Goal::Call) {
+      return false;
+    }
+    auto It = CallProc.find(G.get());
+    if (It == CallProc.end() || !It->second->AMO) {
+      return false;
+    }
+    Proc *C = It->second;
+    New.assign(G->Args.size(), "");
+    for (size_t A = 0; A < G->Args.size(); ++A) {
+      if (C->In[A]) {
+        continue;
+      }
+      const TermP &T = G->Args[A];
+      if (T->K != Term::Var || !C->Out[A]) {
+        return false;
+      }
+      for (auto &H : Cl.Head) {
+        if (mentions(H, T->Name)) {
+          return false;
+        }
+      }
+      for (size_t K = 0; K < I; ++K) {
+        if (mentions(Gs[K], T->Name)) {
+          return false;
+        }
+      }
+      for (size_t B = 0; B < A; ++B) {
+        if (New[B] == T->Name) {
+          return false;
+        }
+      }
+      New[A] = T->Name;
+    }
+    return true;
+  }
+
+  bool bodyExclusive(Proc *P, size_t I, size_t J) {
+    const Clause &X = *P->P->Clauses[I], &Y = *P->P->Clauses[J];
+    auto Xs = topGoals(P->Bodies[I]), Ys = topGoals(P->Bodies[J]);
+    std::vector<std::string> NX, NY;
+    for (size_t A = 0; A < Xs.size(); ++A) {
+      if (!resultCall(X, Xs, A, NX)) {
+        continue;
+      }
+      for (size_t B = 0; B < Ys.size(); ++B) {
+        Proc *C = CallProc.find(Xs[A].get())->second; // resultCall found it
+        auto YC = CallProc.find(Ys[B].get());
+        if (YC == CallProc.end() || YC->second != C || !resultCall(Y, Ys, B, NY)) {
+          continue;
+        }
+        bool Same = true;
+        for (size_t K = 0; K < C->In.size() && Same; ++K) {
+          Same = !C->In[K] || sameInput(X, Xs[A]->Args[K], Y, Ys[B]->Args[K], P->In);
+        }
+        if (!Same) {
+          continue;
+        }
+        for (size_t K = 0; K < C->In.size(); ++K) {
+          if (C->In[K]) {
+            continue;
+          }
+          TermP TX = testOf(Xs, A, NX[K]), TY = testOf(Ys, B, NY[K]);
+          if (TX && TY && distinct(TX, TY)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // The clauses I and J of P exclude one another
+  bool pairExclusive(Proc *P, size_t I, size_t J) {
+    return exclusive(*P->P->Clauses[I], *P->P->Clauses[J], P->In) || bodyExclusive(P, I, J);
+  }
+
   bool goalAMO(const GoalP &G) {
     switch (G->K) {
     case Goal::True:
@@ -595,7 +789,7 @@ public:
     }
     for (size_t I = 0; I < D.Clauses.size(); ++I) {
       for (size_t J = I + 1; J < D.Clauses.size(); ++J) {
-        if (!exclusive(*D.Clauses[I], *D.Clauses[J], P->In)) {
+        if (!pairExclusive(P, I, J)) {
           return false;
         }
       }
@@ -696,7 +890,7 @@ public:
     int Pairs = 0;
     for (size_t I = 0; I < D.Clauses.size(); ++I) {
       for (size_t J = I + 1; J < D.Clauses.size(); ++J) {
-        if (!exclusive(*D.Clauses[I], *D.Clauses[J], P->In)) {
+        if (!pairExclusive(P, I, J)) {
           if (Pairs++ == 0) {
             Overlap = "the clauses at lines " + std::to_string(D.Clauses[I]->Line) + " and " +
                       std::to_string(D.Clauses[J]->Line) + " can both match";
@@ -756,7 +950,16 @@ public:
   std::string hintProc(Proc *P) {
     PredDecl &D = *P->P;
     size_t N = D.arity();
-    if (D.Dynamic || N == 0 || allExclusive(D, P->In)) {
+    if (D.Dynamic || N == 0) {
+      return "";
+    }
+    bool Overlap = false;
+    for (size_t I = 0; I < D.Clauses.size() && !Overlap; ++I) {
+      for (size_t J = I + 1; J < D.Clauses.size() && !Overlap; ++J) {
+        Overlap = !pairExclusive(P, I, J);
+      }
+    }
+    if (!Overlap) {
       return "";
     }
     size_t I = 0, J = 0;

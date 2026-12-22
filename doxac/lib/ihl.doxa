@@ -64,16 +64,19 @@ type ihl_states  ihl_model -> list string -> o.
 ihl_states(ihl(_, Ss, _), Ns) :-
     map(X\ N\ N = kstate_name(X), Ss, Ns).
 
+-- kst(M, S, K): K is the state named S. Callers test K after the call
+-- (kst(M, S, K), K = kstate(...)): then the compiler knows that clauses
+-- testing different kinds of state exclude one another.
 type kst  ihl_model -> string -> kstate -> o.
 kst(ihl(_, Ss, _), S, X) :- once((member(X, Ss), kstate_name(X) = S)).
 
 type worlds_at  ihl_model -> string -> list string -> o.
-worlds_at(M, S, Ws) :- kst(M, S, kstate(_, Ws, _, _, _)).
-worlds_at(M, S, Ws) :- kst(M, S, mkstate(_, Ws, _, _, _, _)).
+worlds_at(M, S, Ws) :- kst(M, S, K), K = kstate(_, Ws, _, _, _).
+worlds_at(M, S, Ws) :- kst(M, S, K), K = mkstate(_, Ws, _, _, _, _).
 
 type ontic_sim  ihl_model -> string -> list (pair string string) -> o.
-ontic_sim(M, S, Sim) :- kst(M, S, kstate(_, _, Sim, _, _)).
-ontic_sim(M, S, Sim) :- kst(M, S, mkstate(_, _, Sim, _, _, _)).
+ontic_sim(M, S, Sim) :- kst(M, S, K), K = kstate(_, _, Sim, _, _).
+ontic_sim(M, S, Sim) :- kst(M, S, K), K = mkstate(_, _, Sim, _, _, _).
 
 -- s ≤ t
 type ile      ihl_model -> string -> string -> o.
@@ -98,8 +101,8 @@ same_path(Sim, D, E, Seen) :-
 
 -- Global accessibility d ≺_s e (union over all agents and actions in mkstate)
 type acc  ihl_model -> string -> string -> string -> o.
-acc(M, S, D, E) :- kst(M, S, kstate(_, _, _, A, _)), member(pr(D, E), A).
-acc(M, S, D, E) :- kst(M, S, mkstate(_, _, _, Es, _, _)), member(iedge(D, _, _, E), Es).
+acc(M, S, D, E) :- kst(M, S, K), K = kstate(_, _, _, A, _), member(pr(D, E), A).
+acc(M, S, D, E) :- kst(M, S, K), K = mkstate(_, _, _, Es, _, _), member(iedge(D, _, _, E), Es).
 
 -- Agent- and action-indexed accessibility in coupled multi-agent models
 type acc_ag   ihl_model -> string -> string -> string -> string -> o.
@@ -112,9 +115,9 @@ acc_act(M, S, Ag, Act, D, E) :-
 -- Epistemic indistinguishability d ≈_{s, Ag} e (closed with ∼_s to an equivalence)
 type ep_links  ihl_model -> string -> string -> list (pair string string) -> o.
 ep_links(M, S, Ag, Pairs) :-
-    kst(M, S, kstate(_, _, Sim, _, _)), Pairs = Sim, _ = Ag.
+    kst(M, S, K), K = kstate(_, _, Sim, _, _), Pairs = Sim, _ = Ag.
 ep_links(M, S, Ag, Pairs) :-
-    kst(M, S, mkstate(_, _, Sim, _, Eqs, _)),
+    kst(M, S, K), K = mkstate(_, _, Sim, _, Eqs, _),
     findall(P\ sigma U\ sigma V\ (member(ieq(Ag, U, V), Eqs), P = pr(U, V)), AgPairs),
     append(Sim, AgPairs, Pairs).
 
@@ -130,8 +133,8 @@ ep_agents_at(M, S, Ags) :-
     ; Ags = [] ).
 
 type val  ihl_model -> string -> string -> string -> o.
-val(M, S, P, D) :- kst(M, S, kstate(_, _, _, _, V)), memb(pr(P, D), V).
-val(M, S, P, D) :- kst(M, S, mkstate(_, _, _, _, _, V)), memb(pr(P, D), V).
+val(M, S, P, D) :- kst(M, S, K), K = kstate(_, _, _, _, V), memb(pr(P, D), V).
+val(M, S, P, D) :- kst(M, S, K), K = mkstate(_, _, _, _, _, V), memb(pr(P, D), V).
 
 type assign  ihl_model -> string -> string -> o.
 assign(ihl(_, _, G), A, D) :- memb(pr(A, D), G).
