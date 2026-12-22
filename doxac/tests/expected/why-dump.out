@@ -1,5 +1,7 @@
 why.lookup/2(in, out) is nondet
   because the clauses at lines 6 and 8 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 2 is input
+  called in this mode by lookup("b", A) at line 41, in why.main/0
   lookup("a", 1) :- true
   lookup("b", 2) :- true
   lookup("a", 3) :- true
@@ -9,26 +11,46 @@ why.code/2(in, out) is semidet
   code("c", 1) :- true
 why.code/2(out, in) is nondet
   because the clauses at lines 11 and 13 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 1 is input
+  called in this mode by code(C, 1) at line 43, in why.main/0
   code("a", 1) :- true
   code("b", 2) :- true
   code("c", 1) :- true
 why.pick/2(in, out) is nondet
   because the call member(X, L) at line 16 may have several solutions (lists.member/2(out, in) is nondet)
+  called in this mode by pick([1, 2], D) at line 44, in why.main/0 (and 1 more call)
   pick(L, X) :- (member(X, L), >(X, 1))
 why.either/1(out) is nondet
   because the disjunction (;) at line 19 may have several solutions (one for each branch that succeeds)
+  called in this mode by either(E) at line 45, in why.main/0
   either(X) :- (X = 1 ; X = 2)
 why.count/2(in, out) is nondet
   because the call pick([1, 2, 3], K) at line 23 may have several solutions (why.pick/2(in, out) is nondet)
+  called in this mode by count(2, F) at line 46, in why.main/0
   count(N, M) :- (N = 0 -> M = 0 ; (-(N, 1, N1), count(N1, M1), pick([1, 2, 3], K), +(M1, K, M)))
 why.apply/2(in, out) is nondet
   because the call of the predicate value P at line 26 may have several solutions
+  called in this mode by apply(either, G) at line 47, in why.main/0
   apply(P, X) :- call(P, X)
 why.fact/1(out) is nondet
   because => may add clauses to it
+  called in this mode by fact(H) at line 48, in why.main/0
   fact(1) :- true
+why.twice/1(out) is nondet
+  because the clauses at lines 32 and 33 can both match: no argument is input, so nothing tells them apart
+  hint: no mode tells apart the heads of the clauses at lines 32 and 33: no argument has different constants or constructors in them (a test in a body is not looked at)
+  called in this mode by twice(I) at line 49, in why.main/0
+  twice(1) :- true
+  twice(1) :- true
+why.pair/2(out, out) is nondet
+  because the clauses at lines 36 and 37 can both match: no argument is input, so nothing tells them apart (and 2 more pairs of clauses)
+  hint: the clauses are told apart when arguments 1 and 2 are input
+  called in this mode by pair(J, K) at line 50, in why.main/0
+  pair(1, 1) :- true
+  pair(1, 2) :- true
+  pair(2, 1) :- true
 why.main/0() is nondet
-  because the call lookup("b", A) at line 32 may have several solutions (why.lookup/2(in, out) is nondet)
-  main() :- (lookup("b", A), print(A), nl, code("a", B), print(B), nl, code(C, 1), print(C), nl, pick([1, 2], D), print(D), nl, either(E), print(E), nl, count(2, F), print(F), nl, apply(either, G), print(G), nl, (... => fact(H)), print(H), nl)
+  because the call lookup("b", A) at line 41 may have several solutions (why.lookup/2(in, out) is nondet)
+  main() :- (lookup("b", A), print(A), nl, code("a", B), print(B), nl, code(C, 1), print(C), nl, pick([1, 2], D), print(D), nl, either(E), print(E), nl, count(2, F), print(F), nl, apply(either, G), print(G), nl, (... => fact(H)), print(H), nl, twice(I), print(I), nl, pair(J, K), print(J), print(K), nl)
 why.main__lambda1/1(out) is semidet
   main__lambda1(V__1) :- (V__1 = 2, true)

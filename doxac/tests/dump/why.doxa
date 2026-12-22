@@ -28,6 +28,15 @@ apply(P, X) :- P(X).
 type fact  int -> o.                        -- extended with =>
 fact(1).
 
+type twice  int -> o.                       -- no mode tells the clauses apart
+twice(1).
+twice(1).
+
+type pair  int -> int -> o.                 -- needs both arguments
+pair(1, 1).
+pair(1, 2).
+pair(2, 1).
+
 type main  o.
 main :- lookup("b", A), print(A), nl,
         code("a", B), print(B), nl,
@@ -36,4 +45,6 @@ main :- lookup("b", A), print(A), nl,
         either(E), print(E), nl,
         count(2, F), print(F), nl,
         apply(either, G), print(G), nl,
-        (fact(2) => fact(H)), print(H), nl.
+        (fact(2) => fact(H)), print(H), nl,
+        twice(I), print(I), nl,
+        pair(J, K), print(J), print(K), nl.

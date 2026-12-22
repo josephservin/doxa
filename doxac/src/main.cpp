@@ -221,6 +221,12 @@ static void dump(const Program &P) {
         if (!PM.Why.empty()) {
           printf("  because %s\n", PM.Why.c_str());
         }
+        if (!PM.Hint.empty()) {
+          printf("  hint: %s\n", PM.Hint.c_str());
+        }
+        if (!PM.CalledBy.empty()) {
+          printf("  %s\n", PM.CalledBy.c_str());
+        }
         if (Pd->ModeBodies.size() > (size_t)PM.Index) {
           for (size_t C = 0; C < Pd->Clauses.size(); ++C) {
             std::string H;

@@ -724,6 +724,122 @@ public:
     return "";
   }
 
+  // ---- which mode would tell the clauses apart (for --dump) ------------------
+
+  // Do the clauses of D exclude one another when the arguments In are input?
+  // If not, the first pair that does not, in *I and *J.
+  bool allExclusive(const PredDecl &D, const Pattern &In, size_t *I = nullptr, size_t *J = nullptr) {
+    for (size_t A = 0; A < D.Clauses.size(); ++A) {
+      for (size_t B = A + 1; B < D.Clauses.size(); ++B) {
+        if (!exclusive(*D.Clauses[A], *D.Clauses[B], In)) {
+          if (I) {
+            *I = A, *J = B;
+          }
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static std::string argList(const std::vector<size_t> &S) {
+    std::string R = S.size() == 1 ? "argument " : "arguments ";
+    for (size_t I = 0; I < S.size(); ++I) {
+      R += (I == 0 ? "" : I + 1 == S.size() ? " and " : ", ") + std::to_string(S[I] + 1);
+    }
+    return R;
+  }
+
+  // For P, nondet because its clauses overlap: the fewest input arguments
+  // that tell the clauses apart ("" when the clauses do not overlap). Only the
+  // clause heads are looked at: the bodies may still have several solutions.
+  std::string hintProc(Proc *P) {
+    PredDecl &D = *P->P;
+    size_t N = D.arity();
+    if (D.Dynamic || N == 0 || allExclusive(D, P->In)) {
+      return "";
+    }
+    size_t I = 0, J = 0;
+    if (!allExclusive(D, Pattern(N, true), &I, &J)) {
+      return "no mode tells apart the heads of the clauses at lines " + std::to_string(D.Clauses[I]->Line) +
+             " and " + std::to_string(D.Clauses[J]->Line) +
+             ": no argument has different constants or constructors in them (a test in a body is not looked at)";
+    }
+    // subsets of up to three arguments, smallest first, in order
+    for (size_t K = 1; K <= std::min<size_t>(3, N); ++K) {
+      std::vector<std::vector<size_t>> Found;
+      std::vector<size_t> S(K);
+      for (size_t X = 0; X < K; ++X) {
+        S[X] = X;
+      }
+      while (true) {
+        Pattern In(N, false);
+        for (size_t X : S) {
+          In[X] = true;
+        }
+        if (allExclusive(D, In)) {
+          Found.push_back(S);
+        }
+        // the next subset of size K
+        size_t X = K;
+        while (X > 0 && S[X - 1] == N - K + X - 1) {
+          --X;
+        }
+        if (X == 0) {
+          break;
+        }
+        ++S[X - 1];
+        for (size_t Y = X; Y < K; ++Y) {
+          S[Y] = S[Y - 1] + 1;
+        }
+      }
+      if (!Found.empty()) {
+        std::string R = "the clauses are told apart when ";
+        for (size_t F = 0; F < Found.size(); ++F) {
+          R += (F == 0 ? "" : ", or ") + argList(Found[F]) + (K == 1 ? " is input" : " are input");
+        }
+        return R;
+      }
+    }
+    return "the clauses are told apart only when more than three arguments are input";
+  }
+
+  // The calls in G of procedures, by callee
+  void callSites(Proc *Caller, const GoalP &G, std::map<Proc *, std::vector<std::pair<Proc *, const Goal *>>> &Sites) {
+    if (G->K == Goal::Call) {
+      auto It = CallProc.find(G.get());
+      if (It != CallProc.end()) {
+        Sites[It->second].push_back({Caller, G.get()});
+      }
+    }
+    for (auto &S : G->Sub) {
+      callSites(Caller, S, Sites);
+    }
+    for (auto &B : G->Branches) {
+      callSites(Caller, B.Body, Sites);
+    }
+  }
+
+  // The first call of P from another procedure, described
+  static std::string calledBy(Proc *P, const std::vector<std::pair<Proc *, const Goal *>> &Sites) {
+    std::vector<std::pair<Proc *, const Goal *>> Other;
+    for (auto &S : Sites) {
+      if (S.first != P) {
+        Other.push_back(S);
+      }
+    }
+    if (Other.empty()) {
+      return "";
+    }
+    auto &[Q, G] = Other.front();
+    std::string R = "called in this mode by " + G->str() + (G->Line ? " at line " + std::to_string(G->Line) : "") +
+                    ", in " + Q->P->id();
+    if (Other.size() > 1) {
+      R += " (and " + std::to_string(Other.size() - 1) + " more call" + (Other.size() > 2 ? "s" : "") + ")";
+    }
+    return R;
+  }
+
   // CallDet of user calls, once the procedures' determinism is known
   void annotate(const GoalP &G) {
     if (G->K == Goal::Call) {
@@ -774,10 +890,20 @@ public:
         }
       }
     }
+    std::map<Proc *, std::vector<std::pair<Proc *, const Goal *>>> Sites;
+    for (auto &P : All) {
+      for (auto &B : P->Bodies) {
+        callSites(P.get(), B, Sites);
+      }
+    }
     for (auto &P : All) {
       PredDecl &D = *P->P;
       D.Modes[P->Ix].D = P->AMO ? Det::Semidet : Det::Nondet;
       D.Modes[P->Ix].Why = P->AMO ? "" : whyProc(P.get());
+      D.Modes[P->Ix].Hint = P->AMO ? "" : hintProc(P.get());
+      if (!P->AMO) {
+        D.Modes[P->Ix].CalledBy = calledBy(P.get(), Sites[P.get()]);
+      }
       if (D.ModeBodies.size() < D.Modes.size()) {
         D.ModeBodies.resize(D.Modes.size());
       }

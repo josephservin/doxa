@@ -774,7 +774,27 @@ A recursive call is named only when nothing else is the cause. For example:
 ```
 why.pick/2(in, out) is nondet
   because the call member(X, L) at line 16 may have several solutions (lists.member/2(out, in) is nondet)
+  called in this mode by pick([1, 2], D) at line 35, in why.main/0 (and 1 more call)
 ```
+
+The last line names the call that brought this mode in, from another
+predicate. When clauses overlap, a hint says which input arguments would
+tell them apart: the fewest, up to three, with every choice of that size.
+It looks at the clause heads only, so in that mode the bodies may still have
+several solutions:
+
+```
+why.code/2(out, in) is nondet
+  because the clauses at lines 11 and 13 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 1 is input
+  called in this mode by code(C, 1) at line 34, in why.main/0
+```
+
+If the hint says that no mode tells apart the heads of two clauses, they
+agree on every argument. Then either the predicate is a search, or one clause
+is redundant, or a test in a body keeps them apart, such as
+`not(X = position(_, _, _, _, _))`. The analysis does not look at such tests,
+so the predicate stays `nondet`.
 
 **Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
 argument apart without building a term. A predicate on lists or trees is fastest,
