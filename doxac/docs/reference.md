@@ -759,7 +759,22 @@ The compiler infers, for each predicate:
   loses a solution.
 
 `doxac --dump` prints the inferred procedures. With `--check` it
-writes no executable.
+writes no executable. Under each `nondet` procedure it says why it may have
+several solutions, giving one cause:
+
+- two clauses can both match: no input argument has different constants or
+  constructors in them (it names their lines);
+- a goal of a clause body may have several solutions: a call of a `nondet`
+  procedure (it names the procedure and its mode, where the cause can be
+  looked up in turn), a call of a predicate value, or a disjunction `;`;
+- `=>` may add clauses to the predicate.
+
+A recursive call is named only when nothing else is the cause. For example:
+
+```
+why.pick/2(in, out) is nondet
+  because the call member(X, L) at line 16 may have several solutions (lists.member/2(out, in) is nondet)
+```
 
 **Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
 argument apart without building a term. A predicate on lists or trees is fastest,

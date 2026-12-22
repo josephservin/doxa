@@ -97,6 +97,7 @@ struct ProcMode {
   Det D = Det::Det;
   int Index = 0;
   bool Declared = true;
+  std::string Why; // inferred nondet: why it may have several solutions (--dump)
   // Code: CPS entry i64 f(ptr args, ptr cont); direct entry i32 f$d(ptr args)
   llvm::Function *Cps = nullptr;
   llvm::Function *Direct = nullptr;

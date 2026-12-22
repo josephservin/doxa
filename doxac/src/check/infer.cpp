@@ -606,6 +606,124 @@ public:
     return true;
   }
 
+  // ---- why a procedure may have several solutions (for --dump) ---------------
+
+  static std::string modeStr(const Pattern &In) {
+    std::string S;
+    for (size_t I = 0; I < In.size(); ++I) {
+      S += (I ? ", " : "") + std::string(In[I] ? "in" : "out");
+    }
+    return S;
+  }
+
+  // The first goal in G that may have several solutions, described; "" if
+  // there is none. With Skip, calls of Skip itself are passed over, so that a
+  // recursive call does not hide the cause.
+  std::string whyGoal(const GoalP &G, int Line, Proc *Skip) {
+    if (G->Line) {
+      Line = G->Line;
+    }
+    // What, at its line, may have several solutions, and Detail
+    auto At = [&](const std::string &What, const std::string &Detail = "") {
+      return What + (Line ? " at line " + std::to_string(Line) : "") + " may have several solutions" +
+             (Detail.empty() ? "" : " (" + Detail + ")");
+    };
+    switch (G->K) {
+    case Goal::Call: {
+      if (goalAMO(G)) {
+        return "";
+      }
+      if (G->Pred && !G->Pred->Foreign.empty()) {
+        return At("the call " + G->str(), std::string("declared ") + detName(G->CallDet));
+      }
+      auto It = CallProc.find(G.get());
+      if (It == CallProc.end()) {
+        return At("the call " + G->str());
+      }
+      if (It->second == Skip) {
+        return "";
+      }
+      Proc *C = It->second;
+      return At("the call " + G->str(), C->P->id() + "(" + modeStr(C->In) + ") is nondet");
+    }
+    case Goal::HOCall:
+      return goalAMO(G) ? "" : At("the call of the predicate value " + G->Args[0]->str());
+    case Goal::Disj:
+      if (G->Sub.size() > 1) {
+        return At("the disjunction (;)", "one for each branch that succeeds");
+      }
+      return G->Sub.empty() ? "" : whyGoal(G->Sub[0], Line, Skip);
+    case Goal::Conj:
+    case Goal::Some:
+    case Goal::Pi:
+    case Goal::ParConj:
+    case Goal::Assume:
+      for (auto &S : G->Sub) {
+        std::string W = whyGoal(S, Line, Skip);
+        if (!W.empty()) {
+          return W;
+        }
+      }
+      return "";
+    case Goal::ITE:
+      for (int I : {1, 2}) {
+        std::string W = whyGoal(G->Sub[I], Line, Skip);
+        if (!W.empty()) {
+          return W;
+        }
+      }
+      return "";
+    case Goal::Select:
+      for (auto &B : G->Branches) {
+        std::string W = whyGoal(B.Body, Line, Skip);
+        if (!W.empty()) {
+          return W;
+        }
+      }
+      return "";
+    default:
+      return "";
+    }
+  }
+
+  // Why the procedure P, inferred nondet, may have several solutions
+  std::string whyProc(Proc *P) {
+    PredDecl &D = *P->P;
+    if (D.Dynamic) {
+      return "=> may add clauses to it";
+    }
+    std::string Overlap;
+    int Pairs = 0;
+    for (size_t I = 0; I < D.Clauses.size(); ++I) {
+      for (size_t J = I + 1; J < D.Clauses.size(); ++J) {
+        if (!exclusive(*D.Clauses[I], *D.Clauses[J], P->In)) {
+          if (Pairs++ == 0) {
+            Overlap = "the clauses at lines " + std::to_string(D.Clauses[I]->Line) + " and " +
+                      std::to_string(D.Clauses[J]->Line) + " can both match";
+          }
+        }
+      }
+    }
+    if (Pairs) {
+      bool AnyIn = std::find(P->In.begin(), P->In.end(), true) != P->In.end();
+      Overlap += AnyIn ? ": no input argument has different constants or constructors in them"
+                       : ": no argument is input, so nothing tells them apart";
+      if (Pairs > 1) {
+        Overlap += " (and " + std::to_string(Pairs - 1) + " more pair" + (Pairs > 2 ? "s" : "") + " of clauses)";
+      }
+      return Overlap;
+    }
+    for (Proc *Skip : {P, (Proc *)nullptr}) {
+      for (size_t I = 0; I < D.Clauses.size(); ++I) {
+        std::string W = whyGoal(P->Bodies[I], D.Clauses[I]->Line, Skip);
+        if (!W.empty()) {
+          return W;
+        }
+      }
+    }
+    return "";
+  }
+
   // CallDet of user calls, once the procedures' determinism is known
   void annotate(const GoalP &G) {
     if (G->K == Goal::Call) {
@@ -659,6 +777,7 @@ public:
     for (auto &P : All) {
       PredDecl &D = *P->P;
       D.Modes[P->Ix].D = P->AMO ? Det::Semidet : Det::Nondet;
+      D.Modes[P->Ix].Why = P->AMO ? "" : whyProc(P.get());
       if (D.ModeBodies.size() < D.Modes.size()) {
         D.ModeBodies.resize(D.Modes.size());
       }

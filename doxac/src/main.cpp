@@ -218,6 +218,9 @@ static void dump(const Program &P) {
           Ms += (I ? ", " : "") + std::string(PM.Args[I].In ? "in" : "out");
         }
         printf("%s(%s) is %s\n", Pd->id().c_str(), Ms.c_str(), detName(PM.D));
+        if (!PM.Why.empty()) {
+          printf("  because %s\n", PM.Why.c_str());
+        }
         if (Pd->ModeBodies.size() > (size_t)PM.Index) {
           for (size_t C = 0; C < Pd->Clauses.size(); ++C) {
             std::string H;

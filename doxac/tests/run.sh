@@ -101,6 +101,9 @@ $DOXAC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && {
 check trace "$OUT/trace.out" tests/expected/trace.out
 $DOXAC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
 UPDATE= check data-trace "$OUT/data-trace.out" tests/expected/data.out
+# --dump: inferred procedures, and why a procedure is nondet
+$DOXAC tests/dump/why.doxa --check --dump > "$OUT/why-dump.out" 2>&1
+check why-dump "$OUT/why-dump.out" tests/expected/why-dump.out
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}

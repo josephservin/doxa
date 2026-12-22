@@ -1,0 +1,34 @@
+why.lookup/2(in, out) is nondet
+  because the clauses at lines 6 and 8 can both match: no input argument has different constants or constructors in them
+  lookup("a", 1) :- true
+  lookup("b", 2) :- true
+  lookup("a", 3) :- true
+why.code/2(in, out) is semidet
+  code("a", 1) :- true
+  code("b", 2) :- true
+  code("c", 1) :- true
+why.code/2(out, in) is nondet
+  because the clauses at lines 11 and 13 can both match: no input argument has different constants or constructors in them
+  code("a", 1) :- true
+  code("b", 2) :- true
+  code("c", 1) :- true
+why.pick/2(in, out) is nondet
+  because the call member(X, L) at line 16 may have several solutions (lists.member/2(out, in) is nondet)
+  pick(L, X) :- (member(X, L), >(X, 1))
+why.either/1(out) is nondet
+  because the disjunction (;) at line 19 may have several solutions (one for each branch that succeeds)
+  either(X) :- (X = 1 ; X = 2)
+why.count/2(in, out) is nondet
+  because the call pick([1, 2, 3], K) at line 23 may have several solutions (why.pick/2(in, out) is nondet)
+  count(N, M) :- (N = 0 -> M = 0 ; (-(N, 1, N1), count(N1, M1), pick([1, 2, 3], K), +(M1, K, M)))
+why.apply/2(in, out) is nondet
+  because the call of the predicate value P at line 26 may have several solutions
+  apply(P, X) :- call(P, X)
+why.fact/1(out) is nondet
+  because => may add clauses to it
+  fact(1) :- true
+why.main/0() is nondet
+  because the call lookup("b", A) at line 32 may have several solutions (why.lookup/2(in, out) is nondet)
+  main() :- (lookup("b", A), print(A), nl, code("a", B), print(B), nl, code(C, 1), print(C), nl, pick([1, 2], D), print(D), nl, either(E), print(E), nl, count(2, F), print(F), nl, apply(either, G), print(G), nl, (... => fact(H)), print(H), nl)
+why.main__lambda1/1(out) is semidet
+  main__lambda1(V__1) :- (V__1 = 2, true)
