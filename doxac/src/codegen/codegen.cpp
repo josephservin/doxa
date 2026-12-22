@@ -43,6 +43,7 @@
 #include "check/check.h"
 #include "logger/logger.h"
 
+#include "llvm/Config/llvm-config.h" // LLVM_VERSION_MAJOR
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
@@ -129,7 +130,11 @@ struct DebugInfo {
     M.addModuleFlag(llvm::Module::Warning, "Debug Info Version", DEBUG_METADATA_VERSION);
     M.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
     // Debuggers have no notion of Doxa; the symbols and values are those of C
+#if LLVM_VERSION_MAJOR >= 22
     CU = B.createCompileUnit(DISourceLanguageName(dwarf::DW_LANG_C99), file(Main), "doxac", false, "", 0);
+#else
+    CU = B.createCompileUnit(dwarf::DW_LANG_C99, file(Main), "doxac", false, "", 0);
+#endif
     FnTy = B.createSubroutineType(B.getOrCreateTypeArray({}));
     DIType *Cell = B.createForwardDecl(dwarf::DW_TAG_structure_type, "doxaTerm", CU, CU->getFile(), 0);
     TermTy = B.createPointerType(Cell, 64);

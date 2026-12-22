@@ -136,9 +136,13 @@ static Toolchain findToolchain(const char *Argv0) {
   return {Bin + "/libdoxart.a", Prefix + "/lib"};
 }
 
-// The command that was used to build doxac, if what it names is still there (it
-// may be another computer), or else the one in PATH
-static std::string commandOr(const std::string &Command, const char *Other) {
+// The command in the environment variable Env, if it is set; else the one that
+// was used to build doxac, if what it names is still there (it may be another
+// computer, or doxac came in a package); else the one in PATH
+static std::string commandOr(const char *Env, const std::string &Command, const char *Other) {
+  if (const char *E = getenv(Env); E && *E) {
+    return E;
+  }
   std::istringstream Words(Command);
   for (std::string W; Words >> W;) {
     if (W[0] == '/' && !exists(W)) {
@@ -349,7 +353,9 @@ int main(int argc, char **argv) {
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = commandOr(DOXAC_CXX, "c++") + " -target " + quote(TT.str()) + " " + quote(Obj) + " " +
+  std::string Link = commandOr("DOXA_CXX", DOXAC_CXX, "c++") +
+                     // the macOS version of the object; elsewhere the linker may be gcc, which has no -target
+                     (TT.isOSDarwin() ? " -target " + quote(TT.str()) : std::string()) + " " + quote(Obj) + " " +
                      quote(Tools.Runtime) + " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "doxac: link failed: %s\n", Link.c_str());
@@ -358,7 +364,7 @@ int main(int argc, char **argv) {
   if (O.Debug && TT.isOSDarwin()) {
     // The linker leaves debug information in the object files: collect it, and
     // that of the runtime, in <out>.dSYM, where the debugger finds it
-    std::string Collect = commandOr(DOXAC_DSYMUTIL, "dsymutil") + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
+    std::string Collect = commandOr("DOXA_DSYMUTIL", DOXAC_DSYMUTIL, "dsymutil") + " " + quote(O.Output) + " -o " + quote(O.Output + ".dSYM");
     if (std::system(Collect.c_str()) != 0) {
       fprintf(stderr, "doxac: dsymutil failed: %s\n", Collect.c_str());
       return 1;

@@ -63,13 +63,42 @@ make test       # runs tests/run.sh
 make test-debugger  # a session in LLDB
 make test-install   # an installed and moved toolchain works on its own
 make install        # to ~/.local, or PREFIX=<dir>
+make dist           # a package for other computers (below)
+make test-dist      # the package works with neither LLVM nor the source
 ```
+
+On Linux, `llvm-config` is looked for in `PATH`, then in `/usr/lib/llvm-*`
+(the packages `llvm-NN-dev`); `make LLVM_CONFIG=<path>` chooses another.
 
 `make install` puts `doxac` and `doxa-lldb` in `<prefix>/bin`. They find the runtime
 (`<prefix>/lib`) and the library (`<prefix>/share/doxa`) relative to themselves, so
 the installed toolchain needs neither the source directory nor a fixed place. It
 still needs LLVM: `doxac` uses the LLVM library it was built with, and links programs
 with its `clang++`, or with the `c++` in `PATH` if that is gone.
+
+### On other computers
+
+`make dist` builds `build/doxa-<version>-<system>-<processor>.tar.gz`, in which
+LLVM is part of `doxac` (`STATIC_LLVM=1`, which `make` and `make install` also
+accept). Unpacked anywhere, with its `bin` in `PATH`, it needs only a C++ compiler
+to link the programs: on macOS the Command Line Tools (`xcode-select --install`),
+on Linux `g++` or `clang++`. It runs on the same system and processor, and on
+macOS from the version that Homebrew's LLVM was built for (27.2 for LLVM 23.1).
+`tests/dist.sh` tests a package; `tests/linux-dist.sh [linux/amd64]` builds and
+tests one for Linux in containers.
+
+| Variable | Effect |
+|---|---|
+| `DOXA_CXX` | the command that links programs, e.g. `/usr/bin/c++` |
+| `DOXA_DSYMUTIL` | on macOS, the `dsymutil` of `doxac -g` |
+
+With Homebrew, this repository is a tap, and the formula builds `main` with
+LLVM inside `doxac`:
+
+```sh
+brew tap josephservin/doxa https://github.com/josephservin/doxa
+brew install --HEAD doxa
+```
 
 ## Layout
 
