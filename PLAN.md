@@ -192,6 +192,19 @@ The previous version of Doxa is archived in
         collection fewer is needed; where the thresholds fall alike (5, 20 and
         40 million) it is 15–30% slower, since a collection at the same number
         of bytes marks more cells;
+        *Tried and dropped (2026-12-23):* a smaller growth step for the
+        threshold. Those slow sizes are not a matter of bytes against cells:
+        with cells of 32 bytes the two give the same thresholds. They come from
+        the doubling: a heap that grows by g between collections marks between
+        1/(g-1) and g/(g-1) times its final size, so some sizes pay for a large
+        collection near their end, under any g. A smaller g narrows the gap but
+        raises both ends. Measured: a list of 8 million elements 164 ms at 2,
+        218 at 1.75, 343 at 1.5; 30 million 712, 790, 1270; the CSV benchmark
+        1.8 s at 2, 1.96 at 1.75, 2.24 at 1.5. The growth stays 2. What would
+        help a growing heap instead: minor collections in which everything
+        survives are 60–65% of the collecting in that loop (to go to full
+        collections sooner), and marking with every worker, since a
+        collection stops them all anyway;
      Lessons from D, whose collector is like ours (mark and sweep, not moving,
      not generational) and whose programs still come close to C, by allocating
      less (2026-12-23):
