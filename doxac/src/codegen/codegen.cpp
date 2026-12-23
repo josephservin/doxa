@@ -139,6 +139,19 @@ Value *siteVar() {
   return TheModule->getOrInsertGlobal("doxa_site", ptrTy());
 }
 
+// Store T at Addr, which may be in an object that survived a collection: mark
+// the card of Addr, as doxa_remember does (doxart.h)
+void storeRemembered(IRBuilder<> &B, Value *T, Value *Addr) {
+  B.CreateStore(T, Addr);
+  Value *Base = B.CreateLoad(ptrTy(), TheModule->getOrInsertGlobal("doxa_card_base", ptrTy()));
+  Value *Limit = B.CreateLoad(B.getInt64Ty(), TheModule->getOrInsertGlobal("doxa_card_limit", B.getInt64Ty()));
+  Value *Cards = B.CreateLoad(ptrTy(), TheModule->getOrInsertGlobal("doxa_cards", ptrTy()));
+  Value *Off = B.CreateSub(B.CreatePtrToInt(Addr, B.getInt64Ty()), B.CreatePtrToInt(Base, B.getInt64Ty()));
+  Value *Card = B.CreateGEP(B.getInt8Ty(), Cards, B.CreateLShr(Off, 9)); // DOXA_CARD_BITS
+  Value *Sink = TheModule->getOrInsertGlobal("doxa_card_sink", B.getInt8Ty());
+  B.CreateStore(B.getInt8(1), B.CreateSelect(B.CreateICmpULT(Off, Limit), Card, Sink));
+}
+
 // Debug information (doxac -g)
 struct DebugInfo {
   DIBuilder B;
@@ -987,7 +1000,7 @@ public:
     Known K = St.V[V];
     Value *Addr = destAddr(V);
     Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("doxa_var"));
-    Builder.CreateStore(T, Addr);
+    storeRemembered(Builder, T, Addr);
     destDone(V);
     setTerm(V, T);
   }
@@ -1045,7 +1058,7 @@ public:
     } else {
       T = build(Y);
     }
-    Builder.CreateStore(T, destAddr(X->Name));
+    storeRemembered(Builder, T, destAddr(X->Name));
     destDone(X->Name);
     setTerm(X->Name, T);
     if (!Holes.empty()) {
@@ -2363,7 +2376,7 @@ public:
         Done[I] = true;
       } else { // a term in the head: a new variable is the result, as in $b
         As[I] = Builder.CreateCall(rt("doxa_var"));
-        Builder.CreateStore(As[I], Args0[I]);
+        storeRemembered(Builder, As[I], Args0[I]);
       }
     }
     const std::vector<Value *> &Args = As;

@@ -272,6 +272,7 @@ extern "C" void doxa_undo(int64_t mark) {
     tr.pop_back();
     v->ref = v;
   }
+  T.fresh = std::min(T.fresh, tr.size());
   while (T.delayed && T.delayed->pos >= mark) {
     T.delayed = T.delayed->next;
   }

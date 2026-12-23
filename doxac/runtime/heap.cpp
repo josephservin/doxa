@@ -10,6 +10,21 @@
 // of blocks. Each block has a mark bitmap, which is also its allocation
 // bitmap: after a collection a slot is free when its bit is clear, and a
 // process allocates by walking the clear bits of a block that it owns.
+//
+// Generations, without moving anything: the marks stay set after a
+// collection, so the objects that survived it are old and the ones allocated
+// since are young (unmarked). A minor collection keeps the marks and traces
+// only from the roots into the young objects, as marking stops at a marked one.
+// An old object that was changed to point to a young one is traced again:
+//  - a variable bound since the last collection: the trails of the processes
+//    hold every binding (Trail::fresh is where those since then begin), and
+//    Orphans those of processes that have ended;
+//  - an H_PTRS object: the runtime changes them in many places, so a minor
+//    collection traces them all;
+//  - a structure whose empty slot was filled later (destination passing, the
+//    decoder): the store marks the card of its address (doxa_remember).
+// A major collection clears the marks and traces everything, when old data has
+// doubled since the last one, or when most of the young survived a minor one.
 #include "rt.h"
 
 #include <algorithm>
@@ -49,6 +64,12 @@ std::mutex HeapMu;
 std::atomic<size_t> SinceGc{0};
 size_t Threshold = (size_t)32 << 20;
 size_t MinThreshold = (size_t)32 << 20;
+
+// Generations. A collection is minor unless old data has grown past MajorAt
+bool Minor = false;
+size_t MajorAt = 0;  // live bytes at which the next collection marks everything
+size_t LiveAtMajor = 0;
+const size_t CardSize = (size_t)1 << DOXA_CARD_BITS;
 
 uint32_t ClassSize[SizeClasses];
 uint8_t ClassOf[MaxSmall / 16 + 1];
@@ -318,7 +339,15 @@ void returnPages() {
 
 HeapStats Stats;
 bool GcStress = false;
+bool GcFull = false;
 size_t HeapLimitMb = 0;
+
+extern "C" {
+char *doxa_card_base = nullptr;
+uint64_t doxa_card_limit = 0;
+uint8_t *doxa_cards = nullptr;
+uint8_t doxa_card_sink = 0;
+}
 
 void heapMarkRoot(Marker &M, const void *p) {
   mark(M, p);
@@ -340,11 +369,85 @@ bool heapIsLive(const void *p) {
   return !find(p, b, ix) || (Blocks[b].marks[ix / 64] >> (ix % 64) & 1);
 }
 
+// Trace an object that is marked already: it is old, and may point to young ones
+static void traceOld(Marker &M, uint32_t b, uint32_t ix) {
+  Block &B = Blocks[b];
+  if (B.kind == H_DATA || !(B.marks[ix / 64] >> (ix % 64) & 1)) {
+    return;
+  }
+  M.stack.push_back({Base + ((size_t)b << BlockBits) + (B.state == B_SMALL ? (size_t)ix * B.size : 0), b});
+  drain(M);
+}
+
+void heapMarkOld(Marker &M, const void *p) {
+  uint32_t b, ix;
+  if (Minor && find(p, b, ix)) {
+    traceOld(M, b, ix);
+  }
+}
+
+// What old objects may point to: the H_PTRS objects, which the runtime changes
+// in many places, and the objects in the cards that compiled code marked
+void heapRemembered(Marker &M) {
+  if (!Minor) {
+    return;
+  }
+  for (size_t b = 0; b < UsedBlocks; ++b) {
+    Block &B = Blocks[b];
+    if (B.kind != H_PTRS) {
+      continue;
+    }
+    if (B.state == B_SMALL) {
+      for (uint32_t w = 0; w < MarkWords; ++w) {
+        for (uint64_t bits = B.marks[w]; bits; bits &= bits - 1) {
+          traceOld(M, (uint32_t)b, w * 64 + (uint32_t)__builtin_ctzll(bits));
+        }
+      }
+    } else if (B.state == B_LARGE) {
+      traceOld(M, (uint32_t)b, 0);
+    }
+  }
+  size_t cards = (UsedBlocks << BlockBits) >> DOXA_CARD_BITS;
+  uint32_t lastLarge = UINT32_MAX;
+  for (size_t c = 0; c < cards; ++c) {
+    if (c % 8 == 0 && c + 8 <= cards && !*(uint64_t *)(doxa_cards + c)) {
+      c += 7;
+      continue;
+    }
+    if (!doxa_cards[c]) {
+      continue;
+    }
+    size_t off = c << DOXA_CARD_BITS;
+    uint32_t b = (uint32_t)(off >> BlockBits);
+    Block &B = Blocks[b];
+    if (B.state == B_SMALL && B.kind == H_CELL) {
+      size_t in = off & (BlockSize - 1);
+      uint32_t first = (uint32_t)(in / B.size), last = (uint32_t)((in + CardSize - 1) / B.size);
+      for (uint32_t ix = first; ix <= last && ix < B.count; ++ix) {
+        traceOld(M, b, ix);
+      }
+    } else if (B.state == B_LARGE || B.state == B_CONT) {
+      b -= B.state == B_CONT ? B.back : 0;
+      if (b != lastLarge && Blocks[b].kind == H_CELL) {
+        lastLarge = b;
+        traceOld(M, b, 0);
+      }
+    }
+  }
+}
+
 // Called by the scheduler with every process stopped
-void heapBeginMark(size_t roots, bool shared) {
+bool heapBeginMark(size_t roots, bool shared) {
   NumRoots = roots;
   NextRoot = 0;
   SharedMarking = shared;
+  // Under stress, most collections are minor, to find what the barriers miss
+  Minor = !GcFull && Stats.collections > 0 &&
+          (GcStress ? Stats.collections % 8 != 0 : Stats.live < MajorAt);
+  if (Minor) {
+    ++Stats.minor;
+    return true;
+  }
   for (size_t b = 0; b < UsedBlocks; ++b) {
     if (Blocks[b].state == B_SMALL) {
       memset(Blocks[b].marks, 0, sizeof Blocks[b].marks);
@@ -352,6 +455,13 @@ void heapBeginMark(size_t roots, bool shared) {
       Blocks[b].marks[0] = 0;
     }
   }
+  return false;
+}
+
+// Another round of marking, from roots groups of roots
+void heapMoreRoots(size_t roots) {
+  NumRoots = roots;
+  NextRoot = 0;
 }
 
 // Take part in marking until everything is marked. markRoots(M, i) marks from the
@@ -433,9 +543,28 @@ void heapSweep(size_t scanned) {
     b += n;
   }
   ++Stats.collections;
+  size_t promoted = live > Stats.live ? live - Stats.live : 0;
   Stats.live = live;
   Stats.peak = std::max<uint64_t>(Stats.peak, live);
-  Threshold = std::max(MinThreshold, live + scanned);
+  if (Minor) {
+    // as often as after a major one, as if the old data were all live
+    Threshold = std::max(MinThreshold, LiveAtMajor + scanned);
+    // Most of the young survived: they were all traced, and minor collections
+    // save nothing until it changes. The next one marks everything.
+    if (promoted > SinceGc.load() / 2) {
+      MajorAt = 0;
+    }
+  } else {
+    LiveAtMajor = live;
+    Threshold = std::max(MinThreshold, live + scanned);
+    // old data may double before it is all marked again
+    MajorAt = std::max(2 * MinThreshold, 2 * live);
+    if (HeapLimitMb) {
+      MajorAt = std::min(MajorAt, (HeapLimitMb << 20) / 2);
+    }
+  }
+  // the cards: from now on only stores into objects that survived this collection count
+  memset(doxa_cards, 0, (UsedBlocks << BlockBits) >> DOXA_CARD_BITS);
   returnPages();
   std::reverse(FreeBlocks.begin(), FreeBlocks.end());
   SinceGc = 0;
@@ -455,8 +584,11 @@ void heapInit(int workers) {
       break;
     }
   }
+  doxa_card_base = Base;
+  doxa_card_limit = (uint64_t)MaxBlocks << BlockBits;
+  doxa_cards = Base ? (uint8_t *)reserve(doxa_card_limit >> DOXA_CARD_BITS) : nullptr;
   Blocks = Base ? (Block *)reserve(MaxBlocks * sizeof(Block)) : nullptr;
-  if (!Blocks) {
+  if (!Blocks || !doxa_cards) {
     dieWith("cannot reserve the heap");
   }
   for (size_t s = 16; s <= MaxSmall;) {

@@ -158,6 +158,7 @@ struct Decoder {
           return false;
         }
         *where = stringTerm(s); // zero bytes too
+        doxa_remember(where); // in a structure that may have survived a collection
         return true;
       }
       if (c != 'c') {
@@ -181,6 +182,7 @@ struct Decoder {
         }
         at = end + 1;
         *where = c == 'i' ? doxa_int(i) : doxa_float(d);
+        doxa_remember(where);
         return true;
       }
       std::string name;
@@ -199,6 +201,7 @@ struct Decoder {
       doxaVec args(arity, none);
       doxaTerm *t = doxa_struct(C.name.c_str(), (int32_t)k, (int32_t)arity, args.data());
       *where = t;
+      doxa_remember(where);
       if (!arity) {
         return true;
       }

@@ -108,7 +108,17 @@ The previous version of Doxa is archived in
        that are not native entries;
      - the collector's marking is half of the time: every collection marks all
        that the parse has built so far. A young generation, or not counting the
-       bound variables of item 5's first point, would cut it;
+       bound variables of item 5's first point, would cut it.
+       *Done (2026-12-23):* a young generation that moves nothing
+       (`doxac/runtime/heap.cpp`; report §6.2): the marks are kept, a minor
+       collection traces only the young, and the remembered set is the
+       trails (bindings), the H_PTRS records, and a card table that the
+       destination stores mark. A big live table with much garbage beside it:
+       400 to 165 ms, collecting 272 to 41 ms. When most young data survives
+       (the CSV reader in Doxa) it saves nothing, and a major collection follows;
+       memory there is 690 to 965 MB at most. `--gc-full` turns it off. Not
+       yet: a young generation per process, which would also let collections
+       not stop every worker;
      - `currentWorker()` and thread-local lookups in `heapAlloc` and the trail are
        about 10% of the time: pass the worker, or cache it.
   6. Bulk data laid out flat, as close to C as possible (decided 2026-12-23: the

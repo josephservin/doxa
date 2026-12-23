@@ -984,6 +984,51 @@ that was found free. The marks were the same in 179,000 collections of the test
 programs, 73,000 of them shared. The same check reported an error that was put
 into the sharing on purpose.
 
+**Generations.** Most terms die young, but every collection used to mark all
+that was live, such as a table that a program reads once and keeps. The
+collector now has a young generation, and still moves nothing. The marks are
+kept after a collection: what survived it is old, and what was allocated since,
+unmarked, is young. A *minor* collection marks from the roots as before, but
+marking stops at an old object, so it traces only the young ones that are
+still reachable. That is enough if it also traces the old objects that now
+point to young ones. Three kinds of store make such pointers:
+
+- **Binding a variable.** Every binding is on the trail of its process, so the
+  entries since the last collection are this remembered set at no extra cost
+  (a process that ends leaves its entries to the collector).
+- **The runtime's own records** (channels, offers, environments: the H_PTRS
+  objects). They change in many places, so a minor collection traces all of
+  them; they are few.
+- **Filling an empty slot** of a structure that already exists: destination
+  passing (§5.5) and the decoder of `decode_term`. The store marks a byte in a
+  *card table*, one byte for 512 bytes of heap, with four inline instructions
+  and no branch; a minor collection traces the old objects of the marked
+  cards.
+
+A minor collection first traces these, while all that is marked is still old,
+and then the roots. A *major* collection clears the marks and marks everything:
+when the old data has doubled since the last one, or when most of the young
+objects survived a minor one, since then a minor collection saves nothing.
+`--gc-full` turns minor collections off, and `--gc-stress` makes 7 of 8 of its
+collections minor, which tests the remembered set.
+
+The table gives milliseconds on an Apple M2 Ultra. *Churn* keeps a table of
+262,144 rows (62 MB) and builds and drops 20 million list cells beside it; the
+CSV reader in Doxa reads 262,144 rows 3 times in three forms, keeping each
+result while it reads the next.
+
+| Program | full collections | generations |
+|---|---|---|
+| Churn: total | 400 | 165 |
+| Churn: collecting (22 collections) | 272 | 41 |
+| CSV in Doxa, plain / quoted / mixed | 124 / 335 / 84 | 110 / 283 / 127 |
+| CSV in Doxa: collecting | 1,020 | 1,066 |
+| CSV in Doxa: memory at most | 690 MB | 965 MB |
+
+When most data lives on, as in the CSV benchmark, generations save nothing,
+and the garbage among the old data waits for a major collection, which costs
+memory.
+
 ### 6.3 Preemption and parallelism
 
 A process runs on a worker thread until it waits, ends or is preempted.

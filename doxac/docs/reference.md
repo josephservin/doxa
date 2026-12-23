@@ -89,7 +89,8 @@ after `--`, are given by `program_args`:
 | `--workers N` | run up to N processes in parallel (§13.3) |
 | `--heap-mb N` | limit the heap |
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
-| `--gc-stats` | report the collections at the end, on standard error |
+| `--gc-stats` | report the collections at the end, on standard error: how many (and how many minor), the live data, and the time they took |
+| `--gc-full` | mark the whole heap at every collection, without the young generation (to compare) |
 | `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
 | `--debug`, `--debug=FILE` | stop at those events and read commands, from the terminal or the file (§13.7); compiled with `-g` |
 | `--profile` | at the end, report where the time went and how often each predicate was called (§13.8); the program must be compiled with `-g` |

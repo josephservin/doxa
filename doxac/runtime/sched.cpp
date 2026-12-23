@@ -319,8 +319,9 @@ static void reportFailures(bool all) {
     profileReport();
   }
   if (ReportGc) {
-    fprintf(stderr, "gc: %llu collections, %.1f MB live at the last one, %.1f MB at most\n",
-            (unsigned long long)Stats.collections, Stats.live / 1048576.0, Stats.peak / 1048576.0);
+    fprintf(stderr, "gc: %llu collections (%llu minor), %.1f MB live at the last one, %.1f MB at most, %.0f ms (%.0f in minor ones)\n",
+            (unsigned long long)Stats.collections, (unsigned long long)Stats.minor, Stats.live / 1048576.0, Stats.peak / 1048576.0,
+            Stats.majorMs + Stats.minorMs, Stats.minorMs);
   }
   fflush(stderr);
   _exit(code);
@@ -838,24 +839,31 @@ static void waitForCollection(std::unique_lock<std::mutex> &L) {
 
 static std::mutex RootsMu;
 static std::vector<void *> Roots;
+// Variables that processes which have ended bound since the last collection:
+// they may be old, and point to young terms (RootsMu)
+static std::vector<doxaTerm *> Orphans;
 
 void gcRoot(void *p) {
   std::lock_guard<std::mutex> L(RootsMu);
   Roots.push_back(p);
 }
 
-// A variable that is reachable only from a trail needs no undoing
+// A variable that is reachable only from a trail needs no undoing. What is
+// left was all there at this collection.
 static void pruneTrail(Proc *P) {
   auto &E = P->trail.entries;
   E.erase(std::remove_if(E.begin(), E.end(), [](const TrailEntry &T) { return !heapIsLive(T.var); }), E.end());
+  P->trail.fresh = E.size();
   if (E.capacity() > 1024 && E.size() < E.capacity() / 4) {
     E.shrink_to_fit();
   }
 }
 
 static void collect(std::unique_lock<std::mutex> &L) {
+  auto Start = std::chrono::steady_clock::now();
   std::vector<Proc *> All;
   size_t Scanned = 0;
+  bool Minor = false;
   for (Proc *P = Procs; P; P = P->next) {
     All.push_back(P);
     Scanned += P->sp ? (size_t)(P->stack.hi - P->sp) : 0;
@@ -879,12 +887,34 @@ static void collect(std::unique_lock<std::mutex> &L) {
   // As much as was live the last time is probably live now
   const size_t MuchToMark = (size_t)1 << 20;
   bool Share = Waiting && (GcStress || Stats.live + Scanned > MuchToMark);
-  heapBeginMark(All.size() + 1, Share);
-  if (Share) {
-    shareWork(L, (size_t)Waiting + 1, [&](size_t) { heapMark(markRoots); });
-  } else {
-    heapMark(markRoots);
+  Minor = heapBeginMark(All.size() + 1, Share);
+  auto markAll = [&](const std::function<void(Marker &, size_t)> &f) {
+    if (Share) {
+      shareWork(L, (size_t)Waiting + 1, [&](size_t) { heapMark(f); });
+    } else {
+      heapMark(f);
+    }
+  };
+  if (Minor) {
+    // First what old objects may point to, while all that is marked is old:
+    // the variables bound since the last collection, and the rest that the
+    // heap remembers. Then the roots, as in a major collection.
+    markAll([&](Marker &M, size_t i) {
+      if (i < All.size()) {
+        auto &E = All[i]->trail.entries;
+        for (size_t j = All[i]->trail.fresh; j < E.size(); ++j) {
+          heapMarkOld(M, E[j].var);
+        }
+        return;
+      }
+      for (doxaTerm *V : Orphans) {
+        heapMarkOld(M, V);
+      }
+      heapRemembered(M);
+    });
+    heapMoreRoots(All.size() + 1);
   }
+  markAll(markRoots);
   // The trails have an entry for nearly every variable bound since the last
   // collection: with little live data, this is most of the work
   const size_t WorthSharing = 4096;
@@ -901,6 +931,7 @@ static void collect(std::unique_lock<std::mutex> &L) {
   } else {
     std::for_each(Trails.begin(), Trails.end(), pruneTrail);
   }
+  Orphans.clear();
   reportFailures(false);
   for (Machine *M : Machines) {
     for (auto &K : M->cache) {
@@ -908,6 +939,8 @@ static void collect(std::unique_lock<std::mutex> &L) {
     }
   }
   heapSweep(Scanned);
+  double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+  (Minor ? Stats.minorMs : Stats.majorMs) += Ms;
 }
 
 // Call f with the registers spilled to the C stack, where the collector can
@@ -1234,6 +1267,12 @@ static void removeProc(Proc *P) {
   }
   if (P->counting) {
     --CancelPending;
+  }
+  if (P->trail.fresh < P->trail.entries.size()) {
+    std::lock_guard<std::mutex> L(RootsMu);
+    for (size_t j = P->trail.fresh; j < P->trail.entries.size(); ++j) {
+      Orphans.push_back(P->trail.entries[j].var);
+    }
   }
   if (last) {
     delete P->group;
@@ -1989,6 +2028,7 @@ static void runtimeUsage(const char *Bad) {
           "  --heap-mb N       limit the heap\n"
           "  --stack-mb N      the stack of a process (default 64; main: at least 1024)\n"
           "  --gc-stats        report collections at the end\n"
+          "  --gc-full         mark everything at every collection (no minor ones)\n"
           "  --report-blocked  report the processes that are blocked at the end\n"
           "  --trace           report calls, exits, redos and failures of the program's\n"
           "                    predicates (programs compiled with -g)\n"
@@ -2033,6 +2073,8 @@ extern "C" int doxa_main(int argc, char **argv, doxaDirect main_proc) {
       Profiling = true;
     } else if (A == "--gc-stress") {
       GcStress = true; // for testing the collector
+    } else if (A == "--gc-full") {
+      GcFull = true; // no minor collections
     } else if (traceOption(A)) {
     } else if (A == "--") {
       ProgramArgs.insert(ProgramArgs.end(), argv + i + 1, argv + argc);

@@ -1,7 +1,7 @@
 /plan Build a language based on the agent paradigm
 - Analyse if there is enough information in LanguageInLaw.pdf to build a programming language
 - The language is based on π-calculus
--  The language is compiled. The compiler is built using llvm. Take as an example for the compiler the llvm-kaleidoscope.
+-  The language is compiled. The compiler is built using llvm.
 - π-calculus (pi-calculus) is a foundational process calculus used to model and implement agent-based programming by treating agents as concurrent processes that interact via dynamic, name-passing communication channels.  Its ability to represent mobile values and evolving communication structures allows it to formally model autonomous agents that can join, leave, or restructure their interactions in complex systems.
 - The syntax can be retrieved also form programming_with_higher-order_logic.pdf book. 
 - The Doxa language is a logic programming language.

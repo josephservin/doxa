@@ -146,12 +146,21 @@ bool heapIsLive(const void *p);                   // after marking
 void heapInit(int workers);
 
 struct HeapStats {
-  uint64_t collections = 0, live = 0, peak = 0;
+  uint64_t collections = 0, minor = 0, live = 0, peak = 0;
+  double majorMs = 0, minorMs = 0; // time spent collecting
 };
 extern HeapStats Stats;
 extern bool GcStress;
+extern bool GcFull;        // every collection marks everything
 extern size_t HeapLimitMb; // 0: the default address range
-void heapBeginMark(size_t roots, bool shared);
+// Begin a collection; true if it is minor: objects that survived an earlier one
+// stay marked, and only the young ones are traced, from the roots and from the
+// places where old objects may point to young ones (heapRemembered, and
+// heapMarkOld for the variables bound since the last collection)
+bool heapBeginMark(size_t roots, bool shared);
+void heapRemembered(Marker &M);          // the dirty cards and the old pointer objects
+void heapMarkOld(Marker &M, const void *p); // trace p again if it is old
+void heapMoreRoots(size_t roots);              // after one heapMark, before another
 void heapSweep(size_t scanned);
 
 // A vector of terms whose elements the collector sees: its storage is in the
@@ -192,6 +201,7 @@ struct Trail {
   int64_t top = 0;
   Delayed *delayed = nullptr; // the newest one
   bool wake = false;          // a variable of one of them has been bound
+  size_t fresh = 0;           // entries from here on were made since the last collection
   void push(doxaTerm *v) { entries.push_back({top++, v}); }
 };
 Trail &currentTrail();

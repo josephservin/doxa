@@ -115,6 +115,21 @@ typedef struct doxaSite {
   int32_t line;
 } doxaSite;
 extern const doxaSite *doxa_site;
+
+/* The card table of the heap: a byte for each DOXA_CARD_BITS-sized piece of it.
+   A store of a pointer into an object that already existed (a slot left empty
+   in a structure for destination passing) marks the card of its address, so
+   that a minor collection sees what old objects point to. Compiled code does
+   this inline; addresses outside the heap fall on doxa_card_sink. */
+#define DOXA_CARD_BITS 9
+extern char *doxa_card_base;
+extern uint64_t doxa_card_limit; /* bytes of the heap the table covers */
+extern uint8_t *doxa_cards;
+extern uint8_t doxa_card_sink;
+static inline void doxa_remember(const void *addr) {
+  uint64_t off = (uint64_t)((const char *)addr - doxa_card_base);
+  *(off < doxa_card_limit ? &doxa_cards[off >> DOXA_CARD_BITS] : &doxa_card_sink) = 1;
+}
 void doxa_traceable(doxaTraceInfo **infos, int32_t n); /* before doxa_main */
 int64_t doxa_trace_call(doxaTraceInfo *info, doxaProc proc, doxaTerm **args, doxaCont *k);
 int32_t doxa_trace_foreign(doxaTraceInfo *info, doxaDirect proc, doxaTerm **args);
