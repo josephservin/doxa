@@ -66,7 +66,7 @@ foreign "doxa_str_lt"   <  semidet : string -> string -> o.
 -- Strings
 
 foreign "doxa_str_append"      ^              : string -> string -> string.
-foreign "doxa_str_length"      size           : string -> int.
+foreign native "doxa_str_length"      size           : string -> int.
 foreign "doxa_int_to_string"   int_to_string  : int -> string.
 foreign "doxa_float_to_string" real_to_string : real -> string.
 foreign "doxa_term_to_string"  term_to_string : A -> string.
@@ -84,15 +84,15 @@ foreign "doxa_str_split" split    : string -> string -> list string.
 foreign "doxa_str_lines" lines_of : string -> list string.
 foreign "doxa_str_trim"  trim     : string -> string.
 -- substring S From Length (positions count bytes from 0)
-foreign "doxa_str_sub" substring : string -> int -> int -> string.
+foreign native "doxa_str_sub" substring : string -> int -> int -> string.
 -- string_index Sub S I: I is the position of the first Sub in S, if any
-foreign "doxa_str_index" string_index (in, in, out) semidet : string -> string -> int -> o.
+foreign native "doxa_str_index" string_index (in, in, out) semidet : string -> string -> int -> o.
 -- string_index_from Sub S From I: the same, for the first Sub at From or after
-foreign "doxa_str_index_from" string_index_from (in, in, in, out) semidet : string -> string -> int -> int -> o.
+foreign native "doxa_str_index_from" string_index_from (in, in, in, out) semidet : string -> string -> int -> int -> o.
 -- byte_at S I B: B is the byte at position I of S (0-255); fails if there is none.
 -- With size, substring and string_index_from, it walks through a long string
 -- without copying it: each takes constant time, whatever the length of S.
-foreign "doxa_str_byte" byte_at (in, in, out) semidet : string -> int -> int -> o.
+foreign native "doxa_str_byte" byte_at (in, in, out) semidet : string -> int -> int -> o.
 -- string_to_codes S: the characters of S as Unicode code points (S is UTF-8);
 -- codes_to_string Cs: back
 foreign "doxa_str_codes" string_to_codes : string -> list int.

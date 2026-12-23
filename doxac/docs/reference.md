@@ -211,6 +211,22 @@ of:
 - `cc_multi`, `cc_nondet`;
 - `erroneous`, `failure`.
 
+**Native foreign functions.** `foreign native "sym" ...` says that the runtime
+has, besides `sym`, which takes an array of terms, a second entry `sym_n` that
+takes numbers as machine numbers:
+
+```c
+int32_t doxa_str_byte_n(doxaTerm *s, int64_t i, int64_t *b);   // byte_at: 1 = success
+```
+
+An argument in mode `in` of type `int` is an `int64_t`, of type `real` a
+`double`, of any other type a `doxaTerm *`; an argument in mode `out` is a
+pointer to one of them. Where the compiler knows the numbers of a call as
+machine numbers it calls `sym_n`, so no term is made for them; elsewhere
+(higher-order calls, `-g`) it calls `sym`. `size`, `substring`, `string_index`,
+`string_index_from` and `byte_at` are native: a loop over the bytes of a string
+takes a few nanoseconds a byte.
+
 ### Built-in types
 
 | Type | Values |

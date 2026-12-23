@@ -48,6 +48,15 @@ static size_t SL(doxaTerm *t) {
   return (size_t)deref(t)->i;
 }
 
+// a string's bytes and length, with one look at the term
+static inline std::string_view SV(doxaTerm *t) {
+  doxaTerm *d = deref(t);
+  if (__builtin_expect(d->tag != T_STR, 0)) {
+    S(t); // the error
+  }
+  return std::string_view(d->name, (size_t)d->i);
+}
+
 static int32_t retI(doxaTerm *out, int64_t v) { return doxa_unify(out, doxa_int(v)); }
 static int32_t retF(doxaTerm *out, double v) { return doxa_unify(out, doxa_float(v)); }
 static int32_t retS(doxaTerm *out, const std::string &v) { return doxa_unify(out, stringTerm(v)); }
@@ -174,6 +183,13 @@ DOXA_FN doxa_str_append(doxaTerm **a) {
   r.reserve(n + m);
   r.append(S(a[0]), n).append(S(a[1]), m);
   return doxa_unify(a[2], doxa_string_n(r.data(), r.size()));
+}
+// The string primitives that are declared foreign native (lib/builtin.doxa) have
+// two entries: f takes terms, f_n machine numbers and gives its results through
+// pointers (see PredDecl::ForeignNative). Compiled code calls f_n where it can.
+DOXA_FN doxa_str_length_n(doxaTerm *s, int64_t *n) {
+  *n = (int64_t)SV(s).size();
+  return 1;
 }
 DOXA_FN doxa_str_length(doxaTerm **a) { return retI(a[1], (int64_t)SL(a[0])); }
 DOXA_FN doxa_int_to_string(doxaTerm **a) { return retS(a[1], std::to_string(I(a[0]))); }
@@ -450,33 +466,54 @@ DOXA_FN doxa_str_trim(doxaTerm **a) {
   size_t i = s.find_first_not_of(ws);
   return retS(a[1], i == std::string::npos ? "" : s.substr(i, s.find_last_not_of(ws) - i + 1));
 }
-DOXA_FN doxa_str_index(doxaTerm **a) {
-  const char *s = S(a[1]), *p = strstr(s, S(a[0]));
-  return p && retI(a[2], p - s);
-}
 // string_index_from Sub S From I: the first Sub in S that starts at From or after
-DOXA_FN doxa_str_index_from(doxaTerm **a) {
-  std::string_view sub(S(a[0]), SL(a[0])), s(S(a[1]), SL(a[1]));
-  int64_t from = std::max<int64_t>(I(a[2]), 0);
+DOXA_FN doxa_str_index_from_n(doxaTerm *sub, doxaTerm *str, int64_t from, int64_t *at) {
+  std::string_view b = SV(sub), s = SV(str);
+  from = std::max<int64_t>(from, 0);
   if (from > (int64_t)s.size()) {
     return 0;
   }
-  size_t p = s.find(sub, (size_t)from);
-  return p != std::string_view::npos && retI(a[3], (int64_t)p);
+  size_t p = s.find(b, (size_t)from);
+  if (p == std::string_view::npos) {
+    return 0;
+  }
+  *at = (int64_t)p;
+  return 1;
+}
+DOXA_FN doxa_str_index_from(doxaTerm **a) {
+  int64_t p;
+  return doxa_str_index_from_n(a[0], a[1], I(a[2]), &p) && retI(a[3], p);
+}
+DOXA_FN doxa_str_index_n(doxaTerm *sub, doxaTerm *s, int64_t *at) { return doxa_str_index_from_n(sub, s, 0, at); }
+DOXA_FN doxa_str_index(doxaTerm **a) {
+  int64_t p;
+  return doxa_str_index_n(a[0], a[1], &p) && retI(a[2], p);
 }
 // substring S From N: without copying S, which may be long
+DOXA_FN doxa_str_sub_n(doxaTerm *s, int64_t from, int64_t n, doxaTerm **out) {
+  std::string_view v = SV(s);
+  int64_t len = (int64_t)v.size();
+  from = std::max<int64_t>(from, 0), n = std::max<int64_t>(n, 0);
+  *out = from >= len ? doxa_string_n("", 0) : doxa_string_n(v.data() + from, (size_t)std::min(n, len - from));
+  return 1;
+}
 DOXA_FN doxa_str_sub(doxaTerm **a) {
-  int64_t len = (int64_t)SL(a[0]);
-  int64_t from = std::max<int64_t>(I(a[1]), 0), n = std::max<int64_t>(I(a[2]), 0);
-  if (from >= len) {
-    return doxa_unify(a[3], doxa_string_n("", 0));
-  }
-  return doxa_unify(a[3], doxa_string_n(S(a[0]) + from, (size_t)std::min(n, len - from)));
+  doxaTerm *r;
+  doxa_str_sub_n(a[0], I(a[1]), I(a[2]), &r);
+  return doxa_unify(a[3], r);
 }
 // byte_at S I B: the byte at position I (0-255); fails if there is none
+DOXA_FN doxa_str_byte_n(doxaTerm *s, int64_t i, int64_t *b) {
+  std::string_view v = SV(s);
+  if ((uint64_t)i >= v.size()) {
+    return 0;
+  }
+  *b = (unsigned char)v[(size_t)i];
+  return 1;
+}
 DOXA_FN doxa_str_byte(doxaTerm **a) {
-  int64_t i = I(a[1]);
-  return i >= 0 && i < (int64_t)SL(a[0]) && retI(a[2], (unsigned char)S(a[0])[i]);
+  int64_t b;
+  return doxa_str_byte_n(a[0], I(a[1]), &b) && retI(a[2], b);
 }
 // string_to_codes S: the Unicode code points of S, read as UTF-8; a byte that
 // does not belong to a character is read as U+FFFD

@@ -2131,7 +2131,7 @@ row. Files from government offices are often in Latin-1 or Windows-1252:
 A string knows its length, so `byte_at S I B`, `substring` and
 `string_index_from Sub S From I` take the same time at the start of a text of
 megabytes as at its end. A parser of one's own can walk through a text a byte at
-a time: 2.3 MB in about 0.2 s. `string_to_codes` and `codes_to_string` convert
+a time: 2.3 MB in about 6 ms. `string_to_codes` and `codes_to_string` convert
 between a string and its Unicode code points. See the reference, §14.0 and §14.6.
 
 ---

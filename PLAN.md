@@ -49,6 +49,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Input, files, string splitting, program arguments | done (`builtin`; `doxac/tests/files.doxa`) |
 | Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `doxac/tests/faults.doxa`, `network.doxa`, `data.doxa`) |
 | Strings that know their length (`byte_at`, `string_index_from`, code points, `to_utf8`); HTTP/1.1 client over TCP and TLS; CSV (RFC 4180, UTF-8, Latin-1, Windows-1252) | done 2026-12-22 (`doxac/runtime/net.cpp`, `csv.cpp`; `http`, `csv`; `doxac/tests/text.doxa`, `http_client.doxa`); a scan of 2.3 MB a byte at a time went from 160 s to 0.2 s |
+| `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`doxac/src/codegen/codegen.cpp` `foreignNative`, `doxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |

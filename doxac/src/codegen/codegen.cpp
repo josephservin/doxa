@@ -1204,7 +1204,8 @@ public:
   // ---- calls of native entries ---------------------------------------------------
 
   Native *nativeFor(const GoalP &G) {
-    if (Dbg || G->K != Goal::Call || !G->Pred || !G->Pred->Foreign.empty() || !isInline(G)) {
+    if (Dbg || G->K != Goal::Call || !G->Pred || (!G->Pred->Foreign.empty() && !G->Pred->ForeignNative) ||
+        !isInline(G)) {
       return nullptr;
     }
     Native *N = NativeFor(G->Pred, G->ModeIx);
@@ -2111,6 +2112,7 @@ public:
   std::map<std::pair<const PredDecl *, int>, Function *> Cps, Direct, TailFns;
 
   std::map<std::pair<const PredDecl *, int>, Native> Natives;
+  std::map<std::pair<const PredDecl *, int>, Native> ForeignNatives; // foreign native
   std::vector<Constant *> Traced; // -g: the doxaTraceInfo of every predicate
 
   explicit Generator(Program &P) : Prog(P) {}
@@ -2286,9 +2288,13 @@ public:
     G.CpsOf = [this](const PredDecl *Q, int M) { return cpsOf(Q, M); };
     G.DirectOf = [this](const PredDecl *Q, int M) { return directOf(Q, M); };
     G.TailOf = [this](const PredDecl *Q, int M) { return tailOf(Q, M); };
-    G.NativeFor = [this](const PredDecl *Q, int M) {
+    G.NativeFor = [this](const PredDecl *Q, int M) -> Native * {
       auto It = Natives.find({Q, M});
-      return It == Natives.end() ? nullptr : &It->second;
+      if (It != Natives.end()) {
+        return &It->second;
+      }
+      auto Fo = ForeignNatives.find({Q, M});
+      return Fo == ForeignNatives.end() ? nullptr : &Fo->second;
     };
   }
 
@@ -2339,6 +2345,80 @@ public:
     };
     N.N = N.Outs.empty() ? nullptr : Make(true);
     N.B = Make(false);
+  }
+
+  // A foreign native predicate (PredDecl::ForeignNative) gets native entries
+  // that call its symbol with the suffix _n:
+  //   int32_t f_n(in..., out *...)
+  // where a number is a machine number and every other value a term. $n
+  // returns the results, $b unifies them with its arguments. Both are inlined,
+  // so a call is a call of f_n, with no term made for a number.
+  void foreignNative(PredDecl &P) {
+    if (Dbg || !P.ForeignNative) {
+      return;
+    }
+    const ProcMode &PM = P.Modes[0];
+    Native N;
+    std::vector<llvm::Type *> Cs;
+    for (size_t I = 0; I < P.arity(); ++I) {
+      char K = numKind(P.ArgTypes[I]);
+      N.Kind.push_back(K ? K : 'T');
+      N.In.push_back(PM.Args[I].In ? K : 0);
+      if (!PM.Args[I].In) {
+        N.Outs.push_back((int)I);
+      }
+      Cs.push_back(PM.Args[I].In ? numTy(N.Kind[I]) : (llvm::Type *)ptrTy());
+    }
+    FunctionCallee C = TheModule->getOrInsertFunction(P.Foreign + "_n", FunctionType::get(i32Ty(), Cs, false));
+    declareNative(P, PM.Index, N);
+    for (Function *F : {N.N, N.B}) {
+      if (!F) {
+        continue;
+      }
+      bool Return = F == N.N;
+      F->addFnAttr(Attribute::AlwaysInline);
+      Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
+      std::vector<Value *> Vs;
+      std::vector<std::pair<int, Value *>> Outs; // argument, its slot
+      auto Arg = F->arg_begin();
+      for (size_t I = 0; I < P.arity(); ++I) {
+        if (PM.Args[I].In) {
+          Vs.push_back(&*Arg++);
+          continue;
+        }
+        Value *Slot = Builder.CreateAlloca(numTy(N.Kind[I]));
+        Vs.push_back(Slot);
+        Outs.push_back({(int)I, Slot});
+        if (!Return) {
+          ++Arg;
+        }
+      }
+      Value *Status = Builder.CreateCall(C, Vs);
+      if (Return) {
+        Value *R = Builder.CreateInsertValue(PoisonValue::get(F->getReturnType()), Status, 0);
+        for (size_t J = 0; J < Outs.size(); ++J) {
+          Value *V = Builder.CreateLoad(numTy(N.Kind[Outs[J].first]), Outs[J].second);
+          R = Builder.CreateInsertValue(R, V, (unsigned)J + 1);
+        }
+        Builder.CreateRet(R);
+        continue;
+      }
+      BasicBlock *Fail = BasicBlock::Create(TheContext, "fail", F);
+      for (auto &O : Outs) {
+        BasicBlock *Ok = BasicBlock::Create(TheContext, "ok", F);
+        Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(0)), Fail, Ok);
+        Builder.SetInsertPoint(Ok);
+        char K = N.Kind[O.first];
+        Value *V = Builder.CreateLoad(numTy(K), O.second);
+        Value *T = K == 'I' ? Builder.CreateCall(rt("doxa_int"), {V})
+                 : K == 'F' ? Builder.CreateCall(rt("doxa_float"), {V}) : V;
+        Status = Builder.CreateCall(rt("doxa_unify"), {F->getArg((unsigned)O.first), T});
+      }
+      Builder.CreateRet(Status);
+      Builder.SetInsertPoint(Fail);
+      Builder.CreateRet(i32c(0));
+    }
+    ForeignNatives[{&P, PM.Index}] = N;
   }
 
   // An argument for which every clause has another constructor, or -1
@@ -2610,6 +2690,7 @@ public:
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         findNatives(*P);
+        foreignNative(*P);
       }
     }
     defineNatives();

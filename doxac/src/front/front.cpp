@@ -941,8 +941,14 @@ public:
     M->ModeDecls.push_back(MD);
   }
 
-  // foreign "symbol" name [(in, out, ...)] [det] : type.
+  // foreign [native] "symbol" name [(in, out, ...)] [det] : type.
+  // native: the symbol takes numbers as numbers (see PredDecl::ForeignNative)
   void foreignDecl(int Line) {
+    bool Native = false;
+    if (R.cur().Kind == tok_name && R.cur().Text == "native") {
+      Native = true;
+      R.advance();
+    }
     if (R.cur().Kind != tok_string) {
       error(Line, "foreign expects the runtime symbol as a string");
       R.skipToEnd();
@@ -1004,7 +1010,13 @@ public:
       }
       HasModes = true;
     }
-    addPred(N, Ty, Line, Sym, Modes, D, HasModes);
+    PredDecl *P = addPred(N, Ty, Line, Sym, Modes, D, HasModes);
+    if (P && Native) {
+      if (Ty->K != Type::Func && Ty->K != Type::Pred) {
+        error(Line, "foreign native " + N + ": expected a predicate or a function");
+      }
+      P->ForeignNative = true;
+    }
   }
 
   // ---- agent blocks ----------------------------------------------------------

@@ -9,6 +9,14 @@
 8
 "no comma after 6"
 11
+-- results given in advance, and as values
+"a is 97"
+"a is not 98"
+"c is 99"
+"b at 1"
+"b"
+[97, 98, 99]
+[0, 1, 4]
 -- code points
 [97, 241, 105, 108, 44, 32, 99, 97, 102, 233]
 "añil, café"
