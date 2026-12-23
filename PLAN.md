@@ -63,6 +63,34 @@ The previous version of Doxa is archived in
 
 ## Later
 
+- **Doxa code as fast as C++ for text, CSV and HTTP** (from 2026-12-23; the
+  measure is `doxac/tests/csv_doxa.doxa`, a CSV reader in Doxa checked against
+  the one in C++: run it with the argument `bench`). Most important first:
+  1. *Done (2026-12-23):* faster calls to small foreign functions: `foreign
+     native` (reference §4); a `byte_at` loop went from 78 to 2.4 ns a byte.
+     Remaining: inline `byte_at`, `size` and `string_index_from` as a load with
+     a bounds check, with no call.
+  2. No backtracking state for if-then-else in deterministic loops: check whether
+     `(B = 34 -> ... ; ...)` in a deterministic predicate still records a choice
+     point and trail entries (`doxa_mark`, `doxa_undo` show in profiles), and
+     remove them where they are not needed.
+  3. Strings that can hold a zero byte. Strings know their length, so the storage
+     is nearly ready, but the runtime and the foreign functions still assume
+     NUL-terminated C strings (`strlen`, C APIs). A `bytes` type, or an audit that
+     makes strings safe for any byte. CSV does not need it; HTTP in Doxa does
+     (gzip bodies, images, Protobuf).
+  4. Small library pieces, in Doxa once 1 exists: parse an integer or a hex number
+     from a slice without copying it; lowercase; character classes; a string
+     builder (or `concat` of a list of slices, which is linear already).
+  5. Found by the CSV comparison (Doxa 4–10 times slower than C++, 2026-12-23):
+     - building a list front to back (`Rows = Row :: More, recurse ... More`)
+       makes a variable for each tail, binds it and trails it: give the call the
+       address of the hole instead (destination passing), so a cons is one cell;
+     - the collector's marking is half of the time: every collection marks all
+       that the parse has built so far. A young generation, or not counting the
+       bound variables of item 5's first point, would cut it;
+     - `currentWorker()` and thread-local lookups in `heapAlloc` and the trail are
+       about 10% of the time: pass the worker, or cache it.
 - The rest of the chapter's programme, as Doxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);

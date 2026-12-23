@@ -16,7 +16,7 @@ kind response ::= response int (list (pair string string)) string.
 foreign "doxa_http" http_exchange (in, in, in, in, in, in, out, out, out) semidet :
     string -> string -> list (pair string string) -> string -> string -> int ->
     int -> list (pair string string) -> string -> o.
-foreign "doxa_io_fail" io_fail (in) semidet : string -> o.
+foreign "doxa_io_fail" io_fail (in) failure : string -> o.
 
 -- http_get Url R: GET; any status (404 too) is a response
 type http_get  string -> response -> o.
