@@ -1,6 +1,6 @@
 -- Strings walked by position, Unicode code points, other encodings, and CSV
 module text.
-accumulate lists, csv.
+accumulate lists, arrays, csv.
 
 type say  A -> o.
 say X :- write X, nl.
@@ -56,6 +56,13 @@ main :-
     csv_rows "name,age,quote\n\"Post, J.\",41,\"he said \"\"mine\"\"\"\r\nPierson,37,\"two\nlines\"\n\n,,\nlast,1," R1,
     show_rows R1,
     csv_rows_with ";" "utf8" "a;b\n1;2" R2, say R2,
+    -- the same rows as arrays
+    csv_table "x,\"y,z\"\n\n1,2,\r\n" Tab, say (array_size Tab),
+    forall (member I [0, 1]) (get_array I Tab Row, array_to_list Row L, say L),
+    (csv_table "\"open" _ -> say "?" ; io_error ET, say ET),
+    copies 3000 "a,\"b\nc\",d\n" TPs, TBig = concat TPs, csv_rows TBig TR, csv_table TBig TT,
+    map (Ro\ Ar\ list_to_array Ro Ar) TR TRA, list_to_array TRA TA,
+    (TA = TT -> say "table = rows" ; say "table differs"),
     (csv_rows "a,\"open\nb" _ -> say "yes" ; io_error E1, say E1),
     csv_rows "" R3, say R3,
     say (rows_to_csv R1),

@@ -93,17 +93,15 @@ static char delimiter(doxaTerm *t, const char *who) {
   return d[0];
 }
 
-// csv_rows_with Delim Encoding Text Rows; fails if a quoted field is not
-// closed, and io_error says where
-extern "C" int32_t doxa_csv_read(doxaTerm **a) {
-  char delim = delimiter(a[0], "csv_rows_with");
-  std::string text = toUtf8(view(a[2], "csv_rows_with"), std::string(view(a[1], "csv_rows_with")));
+using Rows = std::vector<std::vector<std::string>>;
+
+// The records of text; false (and io_error) if a quoted field is not closed
+static bool parseCsv(char delim, const std::string &text, Rows &rows) {
   const char *s = text.data();
   size_t n = text.size(), i = 0;
   int64_t line = 1;
   // the fields are made into strings as the records end, so that the vectors of
   // strings never hold terms across an allocation that might collect them
-  std::vector<std::vector<std::string>> rows;
   std::vector<std::string> row;
   std::string field;
   auto endLine = [&](size_t &k) { // at a line break: skip it
@@ -122,7 +120,8 @@ extern "C" int32_t doxa_csv_read(doxaTerm **a) {
       for (;;) {
         const char *q = (const char *)memchr(s + i, '"', n - i);
         if (!q) {
-          return ioFail("csv: line " + std::to_string(from) + ": a quoted field is not closed");
+          ioFail("csv: line " + std::to_string(from) + ": a quoted field is not closed");
+          return false;
         }
         size_t j = (size_t)(q - s);
         for (size_t k = i; k < j; ++k) { // line breaks inside the field
@@ -169,6 +168,18 @@ extern "C" int32_t doxa_csv_read(doxaTerm **a) {
   if (!row.empty()) {
     rows.push_back(std::move(row));
   }
+  return true;
+}
+
+// csv_rows_with Delim Encoding Text Rows; fails if a quoted field is not
+// closed, and io_error says where
+extern "C" int32_t doxa_csv_read(doxaTerm **a) {
+  char delim = delimiter(a[0], "csv_rows_with");
+  std::string text = toUtf8(view(a[2], "csv_rows_with"), std::string(view(a[1], "csv_rows_with")));
+  Rows rows;
+  if (!parseCsv(delim, text, rows)) {
+    return 0;
+  }
   doxaVec rs;
   rs.reserve(rows.size());
   for (auto &r : rows) {
@@ -180,6 +191,28 @@ extern "C" int32_t doxa_csv_read(doxaTerm **a) {
     rs.push_back(doxa_list(fs));
   }
   return doxa_unify(a[3], doxa_list(rs));
+}
+
+// csv_table_with Delim Encoding Text Table: the same as an array of arrays,
+// which the collector follows node by node, not field by field
+extern "C" int32_t doxa_csv_table(doxaTerm **a) {
+  char delim = delimiter(a[0], "csv_table_with");
+  std::string text = toUtf8(view(a[2], "csv_table_with"), std::string(view(a[1], "csv_table_with")));
+  Rows rows;
+  if (!parseCsv(delim, text, rows)) {
+    return 0;
+  }
+  doxaVec rs;
+  rs.reserve(rows.size());
+  for (auto &r : rows) {
+    doxaVec fs;
+    fs.reserve(r.size());
+    for (auto &f : r) {
+      fs.push_back(stringTerm(f));
+    }
+    rs.push_back(arrayOfItems(std::move(fs)));
+  }
+  return doxa_unify(a[3], arrayOfItems(std::move(rs)));
 }
 
 // ---------------------------------------------------------------------------

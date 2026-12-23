@@ -97,6 +97,38 @@ The previous version of Doxa is archived in
        bound variables of item 5's first point, would cut it;
      - `currentWorker()` and thread-local lookups in `heapAlloc` and the trail are
        about 10% of the time: pass the worker, or cache it.
+  6. Bulk data laid out flat, as close to C as possible (decided 2026-12-23: the
+     aim is speed, not the design of another language; the terms of beliefs,
+     plans, norms and messages stay as they are). Cheapest first:
+     1. *Done (2026-12-23):* flat containers in the library: `csv_table` gives
+        `array (array string)` (the `arrays` module). For 262,144 rows: 195 to
+        142 MB live, a collection 31 to 18 ms, reading 5–20% faster. The rest is
+        the fields: a string is a cell of 32 bytes and a copy of its bytes, so
+        2 is the next step; a small array also costs a cell for its size and one
+        for its shift (small numbers could be shared, preallocated);
+     2. substrings that share the bytes of their string (no copy); a
+        `copy_string` lets a small piece go of a large text. Needs item 3 first:
+        a slice ends without a null byte, so every use of a string must go by
+        its length;
+     3. compact lists in the runtime: a list built at once (by a foreign
+        function) is one block that `X :: Xs` takes apart like cells. Invisible
+        to programs, but unification, matching, comparison, printing, the
+        collector and the codec must all know it.
+     Lessons from D, whose collector is like ours (mark and sweep, not moving,
+     not generational) and whose programs still come close to C, by allocating
+     less (2026-12-23):
+     - slices with interior pointers: the collector must keep a block alive for a
+       pointer into its middle (check `heapIsLive` and marking before 2);
+     - blocks without pointers are not scanned: done already (`H_DATA`);
+     - values that are not boxed: every `int` in a term is a cell of 32 bytes
+       now (an array of a row pays two); small numbers could be tagged in the
+       pointer, or shared and preallocated;
+     - arenas: the short-lived data of a parse or of a process in a region that
+       is freed at once, the collector looking only at what is still referred to;
+     - a hint before a bulk load: let the threshold grow ahead of it, instead of
+       collecting several times while the data piles up;
+     - parallel marking: a collection already stops every worker; they could
+       share the marking instead of waiting.
 - The rest of the chapter's programme, as Doxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);

@@ -263,6 +263,8 @@ static doxaTerm *arrayPut(doxaTerm *n, int64_t shift, int64_t i, doxaTerm *x) {
   return arrayNode(xs.data(), xs.size());
 }
 
+doxaTerm *arrayOfItems(doxaVec items) { return arrayFrom(std::move(items)); }
+
 DOXA_FN doxa_array_from_list(doxaTerm **a) {
   doxaVec xs;
   if (!listToVector(a[0], xs)) {

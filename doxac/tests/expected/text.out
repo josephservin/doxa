@@ -32,6 +32,11 @@
 ["", "", ""]
 ["last", "1", ""]
 [["a", "b"], ["1", "2"]]
+2
+["x", "y,z"]
+["1", "2", ""]
+"csv: line 1: a quoted field is not closed"
+"table = rows"
 "csv: line 1: a quoted field is not closed"
 []
 "name,age,quote\n\"Post, J.\",41,\"he said \"\"mine\"\"\"\nPierson,37,\"two\nlines\"\n,,\nlast,1,\n"

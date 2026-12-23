@@ -4,7 +4,7 @@
 -- (written twice); records end with LF, CR LF or CR; an empty line is no
 -- record. The parsing is done by the runtime (runtime/csv.cpp).
 module csv.
-accumulate lists.
+accumulate lists, arrays.
 
 -- csv_rows_with Delim Encoding Text Rows: Delim is one byte ("," ";" "\t" ...),
 -- Encoding is "utf8", "latin1" or "cp1252" (Windows-1252); the fields are UTF-8.
@@ -12,6 +12,11 @@ accumulate lists.
 foreign "doxa_csv_read" csv_rows_with (in, in, in, out) semidet : string -> string -> string -> list (list string) -> o.
 -- rows_to_csv_with Delim Rows: the text; a field is quoted when it must be
 foreign "doxa_csv_write" rows_to_csv_with : string -> list (list string) -> string.
+
+-- csv_table_with Delim Encoding Text Table: the same rows as an array of
+-- arrays (module arrays): for large files, since it takes far less memory and
+-- far less of the collector's time than lists
+foreign "doxa_csv_table" csv_table_with (in, in, in, out) semidet : string -> string -> string -> array (array string) -> o.
 
 -- csv_rows Text Rows: commas, UTF-8
 type csv_rows  string -> list (list string) -> o.
@@ -22,6 +27,12 @@ type read_csv       string -> list (list string) -> o.
 type read_csv_with  string -> string -> string -> list (list string) -> o.
 read_csv F Rows :- read_file F T, csv_rows T Rows.
 read_csv_with D E F Rows :- read_file F T, csv_rows_with D E T Rows.
+
+-- csv_table Text Table, read_csv_table File Table: commas, UTF-8
+type csv_table       string -> array (array string) -> o.
+type read_csv_table  string -> array (array string) -> o.
+csv_table T Tab :- csv_table_with "," "utf8" T Tab.
+read_csv_table F Tab :- read_file F T, csv_table T Tab.
 
 func rows_to_csv  list (list string) -> string.
 rows_to_csv Rows = rows_to_csv_with "," Rows.
