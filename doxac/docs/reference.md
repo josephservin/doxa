@@ -146,8 +146,8 @@ of the file follows it. Elsewhere `.` is part of a symbol, as in `1.5`.
   - `spawn bang tau stop`
   - `some check`
 - Only inside the corresponding blocks (context-sensitive):
-  - agent and template blocks: `believe unknown action pre post desire when derived intend by promotes demotes prefer receives uses on method steps moment obeys`;
-  - system blocks, and norm items in agent blocks: `system norm obliges permits forbids does upon under basic precedence anyone`;
+  - agent and template blocks: `believe unknown action pre post desire when worth derived intend by promotes demotes prefer receives uses on method steps moment obeys`;
+  - system blocks, and norm items in agent blocks: `system norm obliges permits forbids does within after upon costing under basic precedence anyone`;
   - model blocks: `model state extends knows sees same holds at in nominal formula and or implies box dia single top bot`.
 
 ## 3. Modules
@@ -564,8 +564,8 @@ template Name : PropType [receives MsgType] [uses ...] { item. ... }
 | `believe p, not q, r = 0.8` | beliefs with a certainty in [-1, 1]: `p` is 1.0, `not q` is -1.0 |
 | `unknown p, q` | certainty 0.0 |
 | `action a pre c1, not c2 post e1, not e2, e3 = 0.5` | an action: preconditions and effects (certainties after the action) |
-| `desire d [when F]` | an active desire, satisfied when the formula `F` holds |
-| `derived d when F` | a desire held only after `adopt(d, K, K1)` |
+| `desire d [when F] [worth n]` | an active desire, satisfied when the formula `F` holds; reaching it is worth `n` > 0 to the agent (0 if not said), which `best_plans` weighs against the cost of the norms a plan breaks (§14) |
+| `derived d when F [worth n]` | a desire held only after `adopt(d, K, K1)` |
 | `d promotes v [by w]`, `d demotes v [by w]` | satisfying `d` promotes or demotes the value `v` (default weight 1.0) |
 | `prefer v1 > v2 > v3` | the agent as an audience: a strict order on values; several `prefer` items add chains |
 | `intend d [by [a1, a2]]` | an initial intention, optionally with a plan |
@@ -611,7 +611,7 @@ The knowledge `K` is the term `agent(Name, W, A, D, V, Prefs, I)`:
 
 - `W`: the beliefs;
 - `A`: the actions;
-- `D`: the desires;
+- `D`: the desires, `desire(Name, Goal, Status, Worth)`;
 - `V`: the value links;
 - `Prefs`: the preference chains;
 - `I`: the intentions.
@@ -657,7 +657,7 @@ system livingston_law : fact {
 | Item | Meaning |
 |---|---|
 | `basic n` | a basic norm (*Grundnorm*): presupposed, not derived |
-| `norm n M T [when C] [upon d1, …] [under n1, …]` | the norm `n`, with modality `M` ∈ {`obliges`, `permits`, `forbids`}, applies to the target `T` when the formula `C` holds; with `upon`, only once one of the norms `d1`, … has been broken (a sanction; target `upon(["d1", …], T)`); it derives its validity from `n1`, … |
+| `norm n M T [when C] [upon d1, …] [costing c] [under n1, …]` | the norm `n`, with modality `M` ∈ {`obliges`, `permits`, `forbids`}, applies to the target `T` when the formula `C` holds; with `upon`, only once one of the norms `d1`, … has been broken (a sanction; target `upon(["d1", …], T)`); breaking it costs `c` ≥ 0 (0 if not said; a permission cannot be broken); it derives its validity from `n1`, … |
 | `precedence n1 > n2 > …` | `n1` ranks above `n2`; precedence is closed reflexively and transitively |
 
 The target of a norm is either:
@@ -670,6 +670,8 @@ The target of a norm is either:
   `after`, the time starts with the period; without `within`, it lasts to its
   end. Only `obliges` and `forbids` take a deadline, and `a` and `c` are names of
   actions (target `timed("c", "a", n)`, with `""` and 0 for what is left out).
+
+A norm is the term `norm(Id, System, Addressees, Modality, Target, Condition, Cost)`.
 
 `under` may name a norm of another system. This creates a normative
 connection between systems: `keeble` in `english` is valid `under
@@ -1285,6 +1287,10 @@ and its beliefs `W`:
 | `now_agent(C, K1)`, `did(A, C, C1)`, `done_in(Events, Done)` | the agent after its conduct; one more action recorded; the actions in the events of `pursue` |
 | `delicts(O, C, Ids)` | the norms the agent of `C` has broken: `breaches` in its period, and `violations` in what it believes now |
 | `sanctions(O, Cs, O1, Ds)` | `O1` is `O` with the sanctions that the conducts `Cs` call for in force; `Ds` are `due(Sanction, Offender, Delict)`. A sanction not applied is a delict in its turn |
+| `weigh(O, K, Plan, Out)` | `Out = outcome(Plan, Reached, Broken, Utility)`: the active desires whose goal holds before or after one of the actions, the norms the plan breaks (`delicts`, with the period ending with the plan) paired with how many times (each broken instance of a norm with a deadline counts), and the worth of what it reaches less the cost of what it breaks (Shams et al., 2017, Eq. 19) |
+| `plans(O, K, N, Os)`, `best_plans(O, K, N, Os)` | the plans of at most `N` actions (whose preconditions hold when they are done) that reach a desire, weighed; those with the greatest utility, the shortest of them. A norm is not a barrier: the agent may break it when what it gains is worth more |
+| `choose(O, K, N, Out)` | the first of `best_plans` |
+| `cost_of(O, N, C)`, `worth_of(K, D, V)` | what breaking the norm `N` costs; what reaching the desire `D` is worth to `K` |
 | `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
 | `satisfiable(Fs)`, `equivalent(F, G)` | the formulas can all be true; are true in the same cases |
 

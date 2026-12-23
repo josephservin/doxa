@@ -17,14 +17,14 @@ agent court : fact {
 func norms  list (norm fact).
 norms = [
     -- the courts may decide cases (it authorises the norms they apply)
-    norm("reception", "new_york", ["court"], permitted, to_do("decide"), all_of([])),
+    norm("reception", "new_york", ["court"], permitted, to_do("decide"), all_of([]), 0),
     -- Roman law (Justinian): without possession there is no ownership
-    norm("occupancy", "roman", [], obliged, to_be(lit(ownership, -1.0)), lit(possession, -1.0)),
+    norm("occupancy", "roman", [], obliged, to_be(lit(ownership, -1.0)), lit(possession, -1.0), 0),
     -- the custom of hunters: pursuit gives ownership
-    norm("hunters_custom", "custom", [], obliged, to_be(lit(ownership, 1.0)), lit(pursuit, 1.0)),
+    norm("hunters_custom", "custom", [], obliged, to_be(lit(ownership, 1.0)), lit(pursuit, 1.0), 0),
     -- malicious interference is forbidden to Pierson
-    norm("no_interference", "common_law", ["pierson"], forbidden, to_do("interfere"), lit(malice, 1.0)),
-    norm("free_hunting", "common_law", [], permitted, to_do("hunt"), all_of([]))
+    norm("no_interference", "common_law", ["pierson"], forbidden, to_do("interfere"), lit(malice, 1.0), 0),
+    norm("free_hunting", "common_law", [], permitted, to_do("hunt"), all_of([]), 0)
 ].
 
 func basics  list (pair string string).

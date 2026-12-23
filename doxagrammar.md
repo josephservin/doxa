@@ -97,8 +97,8 @@ end             ::= '.' ( whitespace | comment | eof )
 - **Module and Type Declarations:** `module`, `accumulate`, `import`, `kind`, `type`, `func`, `typeabbrev`, `foreign`.
 - **Logic & Quantifiers:** `pi`, `sigma`, `nu`, `not`, `forall`, `once`, `if`, `then`, `else`, `is`, `true`, `fail`.
 - **Processes (π-calculus):** `spawn`, `bang`, `tau`, `stop`.
-- **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
-- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `within`, `after`, `upon`, `under`, `basic`, `precedence`.
+- **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `worth`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
+- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `within`, `after`, `upon`, `costing`, `under`, `basic`, `precedence`.
 - **Model blocks (context-sensitive):** `model`, `state`, `extends`, `knows`, `sees`, `same`, `holds`, `at`, `in`, `nominal`, `formula`, `and`, `or`, `implies`, `box`, `dia`, `single`.
 - **Nominals (everywhere):** `@`. `@a` is the nominal `a`, and `@a(F)` is the satisfaction operator of hybrid logic (§4).
 - **Goal Formulas:** `some`, `check`.
@@ -399,6 +399,7 @@ Further operators active only inside blocks:
 |---|---|---|---|
 | 1170 | `xfx` | `steps` | agent blocks: `method T N steps S1, S2` |
 | 1165 | `xfx` | `under` | agent and system blocks: `norm ... under N` |
+| 1163 | `xfx` | `costing`, `worth` | agent and system blocks: `norm ... costing C`; agent blocks: `desire D when F worth V` |
 | 1162 | `xfx` | `upon` | agent and system blocks: `norm ... upon N` (a sanction) |
 | 1155 | `fx` (prefix) | `method`, `moment`, `norm` | agent and system blocks |
 | 1150 | `fy` (prefix) | `basic`, `precedence`, `obeys` | agent and system blocks |
@@ -434,8 +435,8 @@ agentblock  ::= ( 'agent' | 'template' ) name ':' typeexpr
 agentitem   ::= 'believe' belief { ',' belief }
             |   'unknown' term { ',' term }
             |   'action' name [ 'pre' conds ] [ 'post' effects ]
-            |   'desire' name [ 'when' formula ]
-            |   'derived' name 'when' formula
+            |   'desire' name [ 'when' formula ] [ 'worth' integer ]
+            |   'derived' name 'when' formula [ 'worth' integer ]
             |   'intend' name [ 'by' list ]
             |   name 'promotes' name [ 'by' real ]
             |   name 'demotes'  name [ 'by' real ]
@@ -481,8 +482,8 @@ formula     ::= cond
   Declares epistemic uncertainty (certainty = `0.0`).
 - `action A pre Pre post Post`:
   Defines action `A` requiring preconditions `Pre` and asserting postcondition effects `Post`.
-- `desire D when F`:
-  Defines active desire `D` satisfied when goal formula `F` holds.
+- `desire D when F worth V`:
+  Defines active desire `D` satisfied when goal formula `F` holds. Reaching it is worth `V` > 0 to the agent (0 when `worth` is left out); see `best_plans`, module `kelsen`.
 - `derived D when F`:
   Defines a derived desire that becomes active only once explicitly adopted via `adopt(D, K, K1)`.
 - `intend D by [A1, A2]`:
@@ -510,7 +511,7 @@ systemblock ::= 'system' name ':' typeexpr '{' { normitem '.' } '}'
 normitem    ::= 'basic' name { ',' name }
             |   'precedence' name '>' name { '>' name }
             |   'norm' name modality target [ 'when' formula ] [ 'upon' name { ',' name } ]
-                [ 'under' name { ',' name } ]
+                [ 'costing' integer ] [ 'under' name { ',' name } ]
 
 modality    ::= 'obliges' | 'permits' | 'forbids'
 target      ::= formula                         -- ought-to-be (addressed to everyone)
@@ -526,6 +527,7 @@ addressees  ::= name | '[' name { ',' name } ']' | 'anyone'
 - `basic N`: a basic norm (*Grundnorm*) of the system, presupposed and not derived.
 - `norm N M T when C under A`: the norm `N` obliges, permits or forbids `T` when `C` holds; it derives its validity from the norm `A`, which may belong to another system (a normative connection).
 - `norm N M Who does A within K after C`: a norm with a deadline (after Shams et al., 2017). Each time `C` is done, `A` is obliged (`obliges`) or forbidden (`forbids`) in the next `K` actions; without `after`, from the beginning of the period; without `within`, to its end. The time of an action is its place in the agent's course of conduct (`instances`, module `kelsen`). A permission has no deadline.
+- `norm N M T costing C`: breaking the norm costs `C` ≥ 0 (0 when left out); only obligations and prohibitions can be broken. The norms do not stop an agent from breaking them: `best_plans` (module `kelsen`, after Shams et al., 2017, Eq. 19) weighs the worth of the desires a plan reaches against the cost of the norms it breaks, and a plan that breaks a norm is still a delict.
 - `norm N M T upon D1, D2`: a sanction. The norm applies only once one of the norms `D1`, `D2` (of the module, not basic norms) has been broken (`sanctions`, module `kelsen`).
 - `precedence N1 > N2`: `N1` ranks above `N2`. Precedence is closed reflexively and transitively.
 
@@ -649,6 +651,7 @@ The underlying state `K` has kind `agent T`:
 ```prolog
 agent(Name, Beliefs, Actions, Desires, Values, Preferences, Intentions)
 ```
+where a desire is `desire(Name, Goal, Status, Worth)`.
 
 The message loop spawned by `serve_agent` executes:
 ```prolog

@@ -21,7 +21,7 @@
 --
 --   lorder(Norms, Precedence, Links, BasicNorms)
 --
---   Norms       norm(Id, System, Addressees, Modality, Target, Condition)
+--   Norms       norm(Id, System, Addressees, Modality, Target, Condition, Cost)
 --               ([] addressees: everyone); the target is an action (to_do,
 --               ought-to-do), a formula of actions (to_act: "a or b", "not a")
 --               or a state of affairs (to_be, ought-to-be); the norm applies
@@ -48,7 +48,7 @@ kind deontic ::= obliged | permitted | forbidden.
 kind target P ::= to_do string | to_act (formula string) | to_be (formula P)
                  | upon (list string) (target P)    -- a sanction: see Sanctions
                  | timed string string int.         -- with a deadline: see Norms with a deadline
-kind norm P ::= norm string string (list string) deontic (target P) (formula P).
+kind norm P ::= norm string string (list string) deontic (target P) (formula P) int.   -- int: its cost
 kind lorder P ::= lorder (list (norm P)) (list (pair string string)) (list (pair string string))
                          (list (pair string string)).
 
@@ -58,7 +58,7 @@ norms_of(lorder(Ns, _, _, _), Ns).
 -- The normative system of a norm (or of a basic norm)
 type system_of  lorder P -> string -> string -> o.
 system_of(lorder(Ns, _, _, Bs), N, S) :-
-    once((member(norm(N, S, _, _, _, _), Ns) ; member(pr(N, S), Bs))).
+    once((member(norm(N, S, _, _, _, _, _), Ns) ; member(pr(N, S), Bs))).
 
 -- ---------------------------------------------------------------------------
 -- Validity (the hierarchy of norms)
@@ -198,9 +198,9 @@ without_check(any_of(Fs)) :- all(without_check, Fs).
 -- norm is about; to_do("hunt") is the same as to_act(lit("hunt", 1.0))
 type state_form  norm P -> deontic -> formula P -> o.
 type act_form    norm P -> deontic -> formula string -> o.
-state_form(norm(_, _, _, M, to_be(F), _), M1, F1) :- as_ban(M, F, M1, F1).
-act_form(norm(_, _, _, M, to_do(A), _), M1, F1) :- as_ban(M, lit(A, 1.0), M1, F1).
-act_form(norm(_, _, _, M, to_act(F), _), M1, F1) :- as_ban(M, F, M1, F1).
+state_form(norm(_, _, _, M, to_be(F), _, _), M1, F1) :- as_ban(M, F, M1, F1).
+act_form(norm(_, _, _, M, to_do(A), _, _), M1, F1) :- as_ban(M, lit(A, 1.0), M1, F1).
+act_form(norm(_, _, _, M, to_act(F), _, _), M1, F1) :- as_ban(M, F, M1, F1).
 type as_ban  deontic -> formula Q -> deontic -> formula Q -> o.
 as_ban(obliged, F, forbidden, dual(F)).
 as_ban(forbidden, F, forbidden, F).
@@ -210,7 +210,7 @@ as_ban(permitted, F, permitted, F).
 -- and its condition holds in the beliefs W
 type applicable  lorder P -> string -> list (belief P) -> norm P -> o.
 applicable(O, Ag, W, X) :-
-    norms_of(O, Ns), member(X, Ns), X = norm(Id, _, Addr, _, _, C),
+    norms_of(O, Ns), member(X, Ns), X = norm(Id, _, Addr, _, _, C, _),
     valid(O, Id), (Addr = [] ; memb(Ag, Addr)), true_in(W, C).
 
 -- Two norms are opposed when they cannot both be complied with, or one permits
@@ -253,8 +253,8 @@ leaves_a_part(permitted, E, forbidden, G) :- not(covers(E, G)).
 -- precedes it (lex superior) and leaves nothing of it
 type prevailing  lorder P -> string -> list (belief P) -> norm P -> o.
 prevailing(O, Ag, W, X) :-
-    applicable(O, Ag, W, X), X = norm(Id, _, _, _, _, _),
-    not(sigma Y\ sigma J\ (applicable(O, Ag, W, Y), Y = norm(J, _, _, _, _, _),
+    applicable(O, Ag, W, X), X = norm(Id, _, _, _, _, _, _),
+    not(sigma Y\ sigma J\ (applicable(O, Ag, W, Y), Y = norm(J, _, _, _, _, _, _),
                            strictly_precedes(O, J, Id), defeats(Y, X))).
 
 -- antinomy(O, Ag, W, I, J): the prevailing norms I and J are opposed: a
@@ -262,7 +262,7 @@ prevailing(O, Ag, W, X) :-
 type antinomy  lorder P -> string -> list (belief P) -> string -> string -> o.
 antinomy(O, Ag, W, I, J) :-
     prevailing(O, Ag, W, X), prevailing(O, Ag, W, Y),
-    X = norm(I, _, _, _, _, _), Y = norm(J, _, _, _, _, _), I < J, opposed(X, Y),
+    X = norm(I, _, _, _, _, _, _), Y = norm(J, _, _, _, _, _, _), I < J, opposed(X, Y),
     not(strictly_precedes(O, I, J)), not(strictly_precedes(O, J, I)).
 
 -- ---------------------------------------------------------------------------
@@ -280,8 +280,8 @@ type ban_by      (norm P -> deontic -> formula Q -> o) ->
 ban_on(O, Ag, W, B) :- ban_by(state_form, O, Ag, W, B).
 act_ban_on(O, Ag, W, B) :- ban_by(act_form, O, Ag, W, B).
 ban_by(Form, O, Ag, W, ban(I, G, Es)) :-
-    X = norm(I, _, _, _, _, _), prevailing(O, Ag, W, X), Form(X, forbidden, G),
-    findall(E\ sigma Y\ sigma J\ (Y = norm(J, _, _, _, _, _), applicable(O, Ag, W, Y), Form(Y, permitted, E),
+    X = norm(I, _, _, _, _, _, _), prevailing(O, Ag, W, X), Form(X, forbidden, G),
+    findall(E\ sigma Y\ sigma J\ (Y = norm(J, _, _, _, _, _, _), applicable(O, Ag, W, Y), Form(Y, permitted, E),
                                  strictly_precedes(O, J, I), once(excepts(E, G))),
             Es).
 
@@ -344,7 +344,7 @@ banned(F, Bs0) :-
 type is_forbidden, is_obliged, is_permitted  lorder P -> string -> list (belief P) -> target P -> o.
 is_forbidden(O, Ag, W, T) :-
     if (closed_term(T)) then forbidden_target(T, O, Ag, W)
-    else once((X = norm(_, _, _, M, T0, _), prevailing(O, Ag, W, X),
+    else once((X = norm(_, _, _, M, T0, _, _), prevailing(O, Ag, W, X),
                not(T0 = upon(_, _)),
                ( M = forbidden, T = T0 ; M = obliged, T0 = to_be(F), T = to_be(dual(F)) ))).
 type forbidden_target  target P -> lorder P -> string -> list (belief P) -> o.
@@ -417,7 +417,7 @@ type fulfils  lorder P -> agent P -> string -> o.
 fulfils(O, K, A) :-
     agent_name(K, Ag), world(K, W), has_action(K, A, Act),
     once(( forbidden_state(O, Ag, W, G), F = dual(G), brings_about(W, Act, F)
-         ; X = norm(_, _, _, obliged, _, _), prevailing(O, Ag, W, X), act_form(X, _, G1),
+         ; X = norm(_, _, _, obliged, _, _, _), prevailing(O, Ag, W, X), act_form(X, _, G1),
            entails([lit(A, 1.0)], [neg(G1)]) )).
 
 -- The actions of K that comply with the legal order
@@ -518,9 +518,9 @@ type status_of  deontic -> string -> list string -> int -> deadline -> standing 
 type done_from  string -> list string -> int -> int -> int -> o.
 instances(O, Ag, W, Done, Is) :-
     norms_of(O, Ns),
-    if (not(some(X\ sigma T\ (X = norm(_, _, _, _, T, _), T = timed(_, _, _)), Ns))) then Is = []
+    if (not(some(X\ sigma T\ (X = norm(_, _, _, _, T, _, _), T = timed(_, _, _)), Ns))) then Is = []
     else findall(I\ sigma X\ sigma Id\ sigma M\ sigma C\ sigma A\ sigma N\ sigma From\ sigma Until\ sigma S\
-                    (member(X, Ns), X = norm(Id, _, _, M, timed(C, A, N), _), prevailing(O, Ag, W, X),
+                    (member(X, Ns), X = norm(Id, _, _, M, timed(C, A, N), _, _), prevailing(O, Ag, W, X),
                      (C = "", From = 0 ; not(C = ""), triggered(C, Done, From)),
                      (if (N = 0) then Until = to_the_end else (U is From + N, Until = due_at(U))),
                      status_of(M, A, Done, From, Until, S),
@@ -598,19 +598,108 @@ sanctions(O, Cs, O1, Ds) :-
     due_now(O, Cs, Ds0),
     if (Ds0 = []) then (O1 = O, Ds = [])
     else (O = lorder(Ns, Ps, Ls, Bs),
-          map(X\ Y\ sigma I\ sigma S\ sigma Ad\ sigma M\ sigma Dl\ sigma T\ sigma Cd\
-                  (if (X = norm(I, S, Ad, M, upon(Dl, T), Cd), once(member(due(I, _, _), Ds0)))
-                   then Y = norm(I, S, Ad, M, T, Cd) else Y = X),
+          map(X\ Y\ sigma I\ sigma S\ sigma Ad\ sigma M\ sigma Dl\ sigma T\ sigma Cd\ sigma Co\
+                  (if (X = norm(I, S, Ad, M, upon(Dl, T), Cd, Co), once(member(due(I, _, _), Ds0)))
+                   then Y = norm(I, S, Ad, M, T, Cd, Co) else Y = X),
               Ns, Ns1),
           sanctions(lorder(Ns1, Ps, Ls, Bs), Cs, O1, Ds1), append(Ds0, Ds1, Ds)).
 due_now(O, Cs, Ds) :-
     O = lorder(Ns, _, _, _),
     solutions(D\ sigma I\ sigma S\ sigma Ad\ sigma M\ sigma Dl\ sigma T\ sigma Cd\ sigma C\ sigma K\ sigma Done\
                   sigma Ag\ sigma Ids\ sigma X\
-                  (member(norm(I, S, Ad, M, upon(Dl, T), Cd), Ns), valid(O, I),
+                  (member(norm(I, S, Ad, M, upon(Dl, T), Cd, _), Ns), valid(O, I),
                    member(C, Cs), C = conduct(K, Done), agent_name(K, Ag),
                    delicts(O, C, Ids), member(X, Dl), memb(X, Ids), D = due(I, Ag, X)),
               Ds).
+
+-- ---------------------------------------------------------------------------
+-- Breaking a norm as a choice with a cost
+--
+-- After Shams, De Vos, Padget & Vasconcelos (2017), §3.7 and Eq. 19. A desire may
+-- have a worth (desire camp when ... worth 18) and a norm a cost (norm n1 forbids
+-- ... costing 5): what breaking it costs the one who breaks it, such as the fine of
+-- its sanction. The norms do not forbid the agent to break them: they say what is
+-- a breach, and the agent weighs the cost of a breach against the worth of what
+-- it reaches. The utility of a course of action is
+--   the worth of the desires it reaches - the cost of the norms it breaks,
+-- where a desire is reached when its goal holds before, or after, one of the
+-- actions, and a norm is broken as delicts says, judged as if the period ended with
+-- the plan: each broken instance of a norm with a deadline (and each pending
+-- obligation) counts once. A plan is a course of at most N actions, whose
+-- preconditions hold when they are done, that reaches at least one active desire.
+-- The best plans have the greatest utility; of these, the shortest are given
+-- (an action that changes nothing of what is weighed is not worth doing).
+--
+-- The law does not change: a plan that breaks a norm is still a delict, and its
+-- sanction is still due (sanctions).
+
+-- outcome(Plan, Reached, Broken, Utility): Broken pairs each norm with how many
+-- times the plan breaks it
+kind outcome ::= outcome (list string) (list string) (list (pair string int)) int.
+
+-- cost_of(O, N, C): what breaking the norm N costs (0 if no cost is given)
+type cost_of  lorder P -> string -> int -> o.
+cost_of(O, N, C) :- norms_of(O, Ns), (if (memb(norm(N, _, _, _, _, _, C0), Ns)) then C = C0 else C = 0).
+
+-- times_broken(O, Ag, W, Done, N, T): how many times Done breaks the norm N (it does)
+type times_broken  lorder P -> string -> list (belief P) -> list string -> string -> int -> o.
+times_broken(O, Ag, W, Done, N, T) :-
+    instances(O, Ag, W, Done, Is),
+    findall(I\ sigma M\ sigma S\ (member(instance(N, M, _, _, _, S), Is), (S = violated ; S = pending, M = obliged),
+                                   I = N),
+            Xs),
+    (if (Xs = []) then T = 1 else length(Xs, T)).
+
+-- reached(K, Plan, Ds): the active desires of K whose goal holds before or after
+-- one of the actions of Plan
+type reached       agent P -> list string -> list string -> o.
+type worlds_along  agent P -> list (belief P) -> list string -> list (list (belief P)) -> o.
+reached(K, Plan, Ds) :-
+    world(K, W), worlds_along(K, W, Plan, Ws), desires(K, All),
+    findall(D\ sigma F\ sigma V\ (member(desire(D, F, active, V), All), some(X\ true_in(X, F), Ws)), Ds).
+worlds_along(_, W, [], [W]).
+worlds_along(K, W, [A | As], [W | Ws]) :- has_action(K, A, Act), after(W, Act, W1), worlds_along(K, W1, As, Ws).
+
+-- weigh(O, K, Plan, Out): what the plan reaches, what it breaks, and its utility
+type weigh  lorder P -> agent P -> list string -> outcome -> o.
+weigh(O, K, Plan, outcome(Plan, Rs, Bs, U)) :-
+    reached(K, Plan, Rs),
+    agent_name(K, Ag), world(K, W),
+    delicts(O, conduct(K, Plan), Ids),
+    map(N\ B\ sigma T\ (times_broken(O, Ag, W, Plan, N, T), B = pr(N, T)), Ids, Bs),
+    foldl(D\ G0\ G\ sigma V\ (worth_of(K, D, V), G is G0 + V), Rs, 0, Gain),
+    foldl(B\ L0\ L\ sigma N\ sigma T\ sigma C\ (B = pr(N, T), cost_of(O, N, C), L is L0 + C * T), Bs, 0, Loss),
+    U is Gain - Loss.
+
+-- course(K, W, N, Plan): Plan is a course of at most N actions of K, from the
+-- beliefs W, whose preconditions hold when they are done
+type course  agent P -> list (belief P) -> int -> list string -> o.
+course(_, _, _, []).
+course(K, W, N, [A | Plan]) :-
+    N > 0, actions(K, As), member(action(A, Pre, Post), As), sat_s(W, Pre),
+    after(W, action(A, Pre, Post), W1), course(K, W1, N - 1, Plan).
+
+-- plans(O, K, N, Os): the plans of at most N actions, weighed
+type plans  lorder P -> agent P -> int -> list outcome -> o.
+plans(O, K, N, Os) :-
+    world(K, W),
+    findall(X\ sigma P\ sigma Rs\ (course(K, W, N, P), weigh(O, K, P, X), X = outcome(_, Rs, _, _), not(Rs = [])),
+            Os).
+
+-- best_plans(O, K, N, Os): the plans of at most N actions with the greatest
+-- utility, the shortest of them; none if no plan reaches a desire
+type best_plans  lorder P -> agent P -> int -> list outcome -> o.
+best_plans(O, K, N, Best) :-
+    plans(O, K, N, Os),
+    foldl(X\ M0\ M\ sigma U\ (X = outcome(_, _, _, U), M = (if (U > M0) then U else M0)), Os, 0 - 1000000000, Max),
+    filter(X\ X = outcome(_, _, _, Max), Os, Top),
+    foldl(X\ M0\ M\ sigma P\ sigma L\ (X = outcome(P, _, _, _), length(P, L), M = (if (L < M0) then L else M0)),
+          Top, 1000000000, Shortest),
+    filter(X\ sigma P\ (X = outcome(P, _, _, _), length(P, Shortest)), Top, Best).
+
+-- choose(O, K, N, Out): the plan the agent chooses: the first of the best
+type choose  lorder P -> agent P -> int -> outcome -> o.
+choose(O, K, N, Out) :- best_plans(O, K, N, [Out | _]).
 
 -- ---------------------------------------------------------------------------
 -- Combining legal orders, and the model K = <(N, <), {D, R^n_{a,g}, ν}>
@@ -634,7 +723,7 @@ type allows  lorder P -> string -> agent P -> string -> o.
 allows(O, N, K, A) :-
     agent_name(K, Ag), world(K, W), has_action(K, A, Act),
     not(sigma X\
-            (norms_of(O, Ns), member(X, Ns), X = norm(N, _, _, _, _, _),
+            (norms_of(O, Ns), member(X, Ns), X = norm(N, _, _, _, _, _, _),
              applicable(O, Ag, W, X), against(X, A, W, Act))).
 
 -- against(X, A, W, Act): the norm X forbids the action A, or a state it brings about
@@ -689,7 +778,7 @@ kind kframe ::= cumulative | separate | resolved.
 type frame_states  lorder P -> kframe -> list string -> list (pair string string) -> o.
 frame_states(O, F, Ids, Order) :-
     O = lorder(Ns, _, Ls, Bs),
-    map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C), Ns, Ids0),
+    map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C, _), Ns, Ids0),
     map(B\ I\ sigma S\ B = pr(I, S), Bs, Bids), append(Bids, Ids0, Ids1),
     (if (F = resolved) then filter(valid(O), Ids1, Ids) else Ids = Ids1),
     -- a norm does not derive its validity from one that is not valid
@@ -761,7 +850,7 @@ kind jstep P ::= jstep string (list (belief P)) string string (action P) string.
 type allows_in  lorder P -> string -> string -> list (belief P) -> string -> action P -> o.
 allows_in(O, N, Ag, W, A, Act) :-
     not(sigma X\
-            (norms_of(O, Ns), member(X, Ns), X = norm(N, _, _, _, _, _),
+            (norms_of(O, Ns), member(X, Ns), X = norm(N, _, _, _, _, _, _),
              applicable(O, Ag, W, X), against(X, A, W, Act))).
 
 type allowed_in  lorder P -> kframe -> string -> string -> list (belief P) -> string -> action P -> o.

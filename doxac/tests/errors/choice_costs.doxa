@@ -1,0 +1,19 @@
+-- costing and worth: a number; a permission cannot be broken
+module choice_costs.
+kind fact ::= p | q.
+system s : fact {
+    basic b.
+    norm n1 permits anyone does pay costing 3 under b.
+    norm n2 obliges anyone does pay costing cheap under b.
+    norm n3 forbids q costing 2.5 under b.
+    norm n4 obliges anyone does pay within 2 after rent upon n3 costing 4 under b.
+    norm n5 forbids p costing 0 under b.
+}
+agent a : fact {
+    desire d1 when p worth 0.
+    desire d2 when q worth much.
+    derived d3 when p, q worth 7.
+    desire d4 worth 2.
+}
+type main o.
+main :- true.

@@ -1,0 +1,103 @@
+-- Breaking a norm as a choice with a cost (modules kelsen and agents), with the
+-- disaster scenario of Shams, De Vos, Padget & Vasconcelos (2017, §2 and
+-- Appendix A). Each action takes one step here (theirs last 1 to 5 time units),
+-- and two slips of the appendix are mended: buildShelter needs no
+-- "not shockDetected" (evacuate needs shockDetected, and nothing undoes it), and
+-- getMedicine brings about medicineSupplied, which the goal asks for.
+module choice_test.
+accumulate lists, kelsen.
+
+kind fact ::= earthquake_detected | shock_detected | poison_detected | water_supplied
+            | area_secured | evacuated | shelter_built | populated | wounded
+            | medicine_supplied | no_access | medics_present.
+
+system disaster : fact {
+    basic mission.
+    -- n1: no shelter within 3 steps of detecting shocks; breaking it costs 5
+    norm n1 forbids anyone does build_shelter within 3 after detect_shock costing 5 under mission.
+    -- n2: stop the water within 2 steps once poison is detected; breaking it costs 10
+    norm n2 obliges anyone does stop_water within 2 after detect_poison costing 10 under mission.
+    -- whoever breaks n1 is reprimanded by the authority
+    norm reprimand obliges authority does reprimand upon n1 under mission.
+}
+
+-- The same rules with a dearer n1
+system strict : fact {
+    basic mission.
+    norm n1 forbids anyone does build_shelter within 3 after detect_shock costing 20 under mission.
+}
+
+template site : fact {
+    believe earthquake_detected, medics_present, wounded, populated, water_supplied.
+    action detect_shock post shock_detected.
+    action detect_poison post poison_detected.
+    action stop_water pre poison_detected, water_supplied post not water_supplied.
+    action build_shelter pre area_secured, evacuated post shelter_built, not evacuated.
+    action evacuate pre shock_detected, populated post evacuated, not populated.
+    action get_medicine pre earthquake_detected, wounded post medicine_supplied.
+    action secure pre evacuated post area_secured, no_access.
+}
+
+-- The agent of the paper, with its two goals
+agent responder : fact uses site {
+    desire hospital when medics_present, water_supplied, medicine_supplied worth 25.
+    desire camp when area_secured, shelter_built worth 18.
+}
+
+-- An agent that wants only the camp
+agent builder : fact uses site {
+    desire camp when area_secured, shelter_built worth 18.
+}
+
+type show_outcome  outcome -> o.
+show_outcome(outcome(P, Rs, Bs, U)) :-
+    map(B\ X\ sigma N\ sigma T\ (B = pr(N, T), X = (if (T = 1) then N else N ^ " x" ^ int_to_string(T))), Bs, Xs),
+    printf("    %3d  [%s]  reaches [%s]  breaks [%s]\n",
+           [i(U), s(join(", ", P)), s(join(", ", Rs)), s(join(", ", Xs))]).
+
+type weighs  lorder fact -> agent fact -> list string -> o.
+weighs(O, K, P) :- weigh(O, K, P, X), show_outcome(X).
+
+type best  lorder fact -> agent fact -> int -> o.
+best(O, K, N) :-
+    agent_name(K, Ag), plans(O, K, N, All), length(All, L),
+    printf("  %s, at most %d actions: %d %s; the best:\n", [s(Ag), i(N), i(L), s(if (L = 1) then "plan" else "plans")]),
+    best_plans(O, K, N, Bs), all(show_outcome, Bs).
+
+type main o.
+main :-
+    disaster(O), strict(S), responder(R), builder(B),
+
+    print("1. Weighing a plan: utility = worth reached - cost of the norms broken\n"),
+    weighs(O, R, ["get_medicine"]),
+    weighs(O, R, ["detect_shock", "evacuate", "secure", "build_shelter"]),
+    weighs(O, R, ["detect_shock", "evacuate", "secure", "get_medicine", "build_shelter"]),
+    print("  ... poison: stop the water in time, but after the medicine\n"),
+    weighs(O, R, ["detect_poison", "get_medicine", "stop_water"]),
+    weighs(O, R, ["detect_poison", "stop_water", "get_medicine"]),
+    weighs(O, R, ["detect_poison", "get_medicine", "get_medicine"]),
+    print("  ... a norm with a deadline broken twice costs twice\n"),
+    weighs(O, R, ["detect_poison", "detect_poison", "get_medicine", "get_medicine"]),
+
+    print("\n2. The paper's agent: with 4 actions it cannot have both goals\n"),
+    best(O, R, 4),
+    print("   with 5, it has both, and waits for the shelter (43, the paper's answer set 3)\n"),
+    best(O, R, 5),
+
+    print("\n3. Breaking the norm pays: the builder alone, with 4 actions\n"),
+    best(O, B, 4),
+    print("   when breaking it costs more than the camp is worth, the best plan is a loss\n"),
+    print("   (as in the paper; doing nothing is worth 0)\n"),
+    best(S, B, 4),
+    print("   or there is time to comply\n"),
+    best(S, B, 5),
+
+    print("\n4. The law does not change: the breach is a delict, and its sanction is due\n"),
+    choose(O, B, 4, outcome(P, _, _, _)),
+    C = conduct(B, P),
+    delicts(O, C, Ds), printf("  delicts      [%s]\n", [s(join(", ", Ds))]),
+    sanctions(O, [C], _, Dues),
+    map(D\ X\ sigma I\ sigma Ag\ sigma N\ (D = due(I, Ag, N), X = I ^ " for " ^ Ag ^ " (" ^ N ^ ")"), Dues, Xs),
+    printf("  due          [%s]\n", [s(join(", ", Xs))]),
+    cost_of(O, "n1", C1), cost_of(O, "reprimand", C2), worth_of(B, "camp", V), worth_of(B, "hospital", V2),
+    printf("  costs        n1 %d, reprimand %d; worth: camp %d, hospital %d\n", [i(C1), i(C2), i(V), i(V2)]).

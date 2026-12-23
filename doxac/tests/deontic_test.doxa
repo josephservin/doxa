@@ -47,7 +47,7 @@ formulas = Fs :-
 func targets  list (formula fact).
 targets = [l(p), n(q), all_of([l(p), l(q)]), any_of([l(q), l(p)]), neg(all_of([l(q), l(p)]))].
 type some_norm  string -> norm fact -> o.
-some_norm(Id, norm(Id, "s", [], M, to_be(F), all_of([]))) :-
+some_norm(Id, norm(Id, "s", [], M, to_be(F), all_of([]), 0)) :-
     member(M, [obliged, permitted, forbidden]), member(F, targets).
 type some_order  lorder fact -> o.
 some_order(lorder([X], [], [pr("b", "x")], [pr("b", "s")])) :- some_norm("x", X).
@@ -58,13 +58,13 @@ some_order(lorder([X, Y], Ps, [pr("b", "x"), pr("b", "y")], [pr("b", "s")])) :-
 -- above it permits, if it is a part of that set, is taken away; and the norm falls
 -- when a norm above it forbids all the other worlds
 type forbids  norm fact -> list (list fact) -> o.
-forbids(norm(_, _, _, forbidden, to_be(F), _), table(F)).
-forbids(norm(_, _, _, obliged, to_be(F), _), table(neg(F))).
+forbids(norm(_, _, _, forbidden, to_be(F), _, _), table(F)).
+forbids(norm(_, _, _, obliged, to_be(F), _, _), table(neg(F))).
 type left_by  list (norm fact) -> norm fact -> list (list fact) -> o.   -- by the norms above
 left_by([], X, Ws) :- forbids(X, Ws).
 left_by([Y], X, Ws) :-
     forbids(X, Ws0),
-    ( Y = norm(_, _, _, permitted, to_be(E), _) ->
+    ( Y = norm(_, _, _, permitted, to_be(E), _, _) ->
         Es = table(E),
         (if (within_table(Es, Ws0)) then filter(W\ not(memb(W, Es)), Ws0, Ws) else Ws = Ws0)
     ; forbids(Y, Ws1), append(Ws0, Ws1, Both),
@@ -80,7 +80,7 @@ forbidden_by(Wss, F) :-
     once((sublist(Wss, Us), condense(Us, Ws), not(Ws = []), not(within_table(all_worlds, Ws)),
           within_table(table(F), Ws))).
 type permits_only  norm fact -> o.
-permits_only(norm(_, _, _, permitted, _, _)).
+permits_only(norm(_, _, _, permitted, _, _, _)).
 
 -- ---------------------------------------------------------------------------
 -- The laws, for the order O
@@ -147,8 +147,8 @@ act(all_of(Fs), all_of(Gs)) :- map(act, Fs, Gs).
 act(any_of(Fs), any_of(Gs)) :- map(act, Fs, Gs).
 type about_actions  lorder fact -> lorder fact -> o.
 about_actions(lorder(Ns, Ps, Ls, Bs), lorder(Ms, Ps, Ls, Bs)) :-
-    map(X\ Y\ sigma I\ sigma S\ sigma A\ sigma M\ sigma F\ sigma G\ sigma C\
-            (X = norm(I, S, A, M, to_be(F), C), act(F, G), Y = norm(I, S, A, M, to_act(G), C)), Ns, Ms).
+    map(X\ Y\ sigma I\ sigma S\ sigma A\ sigma M\ sigma F\ sigma G\ sigma C\ sigma Co\
+            (X = norm(I, S, A, M, to_be(F), C, Co), act(F, G), Y = norm(I, S, A, M, to_act(G), C, Co)), Ns, Ms).
 
 -- ---------------------------------------------------------------------------
 -- A hunter
@@ -181,7 +181,7 @@ type flat_order  list (pair deontic (formula fact)) -> lorder fact -> o.
 type flat_norms  int -> list (pair deontic (formula fact)) -> list (norm fact) -> list (pair string string) -> o.
 flat_order(Xs, lorder(Ns, [], Ls, [pr("b", "s")])) :- flat_norms(1, Xs, Ns, Ls).
 flat_norms(_, [], [], []).
-flat_norms(I, [pr(M, F) | Xs], [norm(Id, "s", [], M, to_be(F), all_of([])) | Ns], [pr("b", Id) | Ls]) :-
+flat_norms(I, [pr(M, F) | Xs], [norm(Id, "s", [], M, to_be(F), all_of([]), 0) | Ns], [pr("b", Id) | Ls]) :-
     Id = int_to_string(I), flat_norms(I + 1, Xs, Ns, Ls).
 
 type hunter_can  string -> agent fact -> o.
@@ -231,8 +231,8 @@ main :-
     solutions(C\ conflicting(I3, "a", [], C), C3), print("  in conflict: "), print(C3), nl,
 
     print("6. What OS does not say\n"),
-    O5 = lorder([norm("post", "s", [], obliged, to_be(l(p)), all_of([])),
-                 norm("choice", "s", [], permitted, to_be(any_of([l(q), l(licence)])), all_of([]))],
+    O5 = lorder([norm("post", "s", [], obliged, to_be(l(p)), all_of([]), 0),
+                 norm("choice", "s", [], permitted, to_be(any_of([l(q), l(licence)])), all_of([]), 0)],
                 [], [pr("b", "post"), pr("b", "choice")], [pr("b", "s")]),
     yes_no("Op, so O(p or q)  (Ross's paradox)", is_obliged(O5, "a", [], to_be(any_of([l(p), l(q)])))).
 

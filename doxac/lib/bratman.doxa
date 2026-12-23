@@ -119,7 +119,7 @@ type bratman_options  mind P -> list string -> o.
 bratman_options(M, Os) :-
     self(M, K), desires(K, Ds),
     findall(O\ sigma D\ sigma F\
-        (member(desire(D, F, active), Ds), not(achieved(K, D)), not(intended(M, D)),
+        (member(desire(D, F, active, _), Ds), not(achieved(K, D)), not(intended(M, D)),
          admissible(M, D), O = pr(0 - worth(K, D), D)),
         Scored),
     sort(Scored, Sorted),

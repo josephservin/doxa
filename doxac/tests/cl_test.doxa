@@ -56,8 +56,8 @@ revise(P, C, M, M1) :-
 type lose_interest  string -> mind fact -> mind fact -> o.
 lose_interest(D, M, M2) :-
     self(M, agent(N, W, A, Ds, V, O, I)),
-    map(X\ Y\ sigma Nm\ sigma C\ sigma S\
-            (X = desire(Nm, C, S), Y = desire(Nm, C, (if (Nm = D) then derived else S))),
+    map(X\ Y\ sigma Nm\ sigma C\ sigma S\ sigma Wo\
+            (X = desire(Nm, C, S, Wo), Y = desire(Nm, C, (if (Nm = D) then derived else S), Wo)),
         Ds, Ds1),
     set_self(agent(N, W, A, Ds1, V, O, I), M, M1), set_plans([], M1, M2).
 

@@ -70,7 +70,7 @@ main :-
 
     print("Desires (goal formulas) in the initial beliefs:\n"),
     desires(K, Ds),
-    forall(member(desire(D, F, _), Ds),
+    forall(member(desire(D, F, _, _), Ds),
            printf("  %-9s %s\n", [s(D), s(if (true_in(W, F)) then "holds" else "does not hold")])),
 
     print("Options, best first (by the values they promote), with their plans:\n"),

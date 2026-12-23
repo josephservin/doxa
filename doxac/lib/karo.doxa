@@ -115,7 +115,7 @@ karo(K, kimp(F, G)) :- if (karo(K, F)) then karo(K, G) else true.
 -- (introspection, Prop. 3.7.3-4)
 karo(K, bel(F)) :- karo(K, F).
 karo(K, know(F)) :- karo(K, F).
-karo(K, des(F)) :- desires(K, Ds), memb(desire(_, F, active), Ds).
+karo(K, des(F)) :- desires(K, Ds), memb(desire(_, F, active, _), Ds).
 karo(K, box(X, F)) :- forall(karo_step(K, X, K1), karo(K1, F)).
 karo(K, dia(X, F)) :- once((karo_step(K, X, K1), karo(K1, F))).
 karo(K, able(X)) :- able(K, X).

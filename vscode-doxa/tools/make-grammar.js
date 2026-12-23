@@ -29,7 +29,7 @@ const KEYWORDS = {
 };
 // Keywords only in blocks; elsewhere they are ordinary names
 const BLOCK = 'believe unknown action desire derived intend prefer uses receives pre post when promotes demotes by on ' +
-  'method steps moment obeys norm obliges permits forbids does within upon under basic precedence anyone some check';
+  'method steps moment obeys norm obliges permits forbids does within upon costing worth under basic precedence anyone some check';
 const MODEL = 'state extends knows sees same holds at in nominal formula and or implies box dia single top bot';
 const TYPES = 'int real string char list pair channel o type';
 

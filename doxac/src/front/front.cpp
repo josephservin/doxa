@@ -450,6 +450,7 @@ struct NormItem {
   TermP Target, Cond;       // as written (Cond may be null)
   std::vector<std::string> Under;
   std::vector<std::string> Upon; // a sanction: the norms whose breach calls for it
+  long long Cost = 0;            // what breaking it costs (costing N)
   int Line = 0;
 };
 
@@ -1642,10 +1643,14 @@ public:
       }
       return true;
     }
-    TermP T = Item, When;
+    TermP T = Item, When, Costing;
     std::vector<std::string> Under, Upon;
     if (T->is("under", 2)) {
       Under = nameList(T->Args[1], ",");
+      T = T->Args[0];
+    }
+    if (T->is("costing", 2)) {
+      Costing = T->Args[1];
       T = T->Args[0];
     }
     if (T->is("upon", 2)) {
@@ -1661,7 +1666,8 @@ public:
     }
     TermP B = T->Args[0];
     if (!(B->is("obliges", 2) || B->is("permits", 2) || B->is("forbids", 2))) {
-      error(L, "a norm is 'norm Id obliges|permits|forbids Target [when Condition] [upon Norm] [under Norm]'");
+      error(L, "a norm is 'norm Id obliges|permits|forbids Target [when Condition] [upon Norm] [costing N] "
+               "[under Norm]'");
       return true;
     }
     NormItem N;
@@ -1672,6 +1678,16 @@ public:
     N.Under = Under;
     N.Upon = Upon;
     N.Line = L;
+    if (Costing) {
+      if (Costing->K == Term::Int && Costing->I >= 0) {
+        N.Cost = Costing->I;
+      } else {
+        error(L, "costing takes a number, 0 or more: what breaking the norm costs, not " + Costing->str());
+      }
+      if (N.Modality == "permitted") {
+        error(L, "a permission cannot be broken: costing goes with obliges and forbids");
+      }
+    }
     putNorm(S, N);
     return true;
   }
@@ -1772,7 +1788,7 @@ public:
       Target = Term::app("upon", {mkList(Ds, nullptr, L), Target}, L);
     }
     return Term::app("norm", {str(N.Id, L), str(Sys, L), mkList(Addr, nullptr, L), Term::atom(N.Modality, L),
-                              Target, Conv.term(formula(N.Cond))},
+                              Target, Conv.term(formula(N.Cond)), Term::integer(N.Cost, L)},
                      L);
   }
 
@@ -1900,9 +1916,13 @@ public:
         return;
       }
     }
-    // desire d [when C]   derived d when C
+    // desire d [when C] [worth N]   derived d when C [worth N]
     {
-      TermP T = Item, When;
+      TermP T = Item, When, Worth;
+      if (T->is("worth", 2)) {
+        Worth = T->Args[1];
+        T = T->Args[0];
+      }
       if (T->is("when", 2)) {
         When = T->Args[1];
         T = T->Args[0];
@@ -1910,7 +1930,15 @@ public:
       if (T->is("desire", 1) || T->is("derived", 1)) {
         std::string N = nameOf(T->Args[0]);
         TermP Status = Term::atom(T->Name == "desire" ? "active" : "derived", L);
-        put(A.Desires, N, Term::app("desire", {str(N, L), Conv.term(formula(When)), Status}, L));
+        long long V = 0;
+        if (Worth) {
+          if (Worth->K == Term::Int && Worth->I > 0) {
+            V = Worth->I;
+          } else {
+            error(L, "worth takes a number greater than 0: what reaching the desire is worth, not " + Worth->str());
+          }
+        }
+        put(A.Desires, N, Term::app("desire", {str(N, L), Conv.term(formula(When)), Status, Term::integer(V, L)}, L));
         return;
       }
     }

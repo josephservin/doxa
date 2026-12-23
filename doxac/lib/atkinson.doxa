@@ -48,7 +48,7 @@ as1(J, Name, position(A, D, V, Pre, Post)) :-
     member(action(A, Pre, Post), As),
     (Name = "" ; A = Name),
     sat_a(W, Pre),
-    member(desire(D, C, active), Ds),
+    member(desire(D, C, active, _), Ds),
     brings_about(W, action(A, Pre, Post), C),
     member(vlink(V, D, X), Vs),
     X > 0.0.
@@ -106,7 +106,7 @@ objection_to(K, Debated, X, objection(T, X, B, E, W)) :-
     X = position(_, _, _, _, _),
     objection_type(T, Params, _, _),
     filter(N\ sigma Act\ has_action(K, N, Act), Debated, Bs),
-    findall(N\ sigma C\ sigma Ds\ (desires(K, Ds), member(desire(N, C, active), Ds)), Es),
+    findall(N\ sigma C\ sigma Ds\ (desires(K, Ds), member(desire(N, C, active, _), Ds)), Es),
     findall(V\ sigma D\ sigma Y\ sigma Vs\ (values(K, Vs), member(vlink(V, D, Y), Vs)), Ws0),
     sort_unique(Ws0, Ws),
     param("b", Params, Bs, B),
@@ -129,43 +129,43 @@ consequences_fail(K, A, PostJ, WKa) :-
 -- A does not realise D for K, but realises another desire E
 type realises_instead  agent P -> string -> string -> string -> o.
 realises_instead(K, A, D, E) :-
-    has_action(K, A, AK), has_desire(K, D, desire(_, DC, _)), world(K, W),
+    has_action(K, A, AK), has_desire(K, D, desire(_, DC, _, _)), world(K, W),
     after(W, AK, WKa), not(possible_in(WKa, DC)),
-    not(E = D), has_desire(K, E, desire(_, EC, _)),
+    not(E = D), has_desire(K, E, desire(_, EC, _, _)),
     brings_about(W, AK, EC).
 
 -- A has the side effect of realising another desire E
 type side_effect  agent P -> string -> string -> string -> o.
 side_effect(K, A, D, E) :-
     has_action(K, A, AK), not(E = D),
-    has_desire(K, E, desire(_, EC, _)), world(K, W), brings_about(W, AK, EC).
+    has_desire(K, E, desire(_, EC, _, _)), world(K, W), brings_about(W, AK, EC).
 
 -- The helpers below enumerate K's desires and value links with member:
 -- has_desire and prom (memb) return only the first match for an unbound name.
 
 -- Some goal of K can be assumed in the state W
 type goal_possible  agent P -> list (belief P) -> o.
-goal_possible(K, W) :- desires(K, Ds), member(desire(_, C, active), Ds), possible_in(W, C).
+goal_possible(K, W) :- desires(K, Ds), member(desire(_, C, active, _), Ds), possible_in(W, C).
 
 -- K has a goal which promotes a value other than V
 type other_value_goal  agent P -> string -> o.
 other_value_goal(K, V) :-
     desires(K, Ds), values(K, Vs),
-    member(desire(E, _, active), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V).
+    member(desire(E, _, active, _), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V).
 
 -- ... and it can be assumed in the state Wa
 type other_value_goal_possible  agent P -> string -> list (belief P) -> o.
 other_value_goal_possible(K, V, Wa) :-
     desires(K, Ds), values(K, Vs),
-    member(desire(E, C, active), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V),
+    member(desire(E, C, active, _), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V),
     possible_in(Wa, C).
 
 -- A does not realise D for K, but realises some other desire
 type realises_some_other  agent P -> string -> string -> o.
 realises_some_other(K, A, D) :-
-    has_action(K, A, AK), has_desire(K, D, desire(_, DC, _)), world(K, W),
+    has_action(K, A, AK), has_desire(K, D, desire(_, DC, _, _)), world(K, W),
     after(W, AK, WKa), not(possible_in(WKa, DC)),
-    desires(K, Ds), member(desire(E, EC, active), Ds), not(E = D),
+    desires(K, Ds), member(desire(E, EC, active, _), Ds), not(E = D),
     brings_about(W, AK, EC).
 
 -- holds(Type, K, X, B, E, W): the pre-condition of an objection by K to X
@@ -185,20 +185,20 @@ holds("2c", K, position(A, _, _, _, PostJ), _, _, _) :-
     consequences_fail(K, A, PostJ, WKa),
     not(goal_possible(K, WKa)).
 holds("2d", K, position(A, D, V, _, PostJ), _, _, _) :-
-    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _)), possible_in(WKa, C),
+    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _, _)), possible_in(WKa, C),
     prom(K, V, D, P), P = 0.0.
 holds("2e", K, position(A, D, V, _, PostJ), _, _, _) :-
-    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _)), possible_in(WKa, C),
+    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _, _)), possible_in(WKa, C),
     prom(K, V, D, P), P < 0.0.
 holds("2f", K, position(A, D, V, _, PostJ), _, _, W) :-
-    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _)), possible_in(WKa, C),
+    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _, _)), possible_in(WKa, C),
     not(W = V), prom(K, W, D, P), P > 0.0.
 holds("2g", K, position(A, D, V, _, PostJ), _, _, W) :-
-    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _)), possible_in(WKa, C),
+    consequences_fail(K, A, PostJ, WKa), has_desire(K, D, desire(_, C, _, _)), possible_in(WKa, C),
     not(W = V), prom(K, W, D, P), P < 0.0.
 -- CQ3: will the action bring about the desired goal?
 holds("3a", K, position(A, D, _, _, _), _, _, _) :-
-    has_action(K, A, AK), has_desire(K, D, desire(_, C, _)), world(K, W),
+    has_action(K, A, AK), has_desire(K, D, desire(_, C, _, _)), world(K, W),
     after(W, AK, WKa), not(possible_in(WKa, C)).
 holds("3b", K, position(A, D, _, _, _), _, _, _) :-
     once(realises_some_other(K, A, D)).
@@ -223,11 +223,11 @@ holds("5", K, position(A, _, _, _, PostJ), B, _, _) :-
     not(PostJ = []), realises(W, BK, as_conds(PostJ)).
 -- CQ6: are there alternative ways of realising the same goal?
 holds("6", K, position(A, D, _, _, _), B, _, _) :-
-    not(B = A), has_action(K, B, BK), has_desire(K, D, desire(_, C, _)),
+    not(B = A), has_action(K, B, BK), has_desire(K, D, desire(_, C, _, _)),
     BK = action(_, BPre, _), world(K, W), sat_a(W, BPre), brings_about(W, BK, C).
 -- CQ7: are there alternative ways of promoting the same value?
 holds("7a", K, position(A, D, V, _, _), B, E, _) :-
-    not(B = A), not(E = D), has_action(K, B, BK), has_desire(K, E, desire(_, C, _)),
+    not(B = A), not(E = D), has_action(K, B, BK), has_desire(K, E, desire(_, C, _, _)),
     BK = action(_, BPre, _), world(K, W), sat_a(W, BPre), brings_about(W, BK, C),
     prom(K, V, E, P), P > 0.0.
 holds("7b", K, position(A, D, V, _, _), _, E, _) :-
@@ -245,7 +245,7 @@ holds("10", K, position(A, D, V, _, _), _, E, W) :-
 -- other value?
 holds("11a", K, position(A, D, V, _, _), B, E, W) :-
     not(B = A), not(E = D), not(W = V),
-    has_action(K, A, AK), has_action(K, B, BK), has_desire(K, E, desire(_, C, _)),
+    has_action(K, A, AK), has_action(K, B, BK), has_desire(K, E, desire(_, C, _, _)),
     AK = action(_, APre, _), BK = action(_, BPre, _), world(K, Wd),
     sat_a(Wd, APre),
     brings_about(Wd, BK, C),
@@ -254,7 +254,7 @@ holds("11a", K, position(A, D, V, _, _), B, E, W) :-
     after(Wd, AK, Wa), not(sat_a(Wa, BPre)).
 -- 11b: some other goal promotes some other value, but it is not derivable after A
 holds("11b", K, position(A, _, V, _, _), _, E, W) :-
-    not(W = V), has_desire(K, E, desire(_, C, _)), prom(K, W, E, P), P > 0.0,
+    not(W = V), has_desire(K, E, desire(_, C, _, _)), prom(K, W, E, P), P > 0.0,
     has_action(K, A, AK), world(K, Wd), after(Wd, AK, Wa), not(possible_in(Wa, C)).
 -- 11c: "if there is some other goal which promotes some other value, then it is not
 -- derivable after A", read with the antecedent true: there is such a goal, and none
