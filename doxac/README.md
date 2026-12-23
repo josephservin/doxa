@@ -93,12 +93,17 @@ tests one for Linux in containers.
 | `DOXA_DSYMUTIL` | on macOS, the `dsymutil` of `doxac -g` |
 
 With Homebrew, this repository is a tap, and the formula builds `main` with
-LLVM inside `doxac`:
+LLVM inside `doxac`. While the repository is private, both steps need SSH
+access to it on GitHub:
 
 ```sh
-brew tap josephservin/doxa https://github.com/josephservin/doxa
+brew tap josephservin/doxa git@github.com:josephservin/doxa.git
+brew trust --formula josephservin/doxa/doxa   # Homebrew asks this of a new tap
 brew install --HEAD doxa
 ```
+
+Its `doxac` comes before one in `~/.local/bin` only if `/opt/homebrew/bin` is
+earlier in `PATH`.
 
 ## Layout
 
