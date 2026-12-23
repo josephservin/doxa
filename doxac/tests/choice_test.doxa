@@ -64,6 +64,13 @@ best(O, K, N) :-
     printf("  %s, at most %d actions: %d %s; the best:\n", [s(Ag), i(N), i(L), s(if (L = 1) then "plan" else "plans")]),
     best_plans(O, K, N, Bs), all(show_outcome, Bs).
 
+type best_after  lorder fact -> agent fact -> list string -> int -> o.
+best_after(O, K, Done, N) :-
+    agent_name(K, Ag), plans_after(O, conduct(K, Done), N, All), length(All, L),
+    printf("  %s after [%s], at most %d more: %d %s; the best:\n",
+           [s(Ag), s(join(", ", Done)), i(N), i(L), s(if (L = 1) then "plan" else "plans")]),
+    best_plans_after(O, conduct(K, Done), N, Bs), all(show_outcome, Bs).
+
 type main o.
 main :-
     disaster(O), strict(S), responder(R), builder(B),
@@ -92,7 +99,19 @@ main :-
     print("   or there is time to comply\n"),
     best(S, B, 5),
 
-    print("\n4. The law does not change: the breach is a delict, and its sanction is due\n"),
+    print("\n4. In the middle of the period: the past still binds (utility of the whole period)\n"),
+    best_after(O, R, ["detect_shock"], 4),
+    print("   the shelter is ready, but step 4 is still within 3 of the shock (step 1)\n"),
+    best_after(O, B, ["detect_shock", "evacuate", "secure"], 1),
+    best_after(O, B, ["detect_shock", "evacuate", "secure"], 2),
+    print("   poison found before the medicine: comply, or break n2 to keep the hospital\n"),
+    best_after(O, R, ["detect_poison"], 2),
+    best_after(O, R, ["detect_poison"], 1),
+    print("   nothing more to gain: do nothing, unless an obligation is pending\n"),
+    best_after(O, R, ["get_medicine"], 0),
+    best_after(O, R, ["get_medicine", "detect_poison"], 1),
+
+    print("\n5. The law does not change: the breach is a delict, and its sanction is due\n"),
     choose(O, B, 4, outcome(P, _, _, _)),
     C = conduct(B, P),
     delicts(O, C, Ds), printf("  delicts      [%s]\n", [s(join(", ", Ds))]),

@@ -1053,9 +1053,9 @@ Three programs use it:
 | `pierson.doxa` | *Pierson v. Post*, with the frameworks generated from the objections of the 2006 paper |
 | `trains.doxa` | the two trains and the social law SL1 (AATS, AS2) |
 
-### 8.2 *Pierson v. Post* in the multi-agent model ([../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md))
+### 8.2 *Pierson v. Post* in the multi-agent model ([../case_study/pierson/__pierson_post_case.md](../case_study/pierson/__pierson_post_case.md))
 
-[../case_study/pierson_post.doxa](../case_study/pierson_post.doxa) solves the case as
+[../case_study/pierson/pierson_post.doxa](../case_study/pierson/pierson_post.doxa) solves the case as
 posed by Atkinson & Bench-Capon (2005), in the chapter's multi-agent model.
 
 **Agents.** There are four agents, built from three templates (`judge`,
@@ -1178,7 +1178,7 @@ final decisions also agree with the generative model in
 This subsection explores what the IHL model and Doxa can do. It changes
 nothing in `pierson_post.doxa`, whose output and checks are those of 8.2.
 The full account is section 9 of
-[../case_study/__pierson_post_case.md](../case_study/__pierson_post_case.md).
+[../case_study/pierson/__pierson_post_case.md](../case_study/pierson/__pierson_post_case.md).
 
 **No judge enters another judge's world.** In the model of the hearing all
 judges share one set of worlds; they differ in which relations they may
@@ -1194,7 +1194,7 @@ follow:
 So the judges do not communicate inside the model of the hearing: they
 share arguments in the π-calculus hearing (8.2), not knowledge in the model.
 
-**What Doxa can do.** A separate test, `case_study/conference.doxa`, shows that
+**What Doxa can do.** A separate test, `case_study/pierson/conference.doxa`, shows that
 the current language and libraries model communication between judges:
 
 - the court passes Trollope the channel of Livingston's inbox (name
@@ -1232,7 +1232,7 @@ possible scenario, not implemented.
 |---|---|---|
 | Compiler and library | `sh doxac/tests/run.sh` | 166 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
-| *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
+| *Pierson v. Post* | `sh case_study/pierson/run.sh` | 3 passed, 0 failed |
 | Proofs (Lean 4) | `sh proofs/check.sh` | 28 proved, 0 failed |
 
 **Compiler and library tests.**

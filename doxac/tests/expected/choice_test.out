@@ -35,7 +35,29 @@
      18  [detect_shock, evacuate, secure, secure, build_shelter]  reaches [camp]  breaks []
      18  [detect_shock, get_medicine, evacuate, secure, build_shelter]  reaches [camp]  breaks []
 
-4. The law does not change: the breach is a delict, and its sanction is due
+4. In the middle of the period: the past still binds (utility of the whole period)
+  responder after [detect_shock], at most 4 more: 262 plans; the best:
+     43  [evacuate, get_medicine, secure, build_shelter]  reaches [hospital, camp]  breaks []
+     43  [evacuate, secure, get_medicine, build_shelter]  reaches [hospital, camp]  breaks []
+     43  [get_medicine, evacuate, secure, build_shelter]  reaches [hospital, camp]  breaks []
+   the shelter is ready, but step 4 is still within 3 of the shock (step 1)
+  builder after [detect_shock, evacuate, secure], at most 1 more: 1 plan; the best:
+     13  [build_shelter]  reaches [camp]  breaks [n1]
+  builder after [detect_shock, evacuate, secure], at most 2 more: 8 plans; the best:
+     18  [get_medicine, build_shelter]  reaches [camp]  breaks []
+     18  [secure, build_shelter]  reaches [camp]  breaks []
+   poison found before the medicine: comply, or break n2 to keep the hospital
+  responder after [detect_poison], at most 2 more: 7 plans; the best:
+     25  [get_medicine, stop_water]  reaches [hospital]  breaks []
+  responder after [detect_poison], at most 1 more: 1 plan; the best:
+     15  [get_medicine]  reaches [hospital]  breaks [n2]
+   nothing more to gain: do nothing, unless an obligation is pending
+  responder after [get_medicine], at most 0 more: 1 plan; the best:
+     25  []  reaches [hospital]  breaks []
+  responder after [get_medicine, detect_poison], at most 1 more: 5 plans; the best:
+     25  [stop_water]  reaches [hospital]  breaks []
+
+5. The law does not change: the breach is a delict, and its sanction is due
   delicts      [n1]
   due          [reprimand for builder (n1)]
   costs        n1 5, reprimand 0; worth: camp 18, hospital 0

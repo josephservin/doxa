@@ -32,7 +32,7 @@ header-includes:
 ### Current Verification Status (All Green)
 - **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`166 passed, 0 failed`** (53 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 14 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
-- ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
+- ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/pierson/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`28 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
@@ -73,21 +73,21 @@ Resolved the architectural gap where operational multi-agent communication exist
 - Removed out-of-scope presheaf-automata library/test files and bibliography entries, keeping `doxac/lib/`, [refs.bib](refs.bib), and [__doxa_fundamentals.md](__doxa_fundamentals.md) aligned with [ANALYSIS.md](ANALYSIS.md).
 
 ### C. *Pierson v. Post* Case Study (`examples/` renamed to `case_study/`)
-[case_study/pierson_post.doxa](case_study/pierson_post.doxa) follows Atkinson & Bench-Capon 2005 and the multi-agent model of `LanguageInLaw.pdf` (the Vidal 2024/Mercury paper is deliberately not used). Four agents (L, T, B, A) argue at three levels; the program reproduces all 12 decisions of the paper.
+[case_study/pierson/pierson_post.doxa](case_study/pierson/pierson_post.doxa) follows Atkinson & Bench-Capon 2005 and the multi-agent model of `LanguageInLaw.pdf` (the Vidal 2024/Mercury paper is deliberately not used). Four agents (L, T, B, A) argue at three levels; the program reproduces all 12 decisions of the paper.
 - **Judges hear each other's arguments**: `decide L Heard Reply`; the rules `entertains`, `rejects` and `dismissed` decide what a judge does with an argument it heard, and a decision may rest only on a value in the judge's own ordering (`R < 99`). Hearing shares *arguments*, never beliefs.
 - **Resolution after deliberation**: `show_final` / `resolution` print each judge's knowledge and the 2–2 tally.
 - **Court record** (`court_record`): the historical judgment (3 Cai. R. 175, 1805; Tompkins for the court, Livingston dissenting) is hard-coded and compared against the computed rulings (`ok` / `DIFFERS`).
 - **Resolution in words** (`opinions`, lines 637–715): an opinion for each of the four judges, built only from strings written in the program (phrase tables `decision_words`, `value_words`, `level_question`, `role_words`, argument texts, templates), followed by a note saying so.
-- Output: 258 lines, 69 comparisons, all `ok` ([case_study/expected/pierson_post.out](case_study/expected/pierson_post.out)); `run.sh` reads verdicts only from Level 3.
+- Output: 258 lines, 69 comparisons, all `ok` ([case_study/pierson/expected/pierson_post.out](case_study/pierson/expected/pierson_post.out)); `run.sh` reads verdicts only from Level 3.
 
 ### D. Communication Between Judges — Exploratory (program unchanged)
 - In the IHL model of the hearing (`hearing_model`) every state is `mkstate N Worlds nil Edges nil Val`: `ieq` is empty and each judge has only its own `iedge` path (`N@facts` $\to$ `N@levelL`), so **judges do not communicate inside the model**; no judge ever enters another's world. `@` (`iat`) is the observer's operator, not an agent's access.
 - Communication in `comm_ihl_model` works on $\approx$: each agent observes some propositions; $d \approx_g e$ iff $d, e$ agree on them; `comm_step` refines the receiver's $\approx$, so knowledge only grows; only a proposition passes. Since 2026-12-17 the sender is checked: the receiver learns that the world is one where the sender knows the proposition, `comm_ihl_model` fails when there is none, and `comm_problems` explains. The library `conversation` derives the steps from the messages agents received (the receiver notes a claim before its handler runs, so the record respects causality).
-- [case_study/conference.doxa](case_study/conference.doxa) is a proof of concept: name passing of Livingston's inbox to Trollope, a persuasion rule (`set_belief`, `drop`, `commit_to` — a wrapper because `intend` is a keyword inside agent blocks), and the same exchange as an IHL model (`K_livingston malice`: no $\to$ yes, 0 problems). Conclusion: current Doxa can model communication between judges and changes of beliefs/intentions; it is **not** implemented in `pierson_post.doxa` by the user's decision.
+- [case_study/pierson/conference.doxa](case_study/pierson/conference.doxa) is a proof of concept: name passing of Livingston's inbox to Trollope, a persuasion rule (`set_belief`, `drop`, `commit_to` — a wrapper because `intend` is a keyword inside agent blocks), and the same exchange as an IHL model (`K_livingston malice`: no $\to$ yes, 0 problems). Conclusion: current Doxa can model communication between judges and changes of beliefs/intentions; it is **not** implemented in `pierson_post.doxa` by the user's decision.
 
 ### E. Documentation
 - Written in full: [doxac/docs/reference.md](doxac/docs/reference.md) (language reference) and [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) (technical report: formalism, compiler, runtime, libraries, case studies, verification, limitations). PLAN.md rows marked done.
-- [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what Doxa can do, 9.4 how a judge reaches other worlds in the IHL model).
+- [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md) (`PPC`): §8 the program step by step from its actual output; §9 communication between judges (9.1 real courts, 9.2 comparison, 9.3 what Doxa can do, 9.4 how a judge reaches other worlds in the IHL model).
 - Technical report §3.5 / §8.2 / new §8.3 / §10 and manual [dokumentation/doxalang.md](dokumentation/doxalang.md) (§11 subsection "Agents and communication", Examples 4 and 5) updated with the court record, the resolution in words and the IHL communication explanation.
 - Language reference [doxac/docs/reference.md](doxac/docs/reference.md): new §14.1 "Multi-agent IHL models and communication" — the constructors `iedge`, `ieq`, `mkstate`, `comm_step`; the semantics of `ibox_act`/`idia_act`/`ibox_ag`/`idia_ag`/`iknow`/`iep_dia`; how `comm_ihl_model` builds states from observed propositions; `comm_problems` and the module `conversation`; notes (propositions only, the sender is the one the message names, `intend` keyword in agent blocks); the `conference.doxa` example.
 - Grammar [doxagrammar.md](doxagrammar.md) (formerly two files, `kgrammar.md` and `KLANGUAGEGRAMMAR.md`, merged into one): new §7.3 "Multi-Agent IHL Models and Communication" — abstract syntax of `kstate`/`mkstate`, `iedge`, `ieq`, the agent formulas and `comm_step`; their semantics; `comm_ihl_model`; restrictions; the `conference.doxa` example. The `ihl` library entry in §9 points to it.
@@ -96,10 +96,10 @@ Resolved the architectural gap where operational multi-agent communication exist
 - Constraint kept: the Mercury mentions in the language documents (`doxagrammar.md`, `doxac/tests/standard.doxa`, `doxalang.md`) stay.
 
 ### F. One Script to Update Everything: [update_all.sh](update_all.sh)
-- Steps: (1) `make -C doxac all`; (2) `doxac/tests/run.sh`, `make -C atkinson test`, `case_study/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `message 1`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
+- Steps: (1) `make -C doxac all`; (2) `doxac/tests/run.sh`, `make -C atkinson test`, `case_study/pierson/run.sh` (each must report `0 failed`), and `conference.doxa` (must compile, run, report `IHL model: 0 problems` and `K_livingston malice = yes` at `message 1`); (3) the 9 PDFs (including `HANDOFF.pdf`), each with its own pandoc options, built inside its folder.
 - A PDF is rebuilt only when its `.md` is newer, unless `--force`. Options: `--docs` (PDFs only), `--tests` (build and tests only), `--help`.
 - A summary line (ok / failed / already current); exit status 1 on any failure; one log per step in `build_logs/`.
-- Never touches expected outputs (accept a new Pierson output deliberately with `sh case_study/run.sh --update`), or any `.doxa`/`.md` source.
+- Never touches expected outputs (accept a new Pierson output deliberately with `sh case_study/pierson/run.sh --update`), or any `.doxa`/`.md` source.
 
 ### G. Reference Literature Conversion (`langsyntax/*.pdf` $\to$ `.md`)
 - Converted all **8 PDFs** (711 total pages) in `langsyntax/` to standalone Markdown with full LaTeX math compatibility (`$...$` inline and `$$...$$` display delimiters) using MinerU 4.4.0 (`mineru-kit parse -f markdown --tier standard`):
@@ -193,7 +193,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 | `doxac/src/` & `doxac/runtime/` | C++17 + LLVM Doxa compiler (`doxac/build/doxac`) and runtime archive (`doxac/build/libdoxart.a`) |
 | `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`, `miller_patterns`) and the automated tests |
 | `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.doxa`, `pierson.doxa`, `trains.doxa`, `diet.doxa`) |
-| `case_study/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
+| `case_study/pierson/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
 | `proofs/` | Lean 4 proofs (`Cps`, `Assume`, `Trail`, `Pi`, `Cancel`, `Scope`, `Pattern`) and `check.sh` |
 | `docs/` | Technical report (`Doxa-Technical-Report.md` $\to$ `.pdf`) |
 | `doxac/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
@@ -222,14 +222,14 @@ pandoc __doxa_fundamentals.md -f markdown+tex_math_single_backslash \
   -o __doxa_fundamentals.pdf
 
 # 5. Run the Pierson v. Post case study (3 checks)
-sh case_study/run.sh
+sh case_study/pierson/run.sh
 
 # 6. Run the judges' conference proof of concept
-(cd case_study && ../doxac/build/doxac conference.doxa --run)
+(cd case_study/pierson && ../../doxac/build/doxac conference.doxa --run)
 
 # 7. Rebuild the other PDFs (xelatex)
 (cd docs && pandoc Doxa-Technical-Report.md --pdf-engine=xelatex -o Doxa-Technical-Report.pdf)
-(cd case_study && pandoc __pierson_post_case.md --pdf-engine=xelatex -o __pierson_post_case.pdf)
+(cd case_study/pierson && pandoc __pierson_post_case.md --pdf-engine=xelatex -o __pierson_post_case.pdf)
 (cd doxac/docs && pandoc -f markdown+gfm_auto_identifiers reference.md --pdf-engine=xelatex -o reference.pdf)
 (cd dokumentation && pandoc -f markdown+gfm_auto_identifiers doxalang.md --pdf-engine=xelatex -o doxalang.pdf)
 # likewise doxagrammar.md, ANALYSIS.md at the top level

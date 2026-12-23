@@ -617,7 +617,7 @@ Restrictions:
 - A step passes a proposition only. Beliefs and intentions of agents change in the module `agents` (`set_belief`, `drop`, `intend`; inside an agent block `intend` is a keyword, so call it through a wrapper defined outside the block).
 - Channel messages (`C ! V`) become `comm_step`s only for agents served with `serve_recorded` (module `conversation`), and only the messages that the program's `Reads` takes as claims.
 
-Example (`case_study/conference.doxa`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "message 1" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `message 1`.
+Example (`case_study/pierson/conference.doxa`): with `Obs = [pr "trollope" ["malice"], pr "livingston" []]` and the step `comm_step "message 1" "trollope" "livingston" "malice"`, `iknow "livingston" (iprop "malice")` fails at `before` and holds at `message 1`.
 
 ### Agent Block Desugaring and Internal Representation
 
