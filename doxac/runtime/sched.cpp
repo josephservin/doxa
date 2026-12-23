@@ -403,7 +403,7 @@ static uint32_t keyOf(doxaTerm *t) {
   }
   case T_STR:
     h = 5381;
-    for (int i = 0; i < 64 && t->name[i]; ++i) {
+    for (int64_t i = 0; i < 64 && i < t->i; ++i) {
       h = h * 33 + (unsigned char)t->name[i];
     }
     break;

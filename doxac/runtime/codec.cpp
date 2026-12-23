@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 namespace {
 
@@ -79,7 +80,8 @@ void encode(doxaTerm *t, std::string &out, int depth) {
       out += buf;
       return;
     case T_STR:
-      out += "s" + std::to_string(strlen(t->name)) + ":" + t->name;
+      out += "s" + std::to_string(t->i) + ":";
+      out.append(t->name, (size_t)t->i);
       return;
     case T_STRUCT:
       if (t->ctor >= 0) {
@@ -155,10 +157,7 @@ struct Decoder {
         if (!text(s)) {
           return false;
         }
-        if (s.find('\0') != std::string::npos) {
-          return bad("a string with a null character");
-        }
-        *where = stringTerm(s);
+        *where = stringTerm(s); // zero bytes too
         return true;
       }
       if (c != 'c') {
@@ -237,10 +236,10 @@ doxaTerm *decodeTerm(const std::string &text, const char *schema, std::string &e
 // JSON (lib/json.doxa). The order of the constructors of kind json:
 enum { J_NULL, J_TRUE, J_FALSE, J_INT, J_REAL, J_STR, J_ARR, J_OBJ };
 
-static void jsonString(const char *s, std::string &out) {
+static void jsonString(std::string_view str, std::string &out) {
   out += '"';
-  for (; *s; ++s) {
-    unsigned char c = (unsigned char)*s;
+  for (char ch : str) {
+    unsigned char c = (unsigned char)ch;
     char buf[8];
     switch (c) {
     case '"': out += "\\\""; break;
@@ -306,7 +305,11 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
     }
     return;
   }
-  case J_STR: jsonString(jsonArg(t, 0, T_STR)->name, out); return;
+  case J_STR: {
+    doxaTerm *x = jsonArg(t, 0, T_STR);
+    jsonString(std::string_view(x->name, (size_t)x->i), out);
+    return;
+  }
   default:
     break;
   }
@@ -320,7 +323,8 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
     out += i ? "," : "";
     line(depth + 1);
     if (obj) {
-      jsonString(jsonArg(xs[i], 0, T_STR)->name, out);
+      doxaTerm *k = jsonArg(xs[i], 0, T_STR);
+      jsonString(std::string_view(k->name, (size_t)k->i), out);
       out += indent >= 0 ? ": " : ":";
       jsonWrite(jsonArg(xs[i], 1, -1), out, indent, depth + 1);
     } else {
@@ -422,10 +426,7 @@ struct JsonReader {
         } else if (v >= 0xDC00 && v < 0xE000) {
           return bad("half of a surrogate pair") != nullptr;
         }
-        if (!v) {
-          return bad("strings cannot contain \\u0000") != nullptr;
-        }
-        utf8(v, o);
+        utf8(v, o); // \u0000 too: a string may hold zero bytes
         break;
       default:
         return bad("unknown escape in a string") != nullptr;
@@ -552,8 +553,8 @@ extern "C" int32_t doxa_json_read(doxaTerm **a) {
   JsonReader R{t->name, t->name, ""};
   doxaTerm *v = R.value(0);
   R.space();
-  if (v && *R.p) {
-    v = R.bad("text after the value");
+  if (v && R.p != t->name + t->i) { // a zero byte, which JSON has not, ends the reading too
+    v = R.bad(*R.p ? "text after the value" : "a zero byte in the text");
   }
   if (!v) {
     return ioFail("JSON, " + R.error);

@@ -3,7 +3,7 @@
 -- The exchange is done by the runtime (runtime/net.cpp) on its own
 -- connections: while a process waits for a server, the others go on, and it can
 -- be cancelled. A request that cannot be made fails, and io_error says why. The
--- body must be text (no null byte); its encoding is the server's (to_utf8
+-- body is bytes, binary too; text is in the server's encoding (to_utf8
 -- converts Latin-1). Up to 5 redirections are followed; credentials are not
 -- sent to another host.
 module http.

@@ -6,13 +6,13 @@ same  "a,b\n"
 same  "a,b,"
 same  "a,,b\n,,\n"
 same  "\n\na\n\n"
-same  "a\nbc\nd"
+same  "a\r\nb\rc\nd"
 same  "\"x\""
 same  "\"x,y\",z"
 same  "\"a \"\"q\"\" b\""
 same  "\"\""
 same  "\"\"\"\""
-same  "\"two\nlines\",x\nnext"
+same  "\"two\nlines\",x\r\nnext"
 same  "\"q\"tail,x"
 same  "\"open"
 same  "a\nb\n\"open\nstill"
@@ -25,7 +25,7 @@ same  "x"
 same  "ï»¿bom,x\n1,2"
 same  "a;b,c;\"d;e\""
 same  "a\tb\n\"c\td\"\te"
-same  "clues;nombre;municipio;camas\nPLSSA000123;Centro de Salud Atzala;Atzala;0\nPLSSA000456;\"Hospital General, Izúcar\";Izúcar de Matamoros;60\n"
+same  "clues;nombre;municipio;camas\r\nPLSSA000123;Centro de Salud Atzala;Atzala;0\r\nPLSSA000456;\"Hospital General, Izúcar\";Izúcar de Matamoros;60\r\n"
 same  "concepto,monto\nagua “potable”,€ 1200\n"
 same  4096 rows
 same  4096 rows

@@ -57,6 +57,15 @@ static inline std::string_view SV(doxaTerm *t) {
   return std::string_view(d->name, (size_t)d->i);
 }
 
+// all the bytes of a string, zero bytes too
+static std::string STR(doxaTerm *t) { return std::string(SV(t)); }
+// a string for a C function (a file name, a variable of the environment); false
+// if it holds a zero byte, which would cut it short there
+static bool cstr(doxaTerm *t, std::string &out) {
+  out = STR(t);
+  return out.find('\0') == std::string::npos;
+}
+
 static int32_t retI(doxaTerm *out, int64_t v) { return doxa_unify(out, doxa_int(v)); }
 static int32_t retF(doxaTerm *out, double v) { return doxa_unify(out, doxa_float(v)); }
 static int32_t retS(doxaTerm *out, const std::string &v) { return doxa_unify(out, stringTerm(v)); }
@@ -81,7 +90,7 @@ DOXA_FN doxa_std_lt(doxaTerm **a) { return compareTerms(a[0], a[1]) < 0; }
 DOXA_FN doxa_std_gt(doxaTerm **a) { return compareTerms(a[0], a[1]) > 0; }
 DOXA_FN doxa_std_le(doxaTerm **a) { return compareTerms(a[0], a[1]) <= 0; }
 DOXA_FN doxa_std_ge(doxaTerm **a) { return compareTerms(a[0], a[1]) >= 0; }
-DOXA_FN doxa_error(doxaTerm **a) { doxa_fatal(S(a[0])); }
+DOXA_FN doxa_error(doxaTerm **a) { doxa_fatal(STR(a[0])); }
 
 // ---------------------------------------------------------------------------
 // int
@@ -181,7 +190,7 @@ DOXA_FN doxa_str_append(doxaTerm **a) {
   size_t n = SL(a[0]), m = SL(a[1]);
   std::string r;
   r.reserve(n + m);
-  r.append(S(a[0]), n).append(S(a[1]), m);
+  r.append(SV(a[0])).append(SV(a[1]));
   return doxa_unify(a[2], doxa_string_n(r.data(), r.size()));
 }
 // The string primitives that are declared foreign native (lib/builtin.doxa) have
@@ -196,7 +205,11 @@ DOXA_FN doxa_int_to_string(doxaTerm **a) { return retS(a[1], std::to_string(I(a[
 DOXA_FN doxa_float_to_string(doxaTerm **a) { return retS(a[1], showTerm(a[0])); }
 DOXA_FN doxa_term_to_string(doxaTerm **a) { return retS(a[1], showTerm(a[0])); }
 DOXA_FN doxa_str_to_int(doxaTerm **a) {
-  const char *s = S(a[0]);
+  std::string t;
+  if (!cstr(a[0], t)) {
+    return 0;
+  }
+  const char *s = t.c_str();
   char *end;
   long long v = strtoll(s, &end, 10);
   if (!*s || *end) {
@@ -205,7 +218,11 @@ DOXA_FN doxa_str_to_int(doxaTerm **a) {
   return retI(a[1], v);
 }
 DOXA_FN doxa_str_to_float(doxaTerm **a) {
-  const char *s = S(a[0]);
+  std::string t;
+  if (!cstr(a[0], t)) {
+    return 0;
+  }
+  const char *s = t.c_str();
   char *end;
   double v = strtod(s, &end);
   if (!*s || *end) {
@@ -220,7 +237,10 @@ DOXA_FN doxa_str_join(doxaTerm **a) {
   }
   std::string r;
   for (size_t i = 0; i < xs.size(); ++i) {
-    r += (i ? S(a[0]) : "") + std::string(S(xs[i]));
+    if (i) {
+      r += SV(a[0]);
+    }
+    r += SV(xs[i]);
   }
   return retS(a[2], r);
 }
@@ -229,13 +249,13 @@ DOXA_FN doxa_str_append_list(doxaTerm **a) {
   listToVector(a[0], xs);
   std::string r;
   for (auto x : xs) {
-    r += S(x);
+    r += SV(x);
   }
   return retS(a[1], r);
 }
-DOXA_FN doxa_str_lt(doxaTerm **a) { return strcmp(S(a[0]), S(a[1])) < 0; }
+DOXA_FN doxa_str_lt(doxaTerm **a) { return SV(a[0]).compare(SV(a[1])) < 0; }
 DOXA_FN doxa_str_pad_right(doxaTerm **a) {
-  std::string s = S(a[0]);
+  std::string s = STR(a[0]);
   int64_t w = I(a[1]);
   while ((int64_t)s.size() < w) {
     s += ' ';
@@ -243,7 +263,7 @@ DOXA_FN doxa_str_pad_right(doxaTerm **a) {
   return retS(a[2], s);
 }
 DOXA_FN doxa_str_pad_left(doxaTerm **a) {
-  std::string s = S(a[0]);
+  std::string s = STR(a[0]);
   int64_t w = I(a[1]);
   while ((int64_t)s.size() < w) {
     s = " " + s;
@@ -252,7 +272,8 @@ DOXA_FN doxa_str_pad_left(doxaTerm **a) {
 }
 
 // format Fmt [s S, i I, r R]
-static std::string format(const char *fmt, doxaTerm *args) {
+static std::string format(const std::string &fmtText, doxaTerm *args) {
+  const char *fmt = fmtText.c_str(); // the pattern ends at its first zero byte
   doxaVec xs;
   if (!listToVector(args, xs)) {
     doxa_fatal("format: the arguments are not a list");
@@ -290,11 +311,19 @@ static std::string format(const char *fmt, doxaTerm *args) {
       if (strcmp(ctor, "s")) {
         doxa_fatal("format: %s needs s(String)");
       }
-      {
-        std::string f = spec + "s";
-        std::string big((size_t)snprintf(nullptr, 0, f.c_str(), S(v)) + 1, 0);
-        snprintf(&big[0], big.size(), f.c_str(), S(v));
-        out += big.c_str();
+      { // by hand, since snprintf would stop at a zero byte of the string
+        std::string_view str = SV(v);
+        bool left = spec.find('-') != std::string::npos;
+        size_t dot = spec.find('.'), k = 1;
+        while (k < spec.size() && strchr("-+ #0", spec[k])) {
+          ++k;
+        }
+        size_t width = (size_t)atoll(spec.c_str() + k);
+        if (dot != std::string::npos) {
+          str = str.substr(0, (size_t)atoll(spec.c_str() + dot + 1));
+        }
+        std::string pad(width > str.size() ? width - str.size() : 0, ' ');
+        out += left ? std::string(str) + pad : pad + std::string(str);
       }
       continue;
     case 'd':
@@ -320,21 +349,23 @@ static std::string format(const char *fmt, doxaTerm *args) {
   return out;
 }
 
-DOXA_FN doxa_str_format(doxaTerm **a) { return retS(a[2], format(S(a[0]), a[1])); }
+DOXA_FN doxa_str_format(doxaTerm **a) { return retS(a[2], format(STR(a[0]), a[1])); }
 
 // ---------------------------------------------------------------------------
 // io
 
+// output goes by length: a string may hold zero bytes
+static void out(std::string_view s) { fwrite(s.data(), 1, s.size(), stdout); }
 DOXA_FN doxa_io_write_string(doxaTerm **a) {
-  fputs(S(a[0]), stdout);
+  out(SV(a[0]));
   return 1;
 }
 DOXA_FN doxa_io_write(doxaTerm **a) {
-  fputs(showTerm(a[0]).c_str(), stdout);
+  out(showTerm(a[0]));
   return 1;
 }
 DOXA_FN doxa_io_print(doxaTerm **a) {
-  fputs(showTerm(a[0], false).c_str(), stdout);
+  out(showTerm(a[0], false));
   return 1;
 }
 DOXA_FN doxa_io_nl(doxaTerm **a) {
@@ -342,7 +373,7 @@ DOXA_FN doxa_io_nl(doxaTerm **a) {
   return 1;
 }
 DOXA_FN doxa_io_format(doxaTerm **a) {
-  fputs(format(S(a[0]), a[1]).c_str(), stdout);
+  out(format(STR(a[0]), a[1]));
   return 1;
 }
 DOXA_FN doxa_io_flush(doxaTerm **a) {
@@ -360,8 +391,14 @@ int32_t ioFail(const std::string &what) {
 
 DOXA_FN doxa_io_error(doxaTerm **a) { return retS(a[0], ioError()); }
 
+// a file name with a zero byte would name another file
+static int32_t badName(const std::string &name) { return ioFail("a file name with a zero byte: " + name); }
+
 DOXA_FN doxa_io_read_file(doxaTerm **a) {
-  std::string name = S(a[0]), s, err;
+  std::string name, s, err;
+  if (!cstr(a[0], name)) {
+    return badName(name);
+  }
   blockingCall([&] {
     FILE *f = fopen(name.c_str(), "rb");
     if (!f) {
@@ -381,14 +418,14 @@ DOXA_FN doxa_io_read_file(doxaTerm **a) {
   if (!err.empty()) {
     return ioFail(name + ": " + err);
   }
-  if (s.find('\0') != std::string::npos) {
-    return ioFail(name + ": not a text file");
-  }
   return retS(a[1], s);
 }
 
 static int32_t writeFile(doxaTerm **a, const char *mode) {
-  std::string name = S(a[0]), s = S(a[1]), err;
+  std::string name, s = STR(a[1]), err;
+  if (!cstr(a[0], name)) {
+    return badName(name);
+  }
   blockingCall([&] {
     FILE *f = fopen(name.c_str(), mode);
     if (!f) {
@@ -406,7 +443,10 @@ static int32_t writeFile(doxaTerm **a, const char *mode) {
 }
 DOXA_FN doxa_io_write_file(doxaTerm **a) { return writeFile(a, "wb"); }
 DOXA_FN doxa_io_append_file(doxaTerm **a) { return writeFile(a, "ab"); }
-DOXA_FN doxa_io_file_exists(doxaTerm **a) { return access(S(a[0]), F_OK) == 0; }
+DOXA_FN doxa_io_file_exists(doxaTerm **a) {
+  std::string name;
+  return cstr(a[0], name) && access(name.c_str(), F_OK) == 0;
+}
 
 DOXA_FN doxa_args(doxaTerm **a) {
   doxaVec xs;
@@ -416,7 +456,8 @@ DOXA_FN doxa_args(doxaTerm **a) {
   return doxa_unify(a[0], doxa_list(xs));
 }
 DOXA_FN doxa_getenv(doxaTerm **a) {
-  const char *v = getenv(S(a[0]));
+  std::string name;
+  const char *v = cstr(a[0], name) ? getenv(name.c_str()) : nullptr;
   return v && retS(a[1], v);
 }
 DOXA_FN doxa_exit(doxaTerm **a) { exitProgram((int)I(a[0])); }
@@ -428,7 +469,7 @@ DOXA_FN doxa_gc(doxaTerm **a) {
 // split Sep S Parts: Parts are the pieces of S between occurrences of Sep;
 // with Sep = "", the characters of S (UTF-8 sequences stay together)
 DOXA_FN doxa_str_split(doxaTerm **a) {
-  std::string sep = S(a[0]), s = S(a[1]);
+  std::string sep = STR(a[0]), s = STR(a[1]);
   doxaVec xs;
   if (sep.empty()) {
     for (size_t i = 0; i < s.size();) {
@@ -450,7 +491,7 @@ DOXA_FN doxa_str_split(doxaTerm **a) {
 }
 // the lines of a text; a final newline does not start another line
 DOXA_FN doxa_str_lines(doxaTerm **a) {
-  std::string s = S(a[0]);
+  std::string s = STR(a[0]);
   doxaVec xs;
   for (size_t i = 0; i < s.size();) {
     size_t j = s.find('\n', i);
@@ -461,7 +502,7 @@ DOXA_FN doxa_str_lines(doxaTerm **a) {
   return doxa_unify(a[1], doxa_list(xs));
 }
 DOXA_FN doxa_str_trim(doxaTerm **a) {
-  std::string s = S(a[0]);
+  std::string s = STR(a[0]);
   const char *ws = " \t\r\n";
   size_t i = s.find_first_not_of(ws);
   return retS(a[1], i == std::string::npos ? "" : s.substr(i, s.find_last_not_of(ws) - i + 1));

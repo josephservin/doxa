@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <map>
 #include <mutex>
 #include <unistd.h>
@@ -93,8 +94,7 @@ extern "C" doxaTerm *doxa_string(const char *s) { return doxa_string_n(s, strlen
 
 // up to the first null byte, as before strings knew their length
 doxaTerm *stringTerm(const std::string &s) {
-  const void *z = memchr(s.data(), 0, s.size());
-  return doxa_string_n(s.data(), z ? (size_t)((const char *)z - s.data()) : s.size());
+  return doxa_string_n(s.data(), s.size());
 }
 
 extern "C" doxaTerm *doxa_atom(const char *name, int32_t tag) {
@@ -970,8 +970,8 @@ static int32_t unify(doxaTerm *a, doxaTerm *b) {
       return a->i == b->i;
     case T_FLOAT:
       return a->f == b->f;
-    case T_STR:
-      return !strcmp(a->name, b->name);
+    case T_STR: // by length: a string may hold zero bytes
+      return a->i == b->i && !memcmp(a->name, b->name, (size_t)a->i);
     case T_STRUCT:
       if (a->arity != b->arity || a->ctor != b->ctor || isConst(a) || strcmp(a->name, b->name)) {
         return 0;
@@ -1296,7 +1296,7 @@ int compareTerms(doxaTerm *a, doxaTerm *b) {
     case T_FLOAT:
       return cmp(a->f, b->f);
     case T_STR:
-      return cmp(strcmp(a->name, b->name), 0);
+      return cmp(std::string_view(a->name, (size_t)a->i).compare(std::string_view(b->name, (size_t)b->i)), 0);
     case T_STRUCT:
       if (a->ctor != b->ctor) {
         return cmp(a->ctor, b->ctor);
@@ -1388,15 +1388,24 @@ static std::string quoteName(const char *n) {
   return s + "'";
 }
 
-static std::string quoteString(const char *s) {
+// As a literal of Doxa: the lexer reads it back as the same bytes
+static std::string quoteString(std::string_view s) {
   std::string r = "\"";
-  for (const char *p = s; *p; ++p) {
-    switch (*p) {
+  for (char c : s) {
+    switch (c) {
     case '"': r += "\\\""; break;
     case '\\': r += "\\\\"; break;
     case '\n': r += "\\n"; break;
     case '\t': r += "\\t"; break;
-    default: r += *p;
+    case '\r': r += "\\r"; break;
+    default:
+      if ((unsigned char)c < 0x20 || c == 0x7F) {
+        char buf[8];
+        snprintf(buf, sizeof buf, "\\x%02X", (unsigned char)c);
+        r += buf;
+      } else {
+        r += c;
+      }
     }
   }
   return r + "\"";
@@ -1447,7 +1456,7 @@ std::string showTerm(doxaTerm *t, bool quoteStrings) {
   case T_FLOAT:
     return showFloat(t->f);
   case T_STR:
-    return quoteStrings ? quoteString(t->name) : std::string(t->name);
+    return quoteStrings ? quoteString(std::string_view(t->name, (size_t)t->i)) : std::string(t->name, (size_t)t->i);
   case T_CLOSURE:
   case T_LAM: {
     if (!printable(t)) {

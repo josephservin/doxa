@@ -173,7 +173,13 @@ Token Lexer::gettok() {
         break;
       }
       if (D == '\\') {
-        D = escape(get());
+        if (peek() == 'x' && isxdigit(peek(1)) && isxdigit(peek(2))) { // \xHH: any byte
+          get();
+          char H[3] = {(char)get(), (char)get(), 0};
+          D = (int)strtol(H, nullptr, 16);
+        } else {
+          D = escape(get());
+        }
       }
       T.Text += (char)D;
     }

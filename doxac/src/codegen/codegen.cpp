@@ -72,7 +72,7 @@ Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
       {"doxa_var", "p"},          {"doxa_int", "pl"},           {"doxa_float", "pd"},
-      {"doxa_string", "pp"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
+      {"doxa_string", "pp"},      {"doxa_string_n", "ppl"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
       {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
       {"doxa_undo", "vl"},        {"doxa_settled", "il"},       {"doxa_needed", "vp"},
       {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
@@ -731,7 +731,8 @@ public:
     case Term::Float:
       return Builder.CreateCall(rt("doxa_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
     case Term::String:
-      return Builder.CreateCall(rt("doxa_string"), {cstr(T->Name)});
+      // by length: a literal may hold zero bytes ("\0", "\x00")
+      return Builder.CreateCall(rt("doxa_string_n"), {cstr(T->Name), i64c((int64_t)T->Name.size())});
     case Term::Functor:
       break;
     }

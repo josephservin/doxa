@@ -47,7 +47,12 @@ static std::string strArg(doxaTerm *t) {
   if (t->tag != T_STR) {
     doxa_fatal("instantiation error: a string is needed");
   }
-  return t->name;
+  return std::string(t->name, (size_t)t->i); // zero bytes too
+}
+// A name for the system (a host, a file): it cannot hold a zero byte
+static bool zeroIn(const std::string &s) { return s.find('\0') != std::string::npos; }
+static int32_t zeroFail(const char *who, const std::string &s) {
+  return ioFail(std::string(who) + ": a zero byte in \"" + s + "\"");
 }
 static Conn *connArg(doxaTerm *t, HandleKind kind) {
   t = deref(t);
@@ -189,9 +194,6 @@ static int32_t receiveLine(Conn *C, doxaTerm *out) {
   if (!s.empty() && s.back() == '\r') {
     s.pop_back();
   }
-  if (s.find('\0') != std::string::npos) {
-    return ioFail("the line contains a null character");
-  }
   return doxa_unify(out, stringTerm(s));
 }
 
@@ -289,6 +291,9 @@ static int listenAt(const std::string &host, int64_t port, std::string &error) {
 
 extern "C" int32_t doxa_net_listen(doxaTerm **a) {
   std::string host = strArg(a[0]), error;
+  if (zeroIn(host)) {
+    return zeroFail("listen", host);
+  }
   int fd = listenAt(host, intArg(a[1]), error);
   return fd < 0 ? ioFail("listen: " + error) : doxa_unify(a[2], newSocket(fd, HD_LISTENER));
 }
@@ -296,8 +301,13 @@ extern "C" int32_t doxa_net_listen(doxaTerm **a) {
 // listen_tls Host Port Certificate Key L: the files of the server's certificate,
 // followed by those that vouch for it, and of its key
 extern "C" int32_t doxa_net_listen_tls(doxaTerm **a) {
-  std::string host = strArg(a[0]), error;
-  TlsContext *context = tlsServerContext(strArg(a[2]), strArg(a[3]), error);
+  std::string host = strArg(a[0]), cert = strArg(a[2]), key = strArg(a[3]), error;
+  for (auto *n : {&host, &cert, &key}) {
+    if (zeroIn(*n)) {
+      return zeroFail("listen_tls", *n);
+    }
+  }
+  TlsContext *context = tlsServerContext(cert, key, error);
   int fd = context ? listenAt(host, intArg(a[1]), error) : -1;
   if (fd < 0) {
     if (context) {
@@ -404,6 +414,9 @@ static int32_t connectFailed(const std::string &host, int64_t port, const std::s
 
 extern "C" int32_t doxa_net_connect(doxaTerm **a) {
   std::string host = strArg(a[0]), error;
+  if (zeroIn(host)) {
+    return zeroFail("connect", host);
+  }
   int64_t port = intArg(a[1]);
   int fd = dial(host, port, error);
   return fd < 0 ? connectFailed(host, port, error) : doxa_unify(a[2], newSocket(fd, HD_SOCKET));
@@ -513,6 +526,9 @@ static doxaTerm *openTls(const std::string &ca, const std::string &host, int64_t
 
 extern "C" int32_t doxa_net_connect_tls(doxaTerm **a) {
   std::string ca = strArg(a[0]), host = strArg(a[1]), error;
+  if (zeroIn(ca) || zeroIn(host)) {
+    return zeroFail("connect_tls", zeroIn(ca) ? ca : host);
+  }
   int64_t port = intArg(a[2]);
   bool badContext = false;
   doxaTerm *S = openTls(ca, host, port, error, &badContext);
@@ -538,9 +554,6 @@ extern "C" int32_t doxa_net_receive(doxaTerm **a) {
     in.erase(0, want);
     return true;
   });
-  if (ok && s.find('\0') != std::string::npos) {
-    return ioFail("the text contains a null character");
-  }
   return ok && doxa_unify(a[2], stringTerm(s));
 }
 
@@ -852,13 +865,16 @@ extern "C" int32_t doxa_http(doxaTerm **a) {
       doxa_fatal("http: a header is not a pair");
     }
     std::string n = strArg(h->args[0]), v = strArg(h->args[1]);
-    if (!isToken(n) || v.find_first_of("\r\n") != std::string::npos) {
+    if (!isToken(n) || v.find_first_of(std::string("\r\n\0", 3)) != std::string::npos) {
       return ioFail("http: not a header: " + n);
     }
     headers.emplace_back(n, v);
   }
   if (!isToken(method)) {
     return ioFail("http: not a method: " + method);
+  }
+  if (zeroIn(url) || zeroIn(ca)) {
+    return zeroFail("http", zeroIn(url) ? url : ca);
   }
   HttpReply R;
   for (int64_t hop = 0;; ++hop) {
@@ -932,9 +948,6 @@ extern "C" int32_t doxa_http(doxaTerm **a) {
       headers.swap(kept);
     }
     url = next;
-  }
-  if (R.body.find('\0') != std::string::npos) {
-    return ioFail("http: " + url + ": the body is not text (it holds a null byte)");
   }
   doxaVec xs;
   for (auto &h : R.headers) {

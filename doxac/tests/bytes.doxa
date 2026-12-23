@@ -1,0 +1,50 @@
+-- Strings are bytes with a length: a zero byte is a byte like the others
+module bytes.
+accumulate lists, maps, json, net, processes.
+
+type say  A -> o.
+say X :- write X, nl.
+type why  o.
+why :- io_error E, say E.
+
+type echo  socket -> o.
+echo S :- (receive_text S 5 T -> send_text S T, echo S ; close_socket S).
+
+main :-
+    print "-- literals\n",
+    Z = "a\0b", say Z, say (size Z),
+    say (size "\x00\xFF\x7F"), say "\x41\x01\r",
+    (byte_at Z 1 B -> say B ; say "?"),
+    say (substring Z 1 2),
+    say (string_to_codes "\x00x"),
+    print "-- equality and order\n",
+    (Z = "a\0b" -> say "equal" ; say "?"),
+    (Z = "a\0c" -> say "?" ; say "not equal to a\\0c"),
+    (Z = "a" -> say "?" ; say "not equal to a"),
+    (string_index "\0" Z I -> say I ; say "?"),
+    say (split "\0" "x\0y\0z"),
+    solutions (X\ member X ["a\0b", "a", "a\0a", "a\x01", "a\0b"]) Sorted, say Sorted,
+    say (concat ["x", "\0", "y"] ^ "!"),
+    say (term_to_string (pr Z 1)),
+    print Z, nl,
+    print "-- files\n",
+    write_file "build/tests/bytes.bin" "one\0two\n\xFF", read_file "build/tests/bytes.bin" F,
+    say F, say (size F),
+    (read_file "build/tests/x\0y" _ -> say "?" ; why),
+    (file_exists "build/tests/bytes.bin\0z" -> say "?" ; say "no file with a zero byte"),
+    (getenv "PATH\0" _ -> say "?" ; say "no variable with a zero byte"),
+    print "-- maps\n",
+    empty_map M0, put_map "k\0" 1 M0 M1, put_map "k" 2 M1 M2,
+    (get_map "k\0" M2 V1 -> say V1 ; say "?"), (get_map "k" M2 V2 -> say V2 ; say "?"),
+    say (map_size M2),
+    print "-- encoding\n",
+    encode_term (pr Z [Z]) E, (decode_term E D -> (D = pr Z [Z] -> say "decoded the same" ; say D) ; why),
+    json_to_string (jstr Z) J, say J,
+    (string_to_json J (jstr Z2) -> (Z2 = Z -> say "JSON gives it back" ; say Z2) ; why),
+    (string_to_json "1\0junk" _ -> say "?" ; why),
+    print "-- a socket\n",
+    listen "127.0.0.1" 0 L, spawn (serve_socket L echo), P is port_of L,
+    connect "127.0.0.1" P S, send_text S "\0\x01\0\x02\0", receive_text S 5 R, say R,
+    send_text S "x\0y\n!", receive_text S 5 R2, say R2,
+    close_socket S, close_listener L,
+    (connect "127.0.0.1\0" P _ -> say "?" ; why).

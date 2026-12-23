@@ -79,7 +79,12 @@ The previous version of Doxa is archived in
      binding it, and what follows a `failure` call is dead. The CSV reader in
      Doxa: 430–700 ms to 130–390 ms (C++: 65–105 ms). Marks remain for tests on
      terms (`Ps = nil`), since an `in` argument is not assumed to be ground.
-  3. Strings that can hold a zero byte. Strings know their length, so the storage
+  3. *Done (2026-12-23):* strings that can hold a zero byte. The runtime, the
+     lexer (`\xHH`, `\0`) and the code of literals go by length; unification,
+     order, hashing, printing (`write` shows `\xHH`), files, maps, the codec,
+     JSON (`\u0000`), sockets and HTTP keep every byte. A name for the system (a
+     file, a variable of the environment, a host, a certificate) with a zero byte
+     fails, and `io_error` says why (`doxac/tests/bytes.doxa`). Was: Strings know their length, so the storage
      is nearly ready, but the runtime and the foreign functions still assume
      NUL-terminated C strings (`strlen`, C APIs). A `bytes` type, or an audit that
      makes strings safe for any byte. CSV does not need it; HTTP in Doxa does
@@ -129,6 +134,25 @@ The previous version of Doxa is archived in
        collecting several times while the data piles up;
      - parallel marking: a collection already stops every worker; they could
        share the marking instead of waiting.
+     Lessons from Rust, which has no collector at all and gets C speed from
+     ownership (2026-12-23):
+     - ownership allows change in place: with unique modes, as in Mercury (a
+       value passed in that nobody else sees may be changed), `set_array`,
+       `put_map` and a string builder could write into their argument instead of
+       copying a path of the tree;
+     - generic code made once for each type: `list int`, `array int` and
+       `array real` laid out flat, with machine numbers, as the native entries
+       already do for the numbers of a predicate;
+     - resources released by their owner: a socket closed when the process that
+       holds it ends (a supervisor, or the scheduler), not only by hand;
+     - errors as values: besides the operations that fail and leave `io_error`
+       (the last error of the process), forms that give `ok X | error E`.
+     **Text and bytes, decided (2026-12-23):** one type `string`, as in Go: any
+     bytes, text in UTF-8 by convention, checked at the boundaries (`to_utf8`, and
+     `valid_utf8` to add). No immutable `bytes` type beside it, which would double
+     the operations of strings, files, sockets, HTTP and CSV. A separate type is
+     worth it for a *mutable* buffer only (the first Rust lesson): appended to and
+     changed in place while one process owns it.
 - The rest of the chapter's programme, as Doxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);

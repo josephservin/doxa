@@ -12,6 +12,9 @@ refused Name G :- print Name, print ": ", (G -> say "ACCEPTED" ; io_error _, say
 
 type echo  socket -> o.
 echo S :- (receive_line S L, send_text S (L ^ "\n") -> echo S ; close_socket S).
+-- a server without encryption: it answers what is not TLS, and hangs up
+type plain_answer  socket -> o.
+plain_answer S :- (send_text S "HTTP/1.0 400 not TLS\r\n\r\n" -> true ; true), close_socket S.
 type sums  socket -> o.
 sums S :- (receive_term S L -> sum L N, send_term S N, sums S ; close_socket S).
 
@@ -46,7 +49,7 @@ main :- program_args [Cert, Key, Cert2, Key2],
     refused "another name for the host" (connect_tls_with Cert "localhost" P _),
     listen_tls "127.0.0.1" 0 Cert2 Key2 L3, P3 is port_of L3, spawn (serve_socket L3 echo),
     refused "certificate for another host" (connect_tls_with Cert2 "127.0.0.1" P3 _),
-    listen "127.0.0.1" 0 L4, P4 is port_of L4, spawn (serve_socket L4 echo),
+    listen "127.0.0.1" 0 L4, P4 is port_of L4, spawn (serve_socket L4 plain_answer),
     refused "server without encryption" (connect_tls_with Cert "127.0.0.1" P4 _),
     connect "127.0.0.1" P2 S5, refused "client without encryption" (send_text S5 "hello\n\n\n\n", receive_line S5 "hello"), close_socket S5,
     refused "key of another certificate" (listen_tls "127.0.0.1" 0 Cert Key2 _),

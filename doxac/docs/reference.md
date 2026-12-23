@@ -118,7 +118,7 @@ processes that still wait for a message then are dropped. The exit status is:
 | symbol | a sequence of `+ * / \ ^ < > = ~ : . ? @ # & $ ! -` | `:-`, `-->`, `=<`, `::` |
 | integer | digits, optionally grouped with `_` | `42`, `1_000_000` |
 | real | digits `.` digits, optional exponent | `0.5`, `1.2e-4` |
-| string | `"…"` with `\n \t \r \" \\` and `""` | `"%s wins\n"` |
+| string | `"…"` with `\n \t \r \0 \" \\`, `\xHH` (any byte) and `""` | `"%s wins\n"`, `"\xEF\xBB\xBF"` |
 | nominal | `@` immediately followed by a name | `@now`, `@a(F)` |
 
 Comments:
@@ -1151,10 +1151,15 @@ The manual has a chapter on each library:
 
 ### 14.0 Strings, input, files and the environment
 
-A string is a sequence of bytes in UTF-8; positions count bytes from 0. A string
-knows its length, so `size`, `^`, `substring`, `string_index_from` and `byte_at`
-take a time that does not depend on the length of the string: a program can walk
-through a text of megabytes a byte at a time.
+A string is a sequence of bytes, as a rule UTF-8; positions count bytes from 0.
+Any byte may be in it, a zero byte too: a file read with `read_file`, a body
+fetched over HTTP and text received on a socket keep all their bytes, and `write`
+shows the bytes that are not printable as `\xHH`, which reads back as the same
+string. Only a name that the system takes (a file, a variable of the
+environment, a host, a certificate) cannot hold a zero byte: the operation fails,
+and `io_error` says why. A string knows its length, so `size`, `^`, `substring`,
+`string_index_from` and `byte_at` take a time that does not depend on the length
+of the string: a program can walk through a text of megabytes a byte at a time.
 
 | Goal or function | Meaning |
 |---|---|
@@ -1177,7 +1182,7 @@ commas S I N C R :- (I >= N -> R = C
 | Goal | Meaning |
 |---|---|
 | `read_line L` | the next line of the standard input, without its end; fails at the end of the input |
-| `read_file Name Text` | the contents of a text file |
+| `read_file Name Text` | the contents of a file, every byte |
 | `write_file Name Text`, `append_file Name Text` | replace a file; add to it |
 | `file_exists Name` | succeeds if there is such a file |
 | `io_error Msg` | why the last of these operations failed |
@@ -1522,8 +1527,8 @@ http_request "POST" Url [pr "Content-Type" "application/json"] Json R
 - The client sends `Host`, `Connection: close`, `Content-Length` when there is a
   body, and `User-Agent: doxa` and `Accept: */*` unless `Headers` has them. It
   reads bodies by `Content-Length`, chunked, or to the end of the connection.
-- A body is a string, so it must be text without a null byte. Its encoding is the
-  server's: `to_utf8 "latin1" B` converts it.
+- A body is a string of bytes, which may be binary (an image, gzip). Text is in
+  the server's encoding: `to_utf8 "latin1" B` converts it.
 - Not supported: user names in URLs, compression, keep-alive, proxies.
 
 ### 14.6 CSV
