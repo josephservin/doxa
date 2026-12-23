@@ -173,11 +173,11 @@ theorem reachable_inv {D : Defs} {n P s} (h : Steps D (start n P) s) : Inv s := 
   | refl => exact ⟨.nil, by simp [start]⟩
   | step _ hs ih => exact step_inv ih hs
 
-/-- **Deadlock is real**: when no process is ready, the solution is irreducible. -/
-theorem deadlock {D : Defs} {n P s} (h : Steps D (start n P) s) (hr : s.ready = []) :
+/-- With the invariant and no process ready, the solution is irreducible. -/
+theorem deadlock_of_inv {D : Defs} {s : State} (hs : Inv s) (hr : s.ready = []) :
     ¬ ∃ t, Red D s.soup t := by
   rintro ⟨t, ht⟩
-  obtain ⟨hp, hτ⟩ := reachable_inv h
+  obtain ⟨hp, hτ⟩ := hs
   obtain ⟨l, hl, hx⟩ := ht.redex
   have hl : (s.wait.map Proc.sum).Perm l := by simpa [State.soup, hr] using hl
   have isSum : ∀ Q ∈ l, ∃ bs ∈ s.wait, Proc.sum bs = Q := fun Q hQ => by
@@ -198,6 +198,11 @@ theorem deadlock {D : Defs} {n P s} (h : Steps D (start n P) s) (hr : s.ready = 
       exact hp.imp fun h bs cs e1 e2 => by cases e1; cases e2; exact h
     have hR := (hl.pairwise_iff (R := R) (fun h bs cs e1 e2 m => h cs bs e2 e1 m.symm)).1 hR
     exact (List.pairwise_cons.1 hR).1 _ (.head _) _ _ rfl rfl ⟨_, _, _, _, .inl ⟨h1, h2⟩⟩
+
+/-- **Deadlock is real**: when no process is ready, the solution is irreducible. -/
+theorem deadlock {D : Defs} {n P s} (h : Steps D (start n P) s) (hr : s.ready = []) :
+    ¬ ∃ t, Red D s.soup t :=
+  deadlock_of_inv (reachable_inv h) hr
 
 /-- **Progress**: a ready process can always take a step. -/
 theorem progress {D : Defs} (s : State) (hr : s.ready ≠ []) : ∃ t, Step D s t := by

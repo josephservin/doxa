@@ -12,17 +12,17 @@ primitive goal (unification, a builtin) maps a state to at most one new state.
 -/
 namespace Doxa.Cps
 
-inductive Goal (S : Type) where
+inductive Goal (S : Type) (ι : Type) where
   | prim (f : S → Option S)
-  | conj (a b : Goal S)
-  | disj (a b : Goal S)
-  | ite (c t e : Goal S)
-  | call (p : Nat)
+  | conj (a b : Goal S ι)
+  | disj (a b : Goal S ι)
+  | ite (c t e : Goal S ι)
+  | call (p : ι)
 
-/-- A program gives each predicate its body: the disjunction of its clauses. -/
-abbrev Prog (S : Type) := Nat → Goal S
+/-- A program gives each predicate (of any type ι) its body: the disjunction of its clauses. -/
+abbrev Prog (S ι : Type) := ι → Goal S ι
 
-variable {S : Type}
+variable {S ι : Type}
 
 /-- Apply `f` to each state and concatenate the answers. -/
 def collect (f : S → Option (List S)) : List S → Option (List S)
@@ -33,7 +33,7 @@ def collect (f : S → Option (List S)) : List S → Option (List S)
     | _, _ => none
 
 /-- The answers in order; `none` when the search is deeper than `n` calls. -/
-def ans (P : Prog S) : Nat → Goal S → S → Option (List S)
+def ans (P : Prog S ι) : Nat → Goal S ι → S → Option (List S)
   | _, .prim f, s => some (f s).toList
   | n, .conj a b, s =>
     match ans P n a s with
@@ -54,14 +54,14 @@ termination_by n g => (n, sizeOf g)
 
 /-! ### Agreement with SLD resolution, for programs without conditionals -/
 
-inductive Sld (P : Prog S) : Goal S → S → S → Prop
+inductive Sld (P : Prog S ι) : Goal S ι → S → S → Prop
   | prim {f s s'} : f s = some s' → Sld P (.prim f) s s'
   | conj {a b s m s'} : Sld P a s m → Sld P b m s' → Sld P (.conj a b) s s'
   | left {a b s s'} : Sld P a s s' → Sld P (.disj a b) s s'
   | right {a b s s'} : Sld P b s s' → Sld P (.disj a b) s s'
   | call {p s s'} : Sld P (P p) s s' → Sld P (.call p) s s'
 
-def Pure : Goal S → Prop
+def Pure : Goal S ι → Prop
   | .prim _ => True
   | .conj a b => Pure a ∧ Pure b
   | .disj a b => Pure a ∧ Pure b
@@ -95,8 +95,48 @@ theorem collect_some {f : S → Option (List S)} {l r : List S} (h : collect f l
       | tail _ hx => exact ih hb hx
     · cases h
 
+/-- Goals without conditionals, closed under their parts and under calls. -/
+structure Closed (P : Prog S ι) (G : Goal S ι → Prop) : Prop where
+  conj : ∀ {a b}, G (.conj a b) → G a ∧ G b
+  disj : ∀ {a b}, G (.disj a b) → G a ∧ G b
+  ite : ∀ {c t e}, ¬ G (.ite c t e)
+  call : ∀ {p}, G (.call p) → G (P p)
+
 /-- Soundness: every answer is derivable. -/
-theorem ans_sound {P : Prog S} (hP : ∀ p, Pure (P p)) (n : Nat) (g : Goal S) (hg : Pure g) (s : S)
+theorem ans_sound_of {P : Prog S ι} {G : Goal S ι → Prop} (hG : Closed P G) (n : Nat) (g : Goal S ι)
+    (hg : G g) (s : S) (l : List S) (h : ans P n g s = some l) : ∀ s' ∈ l, Sld P g s s' := by
+  match n, g with
+  | _, .prim f =>
+    simp only [ans, Option.some.injEq] at h; subst h
+    intro s' hs; exact .prim (by simpa using hs)
+  | n, .conj a b =>
+    simp only [ans] at h
+    split at h
+    · rename_i la ha
+      intro s' hs
+      obtain ⟨x, hx, r, hr, hm⟩ := (mem_collect h s').1 hs
+      exact .conj (ans_sound_of hG n a (hG.conj hg).1 s la ha x hx) (ans_sound_of hG n b (hG.conj hg).2 x r hr s' hm)
+    · cases h
+  | n, .disj a b =>
+    simp only [ans] at h
+    split at h
+    · rename_i x y hx hy
+      cases h
+      intro s' hs
+      rcases List.mem_append.1 hs with hs | hs
+      · exact .left (ans_sound_of hG n a (hG.disj hg).1 s x hx s' hs)
+      · exact .right (ans_sound_of hG n b (hG.disj hg).2 s y hy s' hs)
+    · cases h
+  | _, .ite _ _ _ => exact (hG.ite hg).elim
+  | 0, .call _ => simp [ans] at h
+  | n + 1, .call p =>
+    simp only [ans] at h
+    intro s' hs
+    exact .call (ans_sound_of hG n (P p) (hG.call hg) s l h s' hs)
+termination_by (n, sizeOf g)
+
+/-- Soundness: every answer is derivable. -/
+theorem ans_sound {P : Prog S ι} (hP : ∀ p, Pure (P p)) (n : Nat) (g : Goal S ι) (hg : Pure g) (s : S)
     (l : List S) (h : ans P n g s = some l) : ∀ s' ∈ l, Sld P g s s' := by
   match n, g with
   | _, .prim f =>
@@ -129,7 +169,7 @@ theorem ans_sound {P : Prog S} (hP : ∀ p, Pure (P p)) (n : Nat) (g : Goal S) (
 termination_by (n, sizeOf g)
 
 /-- Completeness: when the search is finite it finds every derivable answer. -/
-theorem ans_complete {P : Prog S} {g : Goal S} {s s' : S} (d : Sld P g s s') :
+theorem ans_complete {P : Prog S ι} {g : Goal S ι} {s s' : S} (d : Sld P g s s') :
     ∀ {n l}, ans P n g s = some l → s' ∈ l := by
   induction d with
   | prim hf => intro n l h; simp only [ans, Option.some.injEq] at h; subst h; simp [hf]
@@ -169,7 +209,7 @@ which cuts the remaining solutions of the condition. -/
 
 abbrev Cont (S : Type) := Nat → S → Option Nat
 
-def cps (P : Prog S) : Nat → Goal S → S → Nat → Cont S → Option Nat
+def cps (P : Prog S ι) : Nat → Goal S ι → S → Nat → Cont S → Option Nat
   | _, .prim f, s, b, k =>
     match f s with
     | some s' => k b s'
@@ -226,7 +266,7 @@ theorem Runs.split {k : Cont S} {b st} {x y : List S} (h : Runs k b (x ++ y) st)
 `l`, the compiled goal calls its continuation on the elements of `l`, in order,
 until one returns a nonzero status, and returns that status (0 after the last
 one). -/
-theorem cps_correct (P : Prog S) (n : Nat) (g : Goal S) (s : S) (l : List S) (b st : Nat)
+theorem cps_correct (P : Prog S ι) (n : Nat) (g : Goal S ι) (s : S) (l : List S) (b st : Nat)
     (k : Cont S) (h : ans P n g s = some l) (hk : Runs k b l st) :
     ∀ c, b ≤ c → cps P n g s c k = some st := by
   intro c hc
@@ -310,7 +350,7 @@ termination_by (n, sizeOf g)
 
 /-- Committing to the first solution (`main`, calls of closures): the status is
 1 exactly when there is an answer. -/
-theorem commit_correct (P : Prog S) (n : Nat) (g : Goal S) (s : S) (l : List S)
+theorem commit_correct (P : Prog S ι) (n : Nat) (g : Goal S ι) (s : S) (l : List S)
     (h : ans P n g s = some l) :
     cps P n g s 1 (fun _ _ => some 1) = some (if l = [] then 0 else 1) := by
   refine cps_correct P n g s l 1 _ _ h ?_ 1 (Nat.le_refl _)
@@ -324,14 +364,14 @@ The direct entry of such a procedure runs its body; a call in the last position
 is not made but returned (status 2, `doxa_tail`), and `doxa_run` performs it after
 the frame of the body is gone. -/
 
-inductive Res (S : Type) where
+inductive Res (S ι : Type) where
   | fail
   | ok (s : S)
-  | tail (p : Nat) (s : S)
+  | tail (p : ι) (s : S)
 
 mutual
   /-- The body, in last position. -/
-  def tl (P : Prog S) : Nat → Goal S → S → Option (Res S)
+  def tl (P : Prog S ι) : Nat → Goal S ι → S → Option (Res S ι)
     | _, .prim f, s =>
       match f s with
       | some x => some (.ok x)
@@ -351,7 +391,7 @@ mutual
   termination_by n g => (n, sizeOf g + 1, 0)
 
   /-- A goal that is not in last position: its first solution. -/
-  def dir (P : Prog S) : Nat → Goal S → S → Option (Option S)
+  def dir (P : Prog S ι) : Nat → Goal S ι → S → Option (Option S)
     | n, g, s =>
       match tl P n g s with
       | some (.ok x) => some (some x)
@@ -361,13 +401,13 @@ mutual
   termination_by n g => (n, sizeOf g + 1, 1)
 
   /-- `doxa_run`: the loop. -/
-  def run (P : Prog S) : Nat → Nat → S → Option (Option S)
+  def run (P : Prog S ι) : Nat → ι → S → Option (Option S)
     | 0, _, _ => none
     | n + 1, p, s => dir P n (P p) s
   termination_by n => (n, 0, 0)
 end
 
-def NoDisj : Goal S → Prop
+def NoDisj : Goal S ι → Prop
   | .prim _ => True
   | .conj a b => NoDisj a ∧ NoDisj b
   | .disj _ _ => False
@@ -375,7 +415,7 @@ def NoDisj : Goal S → Prop
   | .call _ => True
 
 /-- The loop computes the same single answer as the search. -/
-theorem dir_correct {P : Prog S} (hP : ∀ p, NoDisj (P p)) (n : Nat) (g : Goal S) (hg : NoDisj g)
+theorem dir_correct {P : Prog S ι} (hP : ∀ p, NoDisj (P p)) (n : Nat) (g : Goal S ι) (hg : NoDisj g)
     (s : S) (l : List S) (h : ans P n g s = some l) :
     ∃ r : Option S, l = r.toList ∧ dir P n g s = some r := by
   match n, g with

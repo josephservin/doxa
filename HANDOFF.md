@@ -33,7 +33,7 @@ header-includes:
 - **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`166 passed, 0 failed`** (53 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 14 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
-- **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`14 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
+- **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`28 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
 - **All at once** (last run, 2026-12-16): `sh update_all.sh` $\to$ **`11 ok, 0 failed, 3 already current`** in about 1 min: the doxac build, the 3 suites, the proofs, `conference.doxa`, and the **8 PDFs** (technical report 19 pp., case document 23, reference 20, manual 48, `doxagrammar` 20, `ANALYSIS` 5, `HANDOFF` 9, `__doxa_fundamentals` 19).
@@ -136,7 +136,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Assumed clauses** ([doxac/runtime/sched.cpp](doxac/runtime/sched.cpp), "Assumptions"): the clauses of `=>` are indexed by one argument (`PredDecl::IndexArg`, chosen in codegen) in a persistent hash trie, and skipped by the keys of the others. `keyOf` must give equal keys, or 0, to all terms that unify.
 - **Encrypted connections** ([doxac/runtime/tls.cpp](doxac/runtime/tls.cpp)): OpenSSL, loaded with `dlopen` at the first use; certificates and host names are always checked.
 - **Benchmarks** ([benchmarks/](benchmarks/)): `benchmarks/run.sh` times Doxa, Mercury, SICStus, SWI-Prolog and ELPI. SICStus has not been measured: it needs a licence.
-- **Proofs** ([proofs/](proofs/)): CPS scheme against SLD resolution, last calls, trail, scheduler against the $\pi$-calculus, pattern solutions. They concern hand-written models, not the C++ code.
+- **Proofs** ([proofs/](proofs/)): CPS scheme against SLD resolution, last calls, implication (`=>`) with the context in a variable of the process, trail, scheduler against the $\pi$-calculus, cancellation, the scope of `pi` constants, pattern solutions. They concern hand-written models, not the C++ code.
 - **Bugs fixed on the way**: an abstraction whose body is a single outer variable did not capture it; a spawned process could see its parent undo bindings; bindings made in a branch of `|` were not undone when the parent backtracked; `%s` in `printf` was cut at 511 bytes.
 - **Behaviour change**: `pi` now enforces scope, so `sigma Y\ pi x\ (x = Y)` fails. No existing program or expected output changed.
 
@@ -194,7 +194,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 | `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`, `miller_patterns`) and the automated tests |
 | `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.doxa`, `pierson.doxa`, `trains.doxa`, `diet.doxa`) |
 | `case_study/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
-| `proofs/` | Lean 4 proofs (`Cps`, `Trail`, `Pi`, `Pattern`) and `check.sh` |
+| `proofs/` | Lean 4 proofs (`Cps`, `Assume`, `Trail`, `Pi`, `Cancel`, `Scope`, `Pattern`) and `check.sh` |
 | `docs/` | Technical report (`Doxa-Technical-Report.md` $\to$ `.pdf`) |
 | `doxac/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
 | `dokumentation/` | Language manual and modal/argumentation notes (`doxalang.md`, `objections-modal.md`, `dizzyideas.md`) |
