@@ -124,7 +124,13 @@ The previous version of Doxa is archived in
         small arrays, is the next gain (`doxac/tests/bytes.doxa`). *Done
         (2026-12-23):* the numbers from -256 to 1023 are made once, outside the
         heap, and shared (`doxa_int` in `doxac/runtime/term.cpp`): 118 to 102 MB
-        (mixed rows: 107 to 91 MB), a collection 18 to 15 ms;
+        (mixed rows: 107 to 91 MB), a collection 18 to 15 ms. *Done
+        (2026-12-23):* an array of at most 32 elements is one cell that holds
+        them, `$sarray(x0, ..., xn-1)`, instead of a cell for the array and a
+        node (`doxac/runtime/data.cpp`; the sizes around 32 in
+        `doxac/tests/data.doxa`): 102 to 86 MB (mixed: 91 to 75 MB), reading
+        75 to 68 ms, a collection 17 to 13 ms. Of the 86 MB, about 50 are the
+        strings: a slice is a cell of 32 bytes for a pointer and a length;
      3. compact lists in the runtime: a list built at once (by a foreign
         function) is one block that `X :: Xs` takes apart like cells. Invisible
         to programs, but unification, matching, comparison, printing, the

@@ -174,7 +174,14 @@ static void listMap(doxaTerm *m, const std::function<void(doxaTerm *, doxaTerm *
 }
 
 bool isMap(doxaTerm *t) { return t->tag == T_STRUCT && t->arity == M_ARGS && t->ctor == 1 && !strcmp(t->name, "$map"); }
-bool isArray(doxaTerm *t) { return t->tag == T_STRUCT && t->arity == 3 && t->ctor == 0 && !strcmp(t->name, "$array"); }
+// An array of at most 32 elements is one cell $sarray(x0, ..., xn-1), the
+// empty one the constant $sarray; a larger one is $array(size, shift, root).
+// Every operation gives the small form up to 32 elements, so equal arrays have
+// equal terms.
+static bool isSmallArray(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == 0 && !strcmp(t->name, "$sarray"); }
+bool isArray(doxaTerm *t) {
+  return isSmallArray(t) || (t->tag == T_STRUCT && t->arity == 3 && t->ctor == 0 && !strcmp(t->name, "$array"));
+}
 
 #define DOXA_FN extern "C" int32_t
 
@@ -223,7 +230,12 @@ static doxaTerm *arrayOf(doxaTerm *size, int64_t shift, doxaTerm *root) {
 
 static doxaTerm *arrayNode(doxaTerm **xs, size_t n) { return doxa_struct("$node", 0, (int32_t)n, xs); }
 
+static doxaTerm *smallArray(doxaTerm **xs, size_t n) { return doxa_struct("$sarray", 0, (int32_t)n, xs); }
+
 static doxaTerm *arrayFrom(doxaVec level) {
+  if (level.size() <= (size_t)Width) {
+    return smallArray(level.data(), level.size());
+  }
   doxaTerm *size = doxa_int((int64_t)level.size());
   int64_t shift = 0;
   for (;; shift += Bits) {
@@ -245,7 +257,9 @@ static doxaTerm *arrayArg(doxaTerm *t) {
   }
   return t;
 }
-static int64_t arraySize(doxaTerm *A) { return A->args[0]->i; }
+// The small form is told apart by its name: "$sarray" against "$array"
+static bool small(doxaTerm *A) { return A->name[1] == 's'; }
+static int64_t arraySize(doxaTerm *A) { return small(A) ? A->arity : A->args[0]->i; }
 
 // n: the node at height shift, perhaps missing, with element i set to x
 static doxaTerm *arrayPut(doxaTerm *n, int64_t shift, int64_t i, doxaTerm *x) {
@@ -286,6 +300,9 @@ DOXA_FN doxa_array_get(doxaTerm **a) {
   if (i < 0 || i >= arraySize(A)) {
     return 0;
   }
+  if (small(A)) {
+    return doxa_unify(a[2], A->args[i]);
+  }
   doxaTerm *n = A->args[2];
   for (int64_t shift = A->args[1]->i; shift >= 0; shift -= Bits) {
     n = n->args[(i >> shift) & (Width - 1)];
@@ -298,11 +315,22 @@ DOXA_FN doxa_array_set(doxaTerm **a) {
   if (i < 0 || i >= arraySize(A)) {
     return 0;
   }
+  if (small(A)) {
+    doxaVec xs(A->args, A->args + A->arity);
+    xs[i] = deref(a[1]);
+    return doxa_unify(a[3], smallArray(xs.data(), xs.size()));
+  }
   int64_t shift = A->args[1]->i;
   return doxa_unify(a[3], arrayOf(A->args[0], shift, arrayPut(A->args[2], shift, i, deref(a[1]))));
 }
 DOXA_FN doxa_array_push(doxaTerm **a) {
-  doxaTerm *A = arrayArg(a[1]), *root = A->args[2];
+  doxaTerm *A = arrayArg(a[1]);
+  if (small(A)) { // at 32 elements, the 33rd makes it a tree
+    doxaVec xs(A->args, A->args + A->arity);
+    xs.push_back(deref(a[0]));
+    return doxa_unify(a[2], arrayFrom(std::move(xs)));
+  }
+  doxaTerm *root = A->args[2];
   int64_t n = arraySize(A), shift = A->args[1]->i;
   if (n == (int64_t)Width << shift) { // full: one more level
     root = arrayNode(&root, 1);
@@ -311,6 +339,10 @@ DOXA_FN doxa_array_push(doxaTerm **a) {
   return doxa_unify(a[2], arrayOf(doxa_int(n + 1), shift, arrayPut(root, shift, n, deref(a[0]))));
 }
 void arrayItems(doxaTerm *A, doxaVec &xs) {
+  if (small(A)) {
+    xs.insert(xs.end(), A->args, A->args + A->arity);
+    return;
+  }
   std::function<void(doxaTerm *, int64_t)> go = [&](doxaTerm *n, int64_t shift) {
     for (int i = 0; i < n->arity; ++i) {
       if (shift) {

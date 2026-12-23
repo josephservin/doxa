@@ -16,6 +16,9 @@ array [10, 99, 30]
 array [10, 20, 30]
 no element 3
 array ok
+sizes ok
+array []
+1024
 pr 1025 7175
 {"a":[1,-2.5,1000.0,true,null,"x\né😀"],"b":{},"c":[]}
 JSON, line 1: expected , or ]

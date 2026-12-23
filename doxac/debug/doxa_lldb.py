@@ -154,6 +154,9 @@ def show(mem, address, depth=0):
 
         entries(t.address)
         return "map [" + ", ".join(items[:MAX_ITEMS]) + (", ...]" if len(items) > MAX_ITEMS else "]")
+    if name == "$sarray":  # an array of at most 32 elements, in one cell
+        items = [sub(a) for a in args[:MAX_ITEMS]]
+        return "array [" + ", ".join(items) + (", ...]" if len(args) > len(items) else "]")
     if name == "$array" and len(args) == 3:
         items, size = [], Term(mem, args[0]).value
 
