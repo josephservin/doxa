@@ -732,7 +732,7 @@ deontic_row N K :-
 type valid_list  lorder fact -> string -> o.
 valid_list O Title :-
     norms_of O Ns,
-    findall (S\ sigma X\ sigma I\ sigma C\ (member X Ns, X = norm I _ _ _ _ _,
+    findall (S\ sigma X\ sigma I\ sigma C\ (member X Ns, X = norm I _ _ _ _ _ _,
                                            validity_chain O I C, S = join " > " C)) Ss,
     printf "  valid norms, %s:\n    %s\n" [s Title, s (join "\n    " Ss)].
 
@@ -776,7 +776,7 @@ world_val (pr Wn W) V :-
 type hearing_model  lorder fact -> list ruling -> ihl_model -> o.
 hearing_model O Rs (ihl Order States Noms) :-
     O = lorder Ns _ Ls Bs,
-    map (X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm I S Ad Mo T C) Ns Ids0,
+    map (X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm I S Ad Mo T C _) Ns Ids0,
     map (B\ I\ sigma S\ B = pr I S) Bs Bids, append Bids Ids0 Ids,
     names Js,
     map (N\ P\ sigma Ws\ sigma Ss\ (judge_path Rs N Ws Ss, P = pr Ws Ss)) Js Paths,

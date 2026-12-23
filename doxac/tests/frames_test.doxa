@@ -23,7 +23,7 @@ agent a : fact {
 -- both, or from a norm that is not valid; with a precedence or without
 
 type some_norm  string -> norm fact -> o.
-some_norm(Id, norm(Id, "s", [], M, T, C)) :-
+some_norm(Id, norm(Id, "s", [], M, T, C, 0)) :-
     member(M, [obliged, permitted, forbidden]),
     member(pr(T, C), [pr(to_do("do_p"), all_of([])), pr(to_be(l(p)), l(p)),
                       pr(to_be(all_of([l(r), l(p)])), l(q)),
@@ -128,7 +128,7 @@ main :-
     print("3. A norm that derives from two others is bound by both\n"),
     game_law(G1), river(R1), merge_orders([G1, R1], Both),
     grounds(Both, "treaty", Gs), printf("  grounds of treaty: %s\n", [s(join(", ", Gs))]),
-    Rest = norm("rest", "s", [], permitted, to_do("rest"), all_of([])),
+    Rest = norm("rest", "s", [], permitted, to_do("rest"), all_of([]), 0),
     grounds(lorder([Rest], [], [pr("ghost", "rest"), pr("b", "rest")], [pr("b", "s")]), "rest", Gr),
     printf("  grounds of rest, under b and a norm that is not valid: %s\n", [s(join(", ", Gr))]),
     kelsen_model(Both, [A], cumulative, M5), show("cumulative", M5),

@@ -8,7 +8,7 @@
 --   agent(Name, W, A, D, V, Prefs, I)
 --     W      beliefs   <p, certainty>, certainty in [-1, 1]
 --     A      actions   with their preconditions and effects
---     D      desires   with the goal formula that satisfies them
+--     D      desires   with the goal formula that satisfies them, and their worth
 --     V      how satisfying a desire promotes (> 0) or demotes (< 0) a value
 --     Prefs  chains of values v1 > v2 > ... (the agent as an audience)
 --     I      intentions: the desires the agent is committed to, with plans
@@ -30,7 +30,7 @@ kind formula P ::= lit P real                   -- a literal: p, not p, p >= 0.5
                  | neg (formula P)              -- negation
                  | check (list (belief P) -> o).  -- any test of the beliefs (e.g. some X\ F)
 
-kind desire P ::= desire string (formula P) status.
+kind desire P ::= desire string (formula P) status int.   -- int: its worth (0: none given)
 kind vlink ::= vlink string string real.        -- vlink(Value, Desire, Degree)
 kind intention ::= intention string (list string).   -- intention(Desire, Plan)
 kind agent P ::= agent string (list (belief P)) (list (action P)) (list (desire P))
@@ -61,7 +61,7 @@ type has_belief  agent P -> P -> o.                    -- some opinion on p
 type prom        agent P -> string -> string -> real -> o.  -- prom(K, Value, Desire, Degree)
 
 has_action(K, N, A) :- actions(K, As), memb(action(N, Pre, Post), As), A = action(N, Pre, Post).
-has_desire(K, N, D) :- desires(K, Ds), memb(desire(N, C, active), Ds), D = desire(N, C, active).
+has_desire(K, N, D) :- desires(K, Ds), memb(desire(N, C, active, V), Ds), D = desire(N, C, active, V).
 has_belief(K, P) :- world(K, W), memb(belief(P, _), W).
 prom(K, V, D, X) :- values(K, Vs), memb(vlink(V, D, X), Vs).
 
@@ -142,8 +142,8 @@ perform(N, K, K1) :-
 -- adopt(D, K, K1): K1 holds its derived desire D
 type adopt  string -> agent P -> agent P -> o.
 adopt(D, agent(Nm, W, As, Ds, Vs, O, I), agent(Nm, W, As, Ds1, Vs, O, I)) :-
-    map(X\ Y\ sigma N\ sigma C\ sigma S\
-            (X = desire(N, C, S), Y = desire(N, C, (if (N = D) then active else S))),
+    map(X\ Y\ sigma N\ sigma C\ sigma S\ sigma V\
+            (X = desire(N, C, S, V), Y = desire(N, C, (if (N = D) then active else S), V)),
         Ds, Ds1).
 
 -- ---------------------------------------------------------------------------
@@ -154,7 +154,11 @@ adopt(D, agent(Nm, W, As, Ds, Vs, O, I), agent(Nm, W, As, Ds1, Vs, O, I)) :-
 
 -- The goal formula of a desire (active or not)
 type goal_of  agent P -> string -> formula P -> o.
-goal_of(K, D, F) :- desires(K, Ds), memb(desire(D, F, _), Ds).
+goal_of(K, D, F) :- desires(K, Ds), memb(desire(D, F, _, _), Ds).
+
+-- worth_of(K, D, V): what reaching the desire D is worth to K (0 if not said)
+type worth_of  agent P -> string -> int -> o.
+worth_of(K, D, V) :- desires(K, Ds), (if (memb(desire(D, _, _, V0), Ds)) then V = V0 else V = 0).
 
 -- achieved(K, D): the goal of the desire D is known to hold
 type achieved  agent P -> string -> o.
@@ -220,7 +224,7 @@ type options  agent P -> list (pair string (list string)) -> o.
 options(K, Os) :-
     desires(K, Ds),
     findall(O\ sigma D\ sigma F\ sigma P\
-        (member(desire(D, F, active), Ds), not(achieved(K, D)), not(intends(K, D)),
+        (member(desire(D, F, active, _), Ds), not(achieved(K, D)), not(intends(K, D)),
          plan(K, F, P), O = pr(pr(0 - worth(K, D), D), P)),
         Scored),
     sort(Scored, Sorted),

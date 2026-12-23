@@ -1,0 +1,41 @@
+1. Weighing a plan: utility = worth reached - cost of the norms broken
+     25  [get_medicine]  reaches [hospital]  breaks []
+     13  [detect_shock, evacuate, secure, build_shelter]  reaches [camp]  breaks [n1]
+     43  [detect_shock, evacuate, secure, get_medicine, build_shelter]  reaches [hospital, camp]  breaks []
+  ... poison: stop the water in time, but after the medicine
+     25  [detect_poison, get_medicine, stop_water]  reaches [hospital]  breaks []
+      0  [detect_poison, stop_water, get_medicine]  reaches []  breaks []
+     15  [detect_poison, get_medicine, get_medicine]  reaches [hospital]  breaks [n2]
+  ... a norm with a deadline broken twice costs twice
+      5  [detect_poison, detect_poison, get_medicine, get_medicine]  reaches [hospital]  breaks [n2 x2]
+
+2. The paper's agent: with 4 actions it cannot have both goals
+  responder, at most 4 actions: 144 plans; the best:
+     25  [get_medicine]  reaches [hospital]  breaks []
+   with 5, it has both, and waits for the shelter (43, the paper's answer set 3)
+  responder, at most 5 actions: 689 plans; the best:
+     43  [detect_shock, evacuate, get_medicine, secure, build_shelter]  reaches [hospital, camp]  breaks []
+     43  [detect_shock, evacuate, secure, get_medicine, build_shelter]  reaches [hospital, camp]  breaks []
+     43  [detect_shock, get_medicine, evacuate, secure, build_shelter]  reaches [hospital, camp]  breaks []
+
+3. Breaking the norm pays: the builder alone, with 4 actions
+  builder, at most 4 actions: 1 plan; the best:
+     13  [detect_shock, evacuate, secure, build_shelter]  reaches [camp]  breaks [n1]
+   when breaking it costs more than the camp is worth, the best plan is a loss
+   (as in the paper; doing nothing is worth 0)
+  builder, at most 4 actions: 1 plan; the best:
+     -2  [detect_shock, evacuate, secure, build_shelter]  reaches [camp]  breaks [n1]
+   or there is time to comply
+  builder, at most 5 actions: 16 plans; the best:
+     18  [detect_shock, detect_poison, evacuate, secure, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, evacuate, detect_poison, secure, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, evacuate, get_medicine, secure, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, evacuate, secure, detect_poison, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, evacuate, secure, get_medicine, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, evacuate, secure, secure, build_shelter]  reaches [camp]  breaks []
+     18  [detect_shock, get_medicine, evacuate, secure, build_shelter]  reaches [camp]  breaks []
+
+4. The law does not change: the breach is a delict, and its sanction is due
+  delicts      [n1]
+  due          [reprimand for builder (n1)]
+  costs        n1 5, reprimand 0; worth: camp 18, hospital 0
