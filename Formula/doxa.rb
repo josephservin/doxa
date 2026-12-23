@@ -1,15 +1,17 @@
 # Homebrew formula for doxac, the Doxa compiler. This repository is its own tap:
 #
-#   brew tap josephservin/doxa https://github.com/josephservin/doxa
+#   brew tap josephservin/doxa git@github.com:josephservin/doxa.git
 #   brew install --HEAD doxa
 #
-# It builds what is on the branch main. LLVM is linked into doxac (STATIC_LLVM=1),
+# The repository is private, so both go through SSH and a GitHub account with
+# access to it; once it is public, https://github.com/josephservin/doxa.git
+# works for both. It builds what is on the branch main. LLVM is linked into doxac (STATIC_LLVM=1),
 # so an upgrade of Homebrew's LLVM does not break it; programs are linked with the
 # c++ of the Command Line Tools when the clang it was built with is gone.
 class Doxa < Formula
   desc "Compiler for Doxa, a logic programming language of agents and processes"
   homepage "https://github.com/josephservin/doxa"
-  head "https://github.com/josephservin/doxa.git", branch: "main"
+  head "git@github.com:josephservin/doxa.git", branch: "main", using: :git
 
   depends_on "llvm" => :build
   depends_on "zstd" => :build
