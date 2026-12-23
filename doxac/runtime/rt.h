@@ -255,7 +255,8 @@ bool isMap(doxaTerm *t);
 void mapItems(doxaTerm *m, doxaVec &out); // key, value, key, value, ...
 bool isArray(doxaTerm *t);
 void arrayItems(doxaTerm *a, doxaVec &out);
-doxaTerm *arrayOfItems(doxaVec items); // an array (lib/arrays.doxa) of the items
+doxaTerm *arrayOfItems(doxaVec items);
+doxaTerm *stringSlice(doxaTerm *s, size_t from, size_t n); // shares the bytes of s // an array (lib/arrays.doxa) of the items
 
 // Terms as text (codec.cpp)
 std::string encodeTerm(doxaTerm *t);

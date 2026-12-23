@@ -550,10 +550,12 @@ extern "C" int32_t doxa_json_read(doxaTerm **a) {
   if (t->tag != T_STR) {
     doxa_fatal("string_to_json: the text is not known");
   }
-  JsonReader R{t->name, t->name, ""};
+  // a copy that ends with a zero byte, for the reader (t may be a slice)
+  std::string text(t->name, (size_t)t->i);
+  JsonReader R{text.c_str(), text.c_str(), ""};
   doxaTerm *v = R.value(0);
   R.space();
-  if (v && R.p != t->name + t->i) { // a zero byte, which JSON has not, ends the reading too
+  if (v && R.p != text.c_str() + text.size()) { // a zero byte, which JSON has not, ends the reading too
     v = R.bad(*R.p ? "text after the value" : "a zero byte in the text");
   }
   if (!v) {

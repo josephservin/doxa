@@ -92,6 +92,23 @@ extern "C" doxaTerm *doxa_string_n(const char *s, size_t n) {
 
 extern "C" doxaTerm *doxa_string(const char *s) { return doxa_string_n(s, strlen(s)); }
 
+// n bytes of the string s from `from` on, sharing its bytes: no copy. A slice has
+// no zero byte after its end; everything goes by the length. The collector keeps
+// the bytes of s alive for it, since a pointer into a block keeps the block.
+doxaTerm *stringSlice(doxaTerm *s, size_t from, size_t n) {
+  s = deref(s);
+  if (from == 0 && n == (size_t)s->i) {
+    return s;
+  }
+  if (n == 0) {
+    return doxa_string_n("", 0);
+  }
+  doxaTerm *t = newTerm(T_STR, SmallCell);
+  t->name = s->name + from;
+  t->i = (int64_t)n;
+  return t;
+}
+
 // up to the first null byte, as before strings knew their length
 doxaTerm *stringTerm(const std::string &s) {
   return doxa_string_n(s.data(), s.size());

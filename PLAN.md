@@ -111,10 +111,17 @@ The previous version of Doxa is archived in
         the fields: a string is a cell of 32 bytes and a copy of its bytes, so
         2 is the next step; a small array also costs a cell for its size and one
         for its shift (small numbers could be shared, preallocated);
-     2. substrings that share the bytes of their string (no copy); a
-        `copy_string` lets a small piece go of a large text. Needs item 3 first:
-        a slice ends without a null byte, so every use of a string must go by
-        its length;
+     2. *Done (2026-12-23):* slices that share the bytes of their string:
+        `substring`, `split`, `lines_of`, `trim` and the fields of `csv_rows` and
+        `csv_table` (all but those with a doubled quote) point into the text they
+        come from, and keep it alive; `copy_string` lets a small piece go of a
+        large text. The collector already kept a block alive for a pointer into
+        its middle. `csv_table`, 262,144 rows: 142 to 118 MB live, reading 79 ms
+        (lists: 113 ms, 171 MB); slices and copies take the same time, slices
+        keep about 20 MB less. Of the 118 MB, about 50 are the cells of the
+        strings and 54 the arrays of the rows (a cell for the array, two boxed
+        numbers and a node per row): small numbers shared, or a compact form for
+        small arrays, is the next gain (`doxac/tests/bytes.doxa`);
      3. compact lists in the runtime: a list built at once (by a foreign
         function) is one block that `X :: Xs` takes apart like cells. Invisible
         to programs, but unification, matching, comparison, printing, the
@@ -122,8 +129,8 @@ The previous version of Doxa is archived in
      Lessons from D, whose collector is like ours (mark and sweep, not moving,
      not generational) and whose programs still come close to C, by allocating
      less (2026-12-23):
-     - slices with interior pointers: the collector must keep a block alive for a
-       pointer into its middle (check `heapIsLive` and marking before 2);
+     - slices with interior pointers: the collector keeps a block alive for a
+       pointer into its middle: checked, and used by 2;
      - blocks without pointers are not scanned: done already (`H_DATA`);
      - values that are not boxed: every `int` in a term is a cell of 32 bytes
        now (an array of a row pays two); small numbers could be tagged in the

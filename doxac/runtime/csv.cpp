@@ -93,16 +93,27 @@ static char delimiter(doxaTerm *t, const char *who) {
   return d[0];
 }
 
-using Rows = std::vector<std::vector<std::string>>;
+static bool isUtf8Name(const std::string &enc) { return enc == "utf8" || enc == "utf-8" || enc == ""; }
+
+// A field: a piece of the text (off, len), or, when it had to be rebuilt (a
+// doubled quote, text after the closing quote), a string of its own
+struct Field {
+  size_t off = 0, len = 0;
+  int32_t own = -1; // index in Parsed::owned
+};
+struct Parsed {
+  std::vector<std::vector<Field>> rows;
+  std::vector<std::string> owned;
+};
 
 // The records of text; false (and io_error) if a quoted field is not closed
-static bool parseCsv(char delim, const std::string &text, Rows &rows) {
+static bool parseCsv(char delim, std::string_view text, Parsed &P) {
   const char *s = text.data();
   size_t n = text.size(), i = 0;
   int64_t line = 1;
-  // the fields are made into strings as the records end, so that the vectors of
-  // strings never hold terms across an allocation that might collect them
-  std::vector<std::string> row;
+  // no term is made here: the vectors hold positions, which the collector
+  // need not see
+  std::vector<Field> row;
   std::string field;
   auto endLine = [&](size_t &k) { // at a line break: skip it
     if (s[k] == '\r' && k + 1 < n && s[k + 1] == '\n') {
@@ -113,10 +124,13 @@ static bool parseCsv(char delim, const std::string &text, Rows &rows) {
   };
   while (i < n) {
     // a field starts at i
-    field.clear();
+    Field f;
     if (s[i] == '"') {
       int64_t from = line;
       ++i;
+      f.off = i;
+      bool rebuilt = false;
+      field.clear();
       for (;;) {
         const char *q = (const char *)memchr(s + i, '"', n - i);
         if (!q) {
@@ -128,9 +142,11 @@ static bool parseCsv(char delim, const std::string &text, Rows &rows) {
           line += s[k] == '\n' || (s[k] == '\r' && (k + 1 >= n || s[k + 1] != '\n'));
         }
         field.append(s + i, j - i);
+        f.len = j - f.off;
         i = j + 1;
         if (i < n && s[i] == '"') { // "" is a quote
           field += '"';
+          rebuilt = true;
           ++i;
           continue;
         }
@@ -139,26 +155,32 @@ static bool parseCsv(char delim, const std::string &text, Rows &rows) {
       // anything after the closing quote, up to the delimiter, belongs to it
       while (i < n && s[i] != delim && s[i] != '\n' && s[i] != '\r') {
         field += s[i++];
+        rebuilt = true;
+      }
+      if (rebuilt) {
+        f.own = (int32_t)P.owned.size();
+        P.owned.push_back(field);
       }
     } else {
       size_t j = i;
       while (j < n && s[j] != delim && s[j] != '\n' && s[j] != '\r') {
         ++j;
       }
-      field.assign(s + i, j - i);
+      f.off = i;
+      f.len = j - i;
       i = j;
     }
-    row.push_back(field);
+    row.push_back(f);
     if (i < n && s[i] == delim) {
       ++i;
       if (i == n) { // a delimiter at the very end: one more empty field
-        row.emplace_back();
+        row.push_back(Field{i, 0, -1});
       }
       continue;
     }
     // the end of a record: a line with nothing on it is none
-    if (!(row.size() == 1 && row[0].empty())) {
-      rows.push_back(std::move(row));
+    if (!(row.size() == 1 && row[0].len == 0 && row[0].own < 0)) {
+      P.rows.push_back(std::move(row));
     }
     row.clear();
     if (i < n) {
@@ -166,52 +188,77 @@ static bool parseCsv(char delim, const std::string &text, Rows &rows) {
     }
   }
   if (!row.empty()) {
-    rows.push_back(std::move(row));
+    P.rows.push_back(std::move(row));
   }
   return true;
 }
 
+// Read a[2] as CSV: base is the string whose bytes the fields share, from off on
+// (the text itself if it is UTF-8, past a byte order mark; else its conversion)
+static bool readCsv(doxaTerm **a, const char *who, Parsed &P, doxaTerm *&base, size_t &off) {
+  char delim = delimiter(a[0], who);
+  std::string enc(view(a[1], who));
+  std::string_view text = view(a[2], who);
+  off = 0;
+  if (isUtf8Name(enc)) {
+    base = strTerm(a[2], who);
+    off = text.substr(0, 3) == "\xEF\xBB\xBF" ? 3 : 0;
+  } else {
+    std::string u = toUtf8(text, enc);
+    base = doxa_string_n(u.data(), u.size());
+  }
+  std::string_view t(base->name + off, (size_t)base->i - off);
+  return parseCsv(delim, t, P);
+}
+
+// A field as a string: a slice of base, or a string of its own
+static doxaTerm *fieldTerm(const Parsed &P, const Field &f, doxaTerm *base, size_t off) {
+  return f.own >= 0 ? stringTerm(P.owned[(size_t)f.own]) : stringSlice(base, off + f.off, f.len);
+}
+
 // csv_rows_with Delim Encoding Text Rows; fails if a quoted field is not
-// closed, and io_error says where
+// closed, and io_error says where. The fields share the bytes of the text.
 extern "C" int32_t doxa_csv_read(doxaTerm **a) {
-  char delim = delimiter(a[0], "csv_rows_with");
-  std::string text = toUtf8(view(a[2], "csv_rows_with"), std::string(view(a[1], "csv_rows_with")));
-  Rows rows;
-  if (!parseCsv(delim, text, rows)) {
+  Parsed P;
+  doxaTerm *base;
+  size_t off;
+  if (!readCsv(a, "csv_rows_with", P, base, off)) {
     return 0;
   }
   doxaVec rs;
-  rs.reserve(rows.size());
-  for (auto &r : rows) {
+  rs.reserve(P.rows.size());
+  for (auto &r : P.rows) {
     doxaVec fs;
     fs.reserve(r.size());
     for (auto &f : r) {
-      fs.push_back(stringTerm(f));
+      fs.push_back(fieldTerm(P, f, base, off));
     }
     rs.push_back(doxa_list(fs));
   }
+  __asm__ volatile("" : : "r"(base) : "memory"); // base stays alive until here
   return doxa_unify(a[3], doxa_list(rs));
 }
 
 // csv_table_with Delim Encoding Text Table: the same as an array of arrays,
 // which the collector follows node by node, not field by field
 extern "C" int32_t doxa_csv_table(doxaTerm **a) {
-  char delim = delimiter(a[0], "csv_table_with");
-  std::string text = toUtf8(view(a[2], "csv_table_with"), std::string(view(a[1], "csv_table_with")));
-  Rows rows;
-  if (!parseCsv(delim, text, rows)) {
+  Parsed P;
+  doxaTerm *base;
+  size_t off;
+  if (!readCsv(a, "csv_table_with", P, base, off)) {
     return 0;
   }
   doxaVec rs;
-  rs.reserve(rows.size());
-  for (auto &r : rows) {
+  rs.reserve(P.rows.size());
+  for (auto &r : P.rows) {
     doxaVec fs;
     fs.reserve(r.size());
     for (auto &f : r) {
-      fs.push_back(stringTerm(f));
+      fs.push_back(fieldTerm(P, f, base, off));
     }
     rs.push_back(arrayOfItems(std::move(fs)));
   }
+  __asm__ volatile("" : : "r"(base) : "memory");
   return doxa_unify(a[3], arrayOfItems(std::move(rs)));
 }
 

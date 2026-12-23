@@ -1125,7 +1125,7 @@ runtime (`foreign`).
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
@@ -1160,6 +1160,10 @@ environment, a host, a certificate) cannot hold a zero byte: the operation fails
 and `io_error` says why. A string knows its length, so `size`, `^`, `substring`,
 `string_index_from` and `byte_at` take a time that does not depend on the length
 of the string: a program can walk through a text of megabytes a byte at a time.
+`substring`, `split`, `lines_of`, `trim` and the fields that `csv_rows` and
+`csv_table` give share the bytes of the string they come from instead of copying
+them, so a slice keeps that whole string alive. To keep a small piece of a large
+text and let the rest go, copy it with `copy_string`.
 
 | Goal or function | Meaning |
 |---|---|
@@ -1168,6 +1172,7 @@ of the string: a program can walk through a text of megabytes a byte at a time.
 | `string_index Sub S I` | `I` is the first position of `Sub` in `S`; fails if there is none |
 | `string_index_from Sub S From I` | the same, from `From` on |
 | `byte_at S I B` | the byte at `I` (0 to 255); fails outside the string |
+| `copy_string S` | a copy of `S` with bytes of its own, not shared with the string it was cut from |
 | `string_to_codes S` | the Unicode code points; a byte that is not UTF-8 becomes U+FFFD |
 | `codes_to_string Cs` | the string of the code points; an error for one that is not a character |
 | `to_utf8 Enc S` | `S`, read in the encoding `Enc` (`"utf8"`, which drops a byte order mark, `"latin1"` or `"cp1252"`; another is an error), as UTF-8 |

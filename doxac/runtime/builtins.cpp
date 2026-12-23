@@ -468,8 +468,10 @@ DOXA_FN doxa_gc(doxaTerm **a) {
 
 // split Sep S Parts: Parts are the pieces of S between occurrences of Sep;
 // with Sep = "", the characters of S (UTF-8 sequences stay together)
+// The pieces are slices of S. S stays in a[1], where the collector sees it,
+// while they are made; a view of its bytes stays valid, since nothing moves.
 DOXA_FN doxa_str_split(doxaTerm **a) {
-  std::string sep = STR(a[0]), s = STR(a[1]);
+  std::string_view sep = SV(a[0]), s = SV(a[1]);
   doxaVec xs;
   if (sep.empty()) {
     for (size_t i = 0; i < s.size();) {
@@ -477,35 +479,42 @@ DOXA_FN doxa_str_split(doxaTerm **a) {
       while (j < s.size() && ((unsigned char)s[j] & 0xC0) == 0x80) {
         ++j;
       }
-      xs.push_back(stringTerm(s.substr(i, j - i)));
+      xs.push_back(stringSlice(a[1], i, j - i));
       i = j;
     }
   } else {
     size_t i = 0;
-    for (size_t j; (j = s.find(sep, i)) != std::string::npos; i = j + sep.size()) {
-      xs.push_back(stringTerm(s.substr(i, j - i)));
+    for (size_t j; (j = s.find(sep, i)) != std::string_view::npos; i = j + sep.size()) {
+      xs.push_back(stringSlice(a[1], i, j - i));
     }
-    xs.push_back(stringTerm(s.substr(i)));
+    xs.push_back(stringSlice(a[1], i, s.size() - i));
   }
   return doxa_unify(a[2], doxa_list(xs));
 }
 // the lines of a text; a final newline does not start another line
 DOXA_FN doxa_str_lines(doxaTerm **a) {
-  std::string s = STR(a[0]);
+  std::string_view s = SV(a[0]);
   doxaVec xs;
   for (size_t i = 0; i < s.size();) {
     size_t j = s.find('\n', i);
-    size_t e = j == std::string::npos ? s.size() : j;
-    xs.push_back(stringTerm(s.substr(i, e - i - (e > i && s[e - 1] == '\r'))));
+    size_t e = j == std::string_view::npos ? s.size() : j;
+    xs.push_back(stringSlice(a[0], i, e - i - (e > i && s[e - 1] == '\r')));
     i = e + 1;
   }
   return doxa_unify(a[1], doxa_list(xs));
 }
 DOXA_FN doxa_str_trim(doxaTerm **a) {
-  std::string s = STR(a[0]);
+  std::string_view s = SV(a[0]);
   const char *ws = " \t\r\n";
   size_t i = s.find_first_not_of(ws);
-  return retS(a[1], i == std::string::npos ? "" : s.substr(i, s.find_last_not_of(ws) - i + 1));
+  return doxa_unify(a[1], i == std::string_view::npos ? doxa_string_n("", 0)
+                                                      : stringSlice(a[0], i, s.find_last_not_of(ws) - i + 1));
+}
+// copy_string S: S with bytes of its own, so that a small slice does not keep a
+// large string alive
+DOXA_FN doxa_str_copy(doxaTerm **a) {
+  std::string_view s = SV(a[0]);
+  return doxa_unify(a[1], doxa_string_n(s.data(), s.size()));
 }
 // string_index_from Sub S From I: the first Sub in S that starts at From or after
 DOXA_FN doxa_str_index_from_n(doxaTerm *sub, doxaTerm *str, int64_t from, int64_t *at) {
@@ -530,12 +539,11 @@ DOXA_FN doxa_str_index(doxaTerm **a) {
   int64_t p;
   return doxa_str_index_n(a[0], a[1], &p) && retI(a[2], p);
 }
-// substring S From N: without copying S, which may be long
+// substring S From N: a slice, which shares the bytes of S
 DOXA_FN doxa_str_sub_n(doxaTerm *s, int64_t from, int64_t n, doxaTerm **out) {
-  std::string_view v = SV(s);
-  int64_t len = (int64_t)v.size();
+  int64_t len = (int64_t)SV(s).size();
   from = std::max<int64_t>(from, 0), n = std::max<int64_t>(n, 0);
-  *out = from >= len ? doxa_string_n("", 0) : doxa_string_n(v.data() + from, (size_t)std::min(n, len - from));
+  *out = from >= len ? doxa_string_n("", 0) : stringSlice(s, (size_t)from, (size_t)std::min(n, len - from));
   return 1;
 }
 DOXA_FN doxa_str_sub(doxaTerm **a) {

@@ -83,6 +83,11 @@ foreign "doxa_str_to_float"    string_to_real (in, out) semidet : string -> real
 foreign "doxa_str_split" split    : string -> string -> list string.
 foreign "doxa_str_lines" lines_of : string -> list string.
 foreign "doxa_str_trim"  trim     : string -> string.
+-- copy_string S: the same string with bytes of its own. substring, split,
+-- lines_of, trim and the fields of csv share the bytes of the string they come
+-- from, which a small piece of a large text then keeps alive: copy it to let the
+-- text go
+foreign "doxa_str_copy"  copy_string : string -> string.
 -- substring S From Length (positions count bytes from 0)
 foreign native "doxa_str_sub" substring : string -> int -> int -> string.
 -- string_index Sub S I: I is the position of the first Sub in S, if any

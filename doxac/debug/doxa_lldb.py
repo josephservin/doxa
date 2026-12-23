@@ -77,7 +77,7 @@ class Term:
 
 def quote_string(s):
     cut = len(s) > MAX_STRING
-    for a, b in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\t", "\\t")):
+    for a, b in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\t", "\\t"), ("\r", "\\r"), ("\0", "\\x00")):
         s = s.replace(a, b)
     return '"' + s[:MAX_STRING] + ('"...' if cut else '"')
 
@@ -100,8 +100,11 @@ def show(mem, address, depth=0):
     if t.tag == FLOAT:
         s = "%.15g" % struct.unpack("<d", mem.read(t.address + 16, 8))[0]
         return s if re.search(r"[.eEn]", s) else s + ".0"
-    if t.tag == STR:
-        return quote_string(mem.string(t.name))
+    if t.tag == STR:  # bytes and a length (value); a slice has no zero byte at its end
+        if not 0 <= t.value <= 1 << 40:
+            raise Bad()
+        data = mem.read(t.name, min(t.value, MAX_STRING + 1)) if t.value else b""
+        return quote_string(data.decode("utf-8", "replace"))
     if t.tag == CHAN:
         return "<<channel %d>>" % t.value
     if t.tag == HANDLE:
