@@ -117,6 +117,7 @@ item        ::= 'module' name '.'
             |   'func' const { ',' const } typeexpr '.'
             |   'typeabbrev' name { tyvar } typeexpr '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'
+            |   'mode' name '(' modes ')' det '.'
             |   agentblock
             |   systemblock
             |   modelblock
@@ -132,14 +133,19 @@ mode        ::= 'in' | 'out'
 det         ::= 'det' | 'semidet' | 'multi' | 'nondet' | 'cc_multi' | 'cc_nondet' | 'erroneous' | 'failure'
 ```
 
-**Modes and determinism occur only in `foreign` declarations.** For
-predicates written in Doxa, the compiler infers the modes (which arguments are
-inputs and which outputs) and the determinism (how many solutions a call
-can have) from the clauses. A foreign predicate is implemented in C, so the
-compiler cannot see its code, and the declaration has to state them. For
-example, `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string ->
-int -> o.` (in `builtin.doxa`) says that the first argument is an input, the
-second an output, and that a call has at most one solution.
+**Modes and determinism are inferred.** For predicates written in Doxa, the
+compiler infers the modes (which arguments are inputs and which outputs) and
+the determinism (how many solutions a call can have) from the clauses. A
+foreign predicate is implemented in C, so the compiler cannot see its code,
+and the declaration has to state them. For example, `foreign "doxa_str_to_int"
+string_to_int (in, out) semidet : string -> int -> o.` (in `builtin.doxa`) says
+that the first argument is an input, the second an output, and that a call has
+at most one solution.
+
+A Doxa predicate may also state a mode as a promise, which the compiler checks
+against what it infers: `mode lookup (in, out) semidet.` Only `semidet` and
+`nondet` are accepted, and a predicate without a declaration is inferred as
+before (see the reference, §13.2).
 
 ### Declarations Explanation
 
@@ -154,6 +160,7 @@ second an output, and that a call has at most one solution.
 | `func F T1 -> ... -> Tn.` | Declares an evaluated function defined by equations | `func square int -> int.` |
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
 | `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "doxa_int_add" + : int -> int -> int.` |
+| `mode P (M1, ..., Mn) D.` | States a mode and its determinism, checked by the compiler | `mode lookup (in, out) semidet.` |
 
 ### Constructor Definitions (BNF Style)
 

@@ -595,6 +595,9 @@ extern "C" int32_t doxa_run(doxaTailFn fn, doxaTerm **args) {
     Proc *P = self();
     fn = P->tailFn;
     args = P->tailArgs;
+    if (TraceSilent) {
+      traceClose(base, true); // what made the last call has ended, so the boxes need not pile up
+    }
     r = fn(args);
   }
   if (Tracing) {
@@ -604,6 +607,17 @@ extern "C" int32_t doxa_run(doxaTailFn fn, doxaTerm **args) {
 }
 
 TraceState &traceState() { return self()->trace; }
+
+// In a signal handler (the profiler)
+bool runningTop(TraceBox **top) {
+  Machine *M = Here;
+  Proc *P = M ? M->current : nullptr;
+  if (!P) {
+    return false;
+  }
+  *top = P->trace.top;
+  return true;
+}
 std::string processLabel() {
   Proc *P = self();
   return P->mainProc ? "" : "process " + std::to_string(P->id) + ": ";
@@ -1542,6 +1556,9 @@ static void installOverflowHandler();
 static void workerLoop(Machine *M) {
   Here = M;
   installOverflowHandler();
+  if (Profiling) {
+    profileThread();
+  }
 #ifdef DOXA_TSAN
   M->fiber = __tsan_get_current_fiber();
 #endif
@@ -1974,7 +1991,8 @@ static void runtimeUsage(const char *Bad) {
           "                    predicates (programs compiled with -g)\n"
           "  --trace=p,q/2     only of these predicates, which may be in the library\n"
           "  --trace-all       of all predicates\n"
-          "  --profile         report where the time goes (programs compiled with -g)\n",
+          "  --profile         report where the time went and the calls of each predicate\n"
+          "                    (programs compiled with -g)\n",
           Bad);
   exit(2);
 }

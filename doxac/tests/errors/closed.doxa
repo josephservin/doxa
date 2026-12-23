@@ -1,0 +1,9 @@
+-- Sending on a closed channel is an error; a process cannot share variables
+module closed.
+accumulate processes.
+main :-
+    buffered 2 C, C ! 1, close C, (C ? X, print X, nl), (C ? _ -> true ; print "closed\n"),
+    start (C ! 2) P, await P O, print O, nl,
+    start (p Y) Q, await Q _, print Y.
+type p int -> o.
+p 1.

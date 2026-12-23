@@ -1,0 +1,37 @@
+-- Mode declarations that the clauses keep: semidet as inferred, nondet for a
+-- search (or for a predicate that is semidet: nondet promises less), a mode
+-- that no call uses, and mode as an ordinary name.
+module modes.
+accumulate lists.
+
+kind shape ::= circle int | square int.
+
+type area  shape -> int -> o.
+mode area (in, out) semidet.
+area(circle(R), A) :- A is 3 * R * R.
+area(square(S), A) :- A is S * S.
+
+type find  list (pair string shape) -> string -> shape -> o.
+mode find (in, in, out) semidet.
+find(L, N, X) :- once(member(pr(N, X), L)).
+
+type size  list (pair string shape) -> string -> int -> o.
+mode size (in, in, out) semidet.      -- the result of find, tested after the call
+size(L, N, A) :- find(L, N, S), S = circle(_), area(S, A).
+size(L, N, A) :- find(L, N, S), S = square(_), area(S, A).
+
+type named  list (pair string shape) -> string -> o.
+mode named (in, out) nondet.          -- a search
+mode named (in, in) nondet.           -- semidet would do: nondet promises less
+mode named (out, out) nondet.         -- used by no call
+named(L, N) :- member(pr(N, _), L).
+
+type mode  string -> o.               -- mode is still a name
+mode("fast").
+mode("slow").
+
+type main  o.
+main :- L = [pr("a", circle(1)), pr("b", square(2))],
+        size(L, "b", S), print(S), nl,
+        findall(N\ named(L, N), Ns), print(Ns), nl,
+        findall(M\ mode(M), Ms), print(Ms), nl.

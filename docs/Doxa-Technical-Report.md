@@ -46,8 +46,9 @@ covers:
   - Atkinson and Bench-Capon's theory of practical reasoning;
   - *Pierson v. Post* as a multi-agent hearing.
 
-All 119 automated checks pass, and 14 theorems about models of the compilation
-scheme, the scheduler and unification are checked by Lean (§9.1).
+All 119 automated checks pass, and 28 theorems about models of the compilation
+scheme, implication, the scheduler, cancellation and unification are checked by
+Lean (§9.1).
 
 ---
 
@@ -1232,7 +1233,7 @@ possible scenario, not implemented.
 | Compiler and library | `sh doxac/tests/run.sh` | 166 passed, 0 failed |
 | Atkinson | `make -C atkinson test` | 4 passed, 0 failed |
 | *Pierson v. Post* | `sh case_study/run.sh` | 3 passed, 0 failed |
-| Proofs (Lean 4) | `sh proofs/check.sh` | 14 proved, 0 failed |
+| Proofs (Lean 4) | `sh proofs/check.sh` | 28 proved, 0 failed |
 
 **Compiler and library tests.**
 
@@ -1326,13 +1327,16 @@ use only Lean's standard axioms.
 | `Trail.lean` | Undoing the trail restores the bindings (`undo_restores`), and restores every live variable after the collector has dropped the entries of dead ones (`undo_live`). |
 | `Pi.lean` | Every step of the scheduler is a π-calculus reduction or only makes a process wait, under any scheduling policy (`step_sound`). When no process is ready, no reduction is possible (`deadlock`); otherwise the scheduler can go on (`progress`). |
 | `Pattern.lean` | The solution of a pattern equation is correct, unique and well scoped (`solution`, `unique`, `body_scope`), and failure for scope means there is none (`no_solution`). |
+| `Assume.lean` | `D => G` agrees with the proof rules of implication: G is proved with D added, and a call may use an assumed clause, newest first (`sld_iff`); the search finds exactly those answers (`assume_sound`, `assume_complete`). The generated code keeps the assumed clauses in a variable of the process, saved and restored around the goals after the implication; it computes the same as the goal under its context and leaves the variable as it found it (`machine_correct`, `code_correct`). |
+| `Scope.lean` | The scope check of `pi` (stamps of constants, scopes of variables, lowered when a variable is bound) keeps every constant reachable from a variable within its scope (`reach_scope`, `bind_ok`), so the constant of a `pi` never becomes part of the value of a variable that existed before it, whatever is bound or undone later (`no_escape`); a binding the check refuses would make it so (`check_needed`). |
+| `Cancel.lean` | In every interleaving of the process that waits, the one that cancels it and a partner, at most one claims it (`one_waker`), and once cancellation is done the process is not asleep unless another has claimed it, to wake it (`no_lost_wakeup`). In the scheduler, cancelling takes exactly one process out of the solution (`cancel_sound`), and the deadlock theorem still holds (`deadlock_c`). |
 
 The theorems are about models written by hand. That the C++ code and the
 generated LLVM code follow the models is supported by inspection and by the
-tests, not by proof. The models leave out `pi` and `=>` as goals, nested
-binders in pattern equations, the collector's marking of the heap, and the
-additions to the π-calculus: `after`, buffered and closed channels, and
-cancellation.
+tests, not by proof. The models leave out nested binders in pattern
+equations, the collector's marking of the heap, the indexing of assumed clauses
+(which only skips clauses that cannot match), and the additions to the
+π-calculus: `after`, and buffered and closed channels.
 
 ## 10. Limitations and further work
 
@@ -1349,7 +1353,7 @@ cancellation.
 | The resolution in words is built from fixed phrases | it states the computed rulings, but it cannot rephrase or summarise them | — |
 | Judges in *Pierson* share arguments, not beliefs | hearing an argument never changes what a judge believes | belief revision from testimony, e.g. `comm_step` refinement in the hearing |
 | What agents know at the start of a conversation is written by hand | `Worlds`, `Val` and `Obs` may not agree with the agents' beliefs | derive them from the agents, with a place for false beliefs |
-| The proofs are about models | the step from model to code is not verified | extend the models to `pi`, `=>` and cancellation; relate them to the generated LLVM code |
+| The proofs are about models | the step from model to code is not verified | relate the models to the generated LLVM code |
 
 ## References
 

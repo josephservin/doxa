@@ -1,6 +1,7 @@
 #ifndef DOXA_READER_H
 #define DOXA_READER_H
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +41,8 @@ public:
 
   // Token-level access, used for agent blocks
   const Token &cur() const { return Toks[Pos]; }
+  // The token N places after the current one (the last token past the end)
+  const Token &peek(size_t N) const { return Toks[std::min(Pos + N, Toks.size() - 1)]; }
   void advance() {
     if (Pos + 1 < Toks.size()) {
       ++Pos;

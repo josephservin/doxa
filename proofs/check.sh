@@ -22,6 +22,20 @@ open Doxa
 #print axioms Pattern.unique
 #print axioms Pattern.body_scope
 #print axioms Pattern.no_solution
+#print axioms Cps.ans_sound_of
+#print axioms Assume.sld_iff
+#print axioms Assume.assume_sound
+#print axioms Assume.assume_complete
+#print axioms Assume.machine_correct
+#print axioms Assume.code_correct
+#print axioms Scope.reach_scope
+#print axioms Scope.bind_ok
+#print axioms Scope.no_escape
+#print axioms Scope.check_needed
+#print axioms Cancel.one_waker
+#print axioms Cancel.no_lost_wakeup
+#print axioms Cancel.cancel_sound
+#print axioms Cancel.deadlock_c
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

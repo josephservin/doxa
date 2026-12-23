@@ -1,0 +1,9 @@
+-- Mode declarations that cannot be read.
+module mode_syntax.
+type p  int -> int -> o.
+p(1, 2).
+mode p (in, inout) semidet.
+mode p (in, out) maybe.
+mode p (in, out semidet.
+type main o.
+main :- p(1, X), print(X).

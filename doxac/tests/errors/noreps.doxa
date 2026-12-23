@@ -1,0 +1,10 @@
+-- Terms are sent with a description of their type, which must be known
+module noreps.
+accumulate net.
+type forward  socket -> o.
+forward S :- receive_term S X, send_term S X.
+type chan  socket -> channel int -> o.
+chan S C :- send_term S C.
+type any  socket -> A -> o.
+any S X :- send_term S X.
+main :- true.

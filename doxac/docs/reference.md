@@ -75,7 +75,7 @@ doxac [options] main.doxa [-- program arguments]
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
   -O0 | -O2      optimization level (default -O2)
-  -g             for the debugger and the tracer (§13.6, §13.7); implies -O0
+  -g             for the debugger, the tracer and the profiler (§13.6–13.8); implies -O0
   --run          compile, link and run
 ```
 
@@ -91,6 +91,7 @@ after `--`, are given by `program_args`:
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
 | `--gc-stats` | report the collections at the end, on standard error |
 | `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
+| `--profile` | at the end, report where the time went and how often each predicate was called (§13.8); the program must be compiled with `-g` |
 | `--report-blocked` | at the end, report the processes that are still blocked, and whether they wait to send or to receive |
 
 `doxac` searches for an accumulated module `m` as `m.doxa` in:
@@ -187,6 +188,7 @@ that type-checks (§15).
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
 | `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "doxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+| `mode p (modes) det.` | a promise, checked by the compiler (§13.2) | `mode lookup (in, out) semidet.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
 
@@ -751,15 +753,120 @@ The compiler infers, for each predicate:
   completely.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
-  - its clauses are mutually exclusive on a ground input;
+  - its clauses are mutually exclusive: on a ground input, where they have
+    different constants or constructors, also below the top (`norm(_, to_do(A))`
+    and `norm(_, to_act(F))`, or `[1 | _]` and `[2 | _]`), or by the result of a
+    call (below);
   - each clause body has at most one solution.
+
+  Two clauses are also mutually exclusive when each calls the same procedure,
+  which has at most one solution, on the same ground inputs, into a new
+  variable, and then tests that variable against different constructors:
+
+  ```prolog
+  val(M, S, P, D) :- kst(M, S, K), K = kstate(_, _, _, _, V), memb(pr(P, D), V).
+  val(M, S, P, D) :- kst(M, S, K), K = mkstate(_, _, _, _, _, V), memb(pr(P, D), V).
+  ```
+
+  The result must be tested after the call. Written as
+  `kst(M, S, kstate(_, _, _, _, V))`, the pattern goes into the call, and a
+  callee that commits to its first solution (with `once`) may find a different
+  result for each pattern; such clauses are not taken as exclusive.
+  `examples/determinism.doxa` shows both rules, and what goes wrong with the
+  pattern inside the call.
+
+  **Calls through closures.** `map`, `filter`, `foldl` and other predicates
+  that call a closure are compiled once for each mode, and stay `nondet`: their
+  callers may pass closures with several solutions. But a call that passes a
+  closure with at most one solution, in the pattern in which it is called,
+  has at most one solution too:
+
+  ```prolog
+  twice(L, M) :- map(double, L, M).                    -- semidet
+  flip(both(Fs)) = both(Gs) :- map(F\ G\ G = flip(F), Fs, Gs).
+  picks(L, M) :- map(pick, L, M).                      -- nondet: pick is
+  ```
+
+  Such a call commits to its first solution, as `once` would, and leaves no
+  choice point; this loses nothing. A predicate that passes a closure
+  parameter of its own on (`apply_all(P, L, M) :- map(P, L, M).`) has the same
+  property, for its callers. The closure must be written at the call (a
+  predicate's name or a lambda), not held in a variable.
+
+**Mode declarations.** Modes and determinism are inferred, and nothing needs
+to be declared. A predicate may still state, for a mode, how many solutions it
+has; the compiler checks the promise against what it infers:
+
+```prolog
+type lookup  string -> int -> o.
+mode lookup (in, out) semidet.        -- given the first argument: at most one
+mode lookup (out, out) nondet.        -- given nothing: a search
+```
+
+- A mode gives `in` or `out` for each argument (for a function, the result is
+  the last argument). `in` means ground at the call.
+- The determinism is `semidet` (at most one solution) or `nondet` (any
+  number). `det` and `multi` also say that a call succeeds, which is not
+  inferred; they are refused.
+- `semidet` must be inferred `semidet`. `nondet` allows either, since a
+  procedure with at most one solution keeps that promise too.
+- Each declared mode is compiled and checked, even if no call uses it: a
+  declaration is part of the module's interface.
+- A predicate without a declaration is inferred as before; declarations
+  change no compiled code.
+- `mode` begins a declaration only when a name and `(` follow, so `mode(X)`
+  can still be a clause.
+
+A broken promise is an error at the declaration, with the reason that
+`--dump` gives:
+
+```
+lk.doxa:6: error: lookup/2 is declared semidet, but in mode (in, out) it is nondet:
+  because the clauses at lines 7 and 9 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 2 is input
+```
 
   This is a greatest fixpoint. Such procedures are compiled as direct calls
   that leave no choice point. The analysis is conservative, so it never
   loses a solution.
 
 `doxac --dump` prints the inferred procedures. With `--check` it
-writes no executable.
+writes no executable. Under each `nondet` procedure it says why it may have
+several solutions, giving one cause:
+
+- two clauses can both match: no input argument has different constants or
+  constructors in them (it names their lines);
+- a goal of a clause body may have several solutions: a call of a `nondet`
+  procedure (it names the procedure and its mode, where the cause can be
+  looked up in turn), a call of a predicate value, or a disjunction `;`;
+- `=>` may add clauses to the predicate.
+
+A recursive call is named only when nothing else is the cause. For example:
+
+```
+why.pick/2(in, out) is nondet
+  because the call member(X, L) at line 16 may have several solutions (lists.member/2(out, in) is nondet)
+  called in this mode by pick([1, 2], D) at line 35, in why.main/0 (and 1 more call)
+```
+
+The last line names the call that brought this mode in, from another
+predicate. When clauses overlap, a hint says which input arguments would
+tell them apart: the fewest, up to three, with every choice of that size.
+It looks at the clause heads only, so in that mode the bodies may still have
+several solutions:
+
+```
+why.code/2(out, in) is nondet
+  because the clauses at lines 11 and 13 can both match: no input argument has different constants or constructors in them
+  hint: the clauses are told apart when argument 1 is input
+  called in this mode by code(C, 1) at line 34, in why.main/0
+```
+
+If the hint says that no mode tells apart the heads of two clauses, they
+agree on every argument. Then either the predicate is a search, or one clause
+is redundant, or a test in a body keeps them apart, such as
+`not(X = position(_, _, _, _, _))`. The analysis does not look at such tests,
+so the predicate stays `nondet`.
 
 **Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
 argument apart without building a term. A predicate on lists or trees is fastest,
@@ -855,6 +962,11 @@ doxac/debug/doxa-lldb prog            # program arguments may follow
 
 After `make install`, the two commands are `doxac` and `doxa-lldb`.
 
+In VS Code, with the extension in `vscode-doxa/`, *Doxa: Debug File* compiles the
+file with `-g` and runs it under LLDB through `lldb-dap`: breakpoints are set in
+the gutter of `.doxa` files, the call stack shows Doxa lines and the variables
+Doxa values, and the commands below work in the Debug Console.
+
 | Command | Effect |
 |---|---|
 | `b path/3`, `b prog.doxa:12` | a breakpoint on every clause of a predicate; on a line |
@@ -937,6 +1049,50 @@ arguments have at that moment. Indentation shows which call made it:
 - The goals `=`, `!`, `?`, `->` and lambda abstractions are not reported, and
   lines are cut after 500 characters.
 - A trace is long and slow. Name the predicates that matter, with `--trace=…`.
+
+### 13.8 The profiler
+
+`--profile` tells where a program compiled with `-g` spends its time:
+
+```sh
+doxac/build/doxac -g prog.doxa -o prog
+./prog --profile
+```
+
+At the end it writes a table to standard error, after the program's output:
+
+```
+profile: 33.08 s, 25026 samples, about one a millisecond (0.0% outside the predicates)
+  self%  total%        calls  predicate
+   19.7    19.7     66065541  member/2  (library)
+   10.9    16.4      9712067  sat/2  (library)
+    7.7     7.7     24012198  append/3  (library)
+    7.3    18.8     10687308  chain_from/4  (library)
+    5.0    36.1      2736268  applicable/4  (library)
+```
+
+| Column | Meaning |
+|---|---|
+| `self%` | of the samples, those taken while the predicate itself was running |
+| `total%` | those taken while it was running or waiting for a call it made, however deep |
+| `calls` | how often it was called; exact, not sampled |
+
+- Every millisecond, each worker that runs a process notes the predicate it is
+  in and the open calls below it. A sample that falls in a lambda abstraction or
+  in the runtime counts for the predicate that is open. One "outside the
+  predicates" was taken before `main`, or in a process that is not running a
+  predicate.
+- The rows are sorted by `self%`, and the first 40 are shown.
+- A last call replaces its caller, as in the tracer: the time of `app` in
+  `nrev([X | L], R) :- nrev(L, R1), app(R1, [X], R)` does not count in the total
+  of `nrev`.
+- With `--workers N`, the samples of all workers are added together.
+- The numbers are those of the `-g` program, which keeps terms readable for the
+  debugger and runs about three times slower than an optimized one. Following
+  the calls makes it another third slower. The proportions usually stay about
+  the same in the optimized program, but this is not guaranteed.
+- `--profile` can be combined with `--trace`, which reports the same lines as
+  without it.
 
 ## 14. Standard library
 

@@ -36,6 +36,9 @@ workstreams:
   - tag: I
     name: I
     description: "Intuitionistic Hybrid Logic (IHL), birelational Kripke semantics, and model checking"
+  - tag: D
+    name: D
+    description: "Multi-agent doxastic-epistemic plausibility logic, dynamic belief revision, and FIPA sincerity"
   - tag: B
     name: B
     description: "BDI practical reasoning (Atkinson, KARO, Cohen--Levesque, Bratman) and pi-calculus"
@@ -328,6 +331,100 @@ This equips Doxa's IHL layer with three internal semantic couplings:
 - **Communicative refinement (`pre_trial <= testimony`):** `0` `ihl_problems`. Before communication (`pre_trial`, `w_malice`), `K_post malice` = `yes`, `K_court malice` = `no`, and `E_court not_malice` = `yes`. After `comm_step("testimony", "post", "court", "malice")`, `K_court malice` = `yes`, `E_court not_malice` = `no`, and `persistent(MC, iknow("court", iprop("malice")))` = `yes`. On the non-refining control `bad_epistemic`, `ihl_problems` detects `court confuses w1 and w2 at later state s1 after distinguishing them at s0`.
 
 
+## Multi-Agent Doxastic Logic, Plausibility Models, and Dynamic Belief Revision in `doxalogos.doxa` — 2026-12-17 {serves="D I B C" short="Doxastic Plausibility Logic"}
+
+### Role of Doxastic Logic in the Doxa Project
+
+Although the language takes its name from *doxa* ($\delta\acute{o}\xi\alpha$, belief/opinion), the preceding layers leave a structural gap between **veridical knowledge** and **fallible belief**:
+
+1. **Separating knowledge from belief:** In `ihl.doxa`, `ieq` ($\approx_{s,g}$) is an equivalence relation, making `iknow` ($K_g \varphi$) strictly veridical ($K_g \varphi \to \varphi$). Conversely, `karo.doxa` evaluates both `bel(F)` and `know(F)` against an agent's flat belief list `W` without an actual world, collapsing $K$ and $B$.
+2. **FIPA-ACL `inform` and honestly mistaken agents:** In `comm_ihl_model`, a sender may assert $\varphi$ only in worlds where $K_{\mathrm{Sender}}\varphi$ holds. By contrast, FIPA-ACL `inform` [@FIPAACL2002] requires only *sincere belief* ($B_{\mathrm{Sender}}\varphi$), permitting honest mistakes ($B_g \varphi \land \neg\varphi$) while distinguishing them from lies/perjury ($B_g \neg\varphi$) and ungrounded bluffs ($\neg B_g \varphi \land \neg B_g \neg\varphi$).
+3. **Non-monotonic belief revision under conflicting testimony:** Monotonic world elimination (public announcement) fails when an agent with a false belief receives contradictory evidence, collapsing its belief set to $\varnothing$. Legal hearings, witness testimony, and judicial deliberation require *revisable* plausibility orderings.
+4. **Higher-order beliefs and legal culpability:** Modeling *mens rea*, mistake of fact, and Atkinson-style argumentation requires nested doxastic attitudes ($B_a B_b \varphi$) and the distinction between objective normative breach and believed breach.
+5. **Semantic bridge to graded agent beliefs:** In `agents.doxa`, an agent's mental state stores numeric certainties $\langle p, c \rangle \in P \times [-1,1]$. Plausibility models allow these certainties to induce a sound possible-worlds doxastic preorder without corrupting veridical observations (`Obs`).
+
+The standard-library module `doxac/lib/doxalogos.doxa` fills this role by equipping Doxa with **multi-agent doxastic-epistemic plausibility models** [@Hintikka1962; @BaltagSmets2008; @VanBenthem2007] layered directly over `ihl.doxa`'s `ieq` relation and `conversation.doxa`'s `comm_step` traces.
+
+**Division of labor with formal argumentation.** Traditional formal argumentation in law---Dung-style attack frameworks, presumptive schemes, and Atkinson \& Bench-Capon's value-based practical reasoning (`atkinson.doxa`, `objections.doxa`)---is dialectical and defeasible rather than modal-doxastic. Accordingly, `doxalogos.doxa` is strictly *complementary* to, and never a replacement for, formal argumentation or Kelsenian norm evaluation (`kelsen.doxa`): formal argumentation governs the **public dialectical layer** (which reasons justify a ruling, which arguments defeat which, and how audiences rank values), whereas doxastic logic governs the **internal mental-state and communication layer** (what parties, witnesses, and judges privately believe, whether an assertion is sincere, mistaken, or deceptive, and how plausibility orderings update upon hearing testimony or argument). In this way, `doxalogos.doxa` supplies the formal semantics for the BDI belief component (`Bel`, $\mathrm{Bel}_g^t\varphi$) already called for in @VidalLopez2023 (pp. 82--84) while leaving legal justification squarely in the argumentation and normative layers.
+
+### Formal Syntax and Plausibility Semantics
+
+`\begin{definition}[Multi-Agent Plausibility Model and Language $\mathcal{L}_{\mathrm{DL}}$]`{=latex} A finite **doxastic-epistemic plausibility model** (`dmodel` in `doxac/lib/doxalogos.doxa`) over a set of agents $\mathcal{G}$ and atomic propositions $\mathrm{Prop}$ is a 4-tuple
+\[
+  \mathcal{M} = \left\langle W,\; V,\; \{\approx_g\}_{g \in \mathcal{G}},\; \{\preceq_g\}_{g \in \mathcal{G}} \right\rangle,
+\]
+where $W$ is a finite set of worlds, $V : \mathrm{Prop} \to \mathcal{P}(W)$ is a valuation, each $\approx_g \;\subseteq\; W \times W$ is an equivalence relation (`ieq`, reflexive--symmetric--transitive closure `d_ep_same`) partitioning $W$ into epistemic cells $[w]_{\approx_g} = \{v \in W \mid w \approx_g v\}$, and each $\preceq_g \;\subseteq\; W \times W$ is a reflexive--transitive plausibility preorder (`plaus`, closure `more_plaus`; $u \preceq_g v$ reads "$u$ is at least as plausible as $v$ for agent $g$", with strict part $u \prec_g v :\iff u \preceq_g v \land v \not\preceq_g u$).
+
+For any $X \subseteq W$, the set of **most-plausible worlds** of $X$ for agent $g$ is
+\[
+  \min_{\preceq_g}(X) = \left\{ w \in X \;\middle|\; \neg\exists u \in X\,(u \prec_g w) \right\} \qquad (\mathtt{best\_worlds}).
+\]
+The formula language $\mathcal{L}_{\mathrm{DL}}$ (`df`) is generated by
+\[
+  \varphi, \psi \;::=\; p \mid \top \mid \bot \mid \neg\varphi \mid \varphi \land \psi \mid \varphi \lor \psi \mid \varphi \to \psi \mid K_g \varphi \mid B_g \varphi \mid B_g^{\psi}\varphi \mid \Box_g^{\le}\varphi,
+\]
+with modal satisfaction $\mathcal{M}, w \models \varphi$ (`dsat(M, w, F)`) defined by:
+\[
+  \begin{aligned}
+    \mathcal{M}, w \models K_g \varphi &\iff \forall v \in [w]_{\approx_g},\; \mathcal{M}, v \models \varphi &&\text{(\texttt{dknow})}, \\
+    \mathcal{M}, w \models B_g \varphi &\iff \min_{\preceq_g}([w]_{\approx_g}) \neq \varnothing \;\land\; \forall v \in \min_{\preceq_g}([w]_{\approx_g}),\; \mathcal{M}, v \models \varphi &&\text{(\texttt{dbel})}, \\
+    \mathcal{M}, w \models B_g^{\psi}\varphi &\iff \forall v \in \min_{\preceq_g}\bigl([w]_{\approx_g} \cap \|\psi\|_{\mathcal{M}}\bigr),\; \mathcal{M}, v \models \varphi &&\text{(\texttt{dcbel})}, \\
+    \mathcal{M}, w \models \Box_g^{\le}\varphi &\iff \forall v \in [w]_{\approx_g},\; v \preceq_g w \implies \mathcal{M}, v \models \varphi &&\text{(\texttt{dsafe})},
+  \end{aligned}
+\]
+where $\|\psi\|_{\mathcal{M}} = \{v \in W \mid \mathcal{M}, v \models \psi\}$. Validity is $\mathcal{M} \models \varphi \iff \forall w \in W,\; \mathcal{M}, w \models \varphi$ (`dvalid`).
+`\end{definition}`{=latex}
+
+`\begin{proposition}[checked — KD45 Soundness, Knowledge--Belief Coherence, and \texttt{dox\_problems}]`{=latex} Whenever `dox_problems(M, [])` succeeds—verifying that (i) all worlds named in `Plaus` belong to $W$, (ii) $\preceq_g$ is locally connected on every epistemic cell $[w]_{\approx_g}$ ($\forall u, v \in [w]_{\approx_g},\; u \preceq_g v \lor v \preceq_g u$), and (iii) $\min_{\preceq_g}([w]_{\approx_g}) \neq \varnothing$ for every $w \in W$—the induced belief operator $B_g$ satisfies the full **KD45** axiom system together with S5 knowledge--belief coherence:
+\[
+  \begin{aligned}
+    &\mathbf{(K)} && B_g(\varphi \to \psi) \to (B_g \varphi \to B_g \psi), \\
+    &\mathbf{(D)} && B_g \varphi \to \neg B_g \neg \varphi && \text{(consistency of beliefs)}, \\
+    &\mathbf{(4)} && B_g \varphi \to B_g B_g \varphi && \text{(positive introspection)}, \\
+    &\mathbf{(5)} && \neg B_g \varphi \to B_g \neg B_g \varphi && \text{(negative introspection)}, \\
+    &\mathbf{(KB)} && K_g \varphi \to B_g \varphi && \text{(knowledge implies belief)},
+  \end{aligned}
+\]
+while remaining **non-veridical**: $B_g \varphi \land \neg \varphi$ is satisfiable whenever $w \notin \min_{\preceq_g}([w]_{\approx_g})$. Moreover, conditional belief satisfies AGM consistency and success whenever $[w]_{\approx_g} \cap \|\psi\|_{\mathcal{M}} \neq \varnothing$.
+`\end{proposition}`{=latex}
+
+### Dynamic Belief Revision, FIPA Sincerity, and Agent Bridge
+
+`\begin{definition}[Dynamic Upgrade Operators and FIPA Speech-Act Taxonomy]`{=latex} Given a plausibility model $\mathcal{M} = \langle W, V, \{\approx_g\}, \{\preceq_g\} \rangle$, agent $g$, and formula $\varphi$, `doxac/lib/doxalogos.doxa` implements three model-transforming operators [@BaltagSmets2008; @VanBenthem2007]:
+
+1. **Radical (lexicographic) upgrade $\mathcal{M}^{\Uparrow_g \varphi}$ (`radical_upgrade`):** Replaces $\preceq_g$ within each cell $[w]_{\approx_g}$ by $\preceq'_g$ such that all $\varphi$-worlds become strictly more plausible than all $\neg\varphi$-worlds, while preserving $\preceq_g$ within $\|\varphi\|_{\mathcal{M}}$ and within $\|\neg\varphi\|_{\mathcal{M}}$:
+   \[
+     u \preceq'_g v \;\iff\; \bigl(u \in \|\varphi\| \land v \notin \|\varphi\|\bigr) \lor \bigl((u \in \|\varphi\| \leftrightarrow v \in \|\varphi\|) \land u \preceq_g v\bigr).
+   \]
+2. **Conservative upgrade $\mathcal{M}^{\uparrow_g \varphi}$ (`conservative_upgrade`):** Promotes only the most-plausible $\varphi$-worlds $T_w = \min_{\preceq_g}([w]_{\approx_g} \cap \|\varphi\|_{\mathcal{M}})$ strictly to the top of $[w]_{\approx_g}$, preserving $\preceq_g$ among all remaining worlds.
+3. **Public announcement $\mathcal{M}^{!\varphi}$ (`public_announce`):** Hard veridical update restricting $W, V, \approx_g, \preceq_g$ to $\|\varphi\|_{\mathcal{M}}$.
+
+For a communication step $\mathtt{comm\_step}(\mathrm{Lbl}, a, b, p)$ (produced by `conversation.doxa`) evaluated at actual world $w \in W$, `dox_speech_status` classifies the sender $a$'s assertion of $p$ into four mutually exclusive FIPA-ACL categories:
+\[
+  \begin{array}{lll}
+    \mathtt{truthful}   & \mathcal{M}, w \models B_a p \land p             & \text{(sincere and true)}, \\
+    \mathtt{mistaken}   & \mathcal{M}, w \models B_a p \land \neg p        & \text{(honest mistake; valid FIPA \texttt{inform})}, \\
+    \mathtt{insincere}  & \mathcal{M}, w \models B_a \neg p              & \text{(lie / bad faith; flagged by \texttt{dox\_comm\_problems})}, \\
+    \mathtt{ungrounded} & \mathcal{M}, w \models \neg B_a p \land \neg B_a \neg p & \text{(bluff; flagged by \texttt{dox\_comm\_problems})}.
+  \end{array}
+\]
+Finally, to connect `agents.doxa` to `doxalogos.doxa`, `plaus_from_agent(K, W, V, Ps)` scores each world $w \in W$ against an agent $K$'s graded belief list $W_K$ via
+\[
+  \sigma_K(w) \;=\; \sum_{\langle p, c \rangle \in W_K} \begin{cases} +c & \text{if } w \in V(\mathtt{term\_to\_string}(p)), \\ -c & \text{otherwise}, \end{cases}
+\]
+and sets $u \preceq_K v \iff \sigma_K(u) \ge \sigma_K(v)$, automatically yielding a total, locally connected plausibility preorder with $0$ `dox_problems`.
+`\end{definition}`{=latex}
+
+**Method & Result** (`doxac/tests/doxalogos_test.doxa`). Compiled and verified on a 3-world legal dispute model (`w_cap`, `w_pur`, `w_esc`) across six test suites:
+
+- **Validation & KD45/S5 laws:** `dox_problems(M, [])` passes (`no problems`); the unconnected control `BadM` is flagged; `dvalid` confirms axioms **D**, **4**, **5**, and $K \to B$ across all worlds.
+- **Fallible belief vs.\ veridical knowledge:** At actual world `w_cap`, `K_witness pursued` = `yes`, `K_witness captured` = `no`, `B_witness captured` = `yes`, while `B_judge ~captured` = `yes` (false belief) and `B_bob escaped` = `yes` (honest mistake).
+- **Higher-order, conditional, and safe belief:** `B_judge B_witness captured` = `yes`, `B_judge^{captured} pursued` = `yes`, `safe_judge pursued` = `yes`, and `safe_judge ~captured` = `no`.
+- **Dynamic belief revision:** `conservative_upgrade` with `captured` yields `0` `dox_problems`, `B_judge captured` = `yes`, and `~K_judge captured` = `yes`; subsequent `radical_upgrade` with `escaped` yields `0` `dox_problems` and revises cleanly to `B_judge escaped` = `yes`, `~B_judge captured` = `yes`; `public_announce` with `captured` establishes `K_judge captured` = `yes`.
+- **FIPA `inform` sincerity:** `dox_speech_status` classifies `witness` as `truthful`, `bob` as `mistaken`, `eve` as `insincere`, and undecided `dan` as `ungrounded`; `dox_comm_problems` accepts `bob`'s honest mistake and flags only `m3: eve tells judge captured (insincere: believes the contrary)`.
+- **Agent certainty bridge:** `plaus_from_agent(judge_agent, worlds, val, AgPs)` produces a model with `0` `dox_problems` satisfying `B_judge pursued`, `B_judge ~captured`, and `B_judge^{captured} pursued`.
+
+
 ## Rigid-Kind Ontology Semantics and the Topos Boundary in Doxa — 2026-12-13 {serves="T L C" short="Rigid-Kind Ontology Semantics"}
 
 @VidalLopez2023 (pp. 85--88) proposes solving FIPA's ontology problem [@FIPA2001] via @Reyes1991: count nouns (*person*, *fact*) are **modally constant kinds** $\Delta S$ in a topos $\mathcal{E}$ ($\mathbb{S} \underset{\Gamma}{\overset{\Delta}{\leftrightarrows}} \mathcal{E}$, $\Delta \dashv \Gamma$), while properties on kind $S$ are morphisms $\Delta S \to \Omega_{\mathcal{E}}$ that vary across stages/worlds, with $\Box := \delta \circ \gamma$ and quantifiers $\exists \dashv (\Delta f)^{-1} \dashv \forall$.
@@ -348,6 +445,7 @@ This chapter summarizes the full Doxa compiler, runtime, and standard-library st
    - `karo.doxa` & `bratman.doxa`: Dynamic mental-state actions (`karo_step`) and partial-plan refinement trees (`mind P`, `consistent`, `admissible`).
    - `cl.doxa` & `hybrid.doxa`: Linear-time `AGoal`/`PGoal`/`Intend` over finite runs (`clsat`) and named-moment timelines (`hsat`, `bel_at`).
    - `kelsen.doxa` & `ihl.doxa`: Kelsenian legal orders (`lorder`), OS1 deontic status, finite birelational IHL model checking (`kelsen_model`, `isat`, `ihl_problems`), and coupled multi-agent causal/epistemic IHL (`mkstate`, `joint_kelsen_model`, `comm_ihl_model`, indexed `[Ag]`/`<Ag:Act>` and `K_Ag` modalities).
+   - `doxalogos.doxa` & `conversation.doxa`: Multi-agent doxastic-epistemic plausibility models (`dmodel`, `dknow`, `dbel`, `dcbel`, `dsafe`), KD45/`dox_problems` validation, Baltag--Smets belief revision (`radical_upgrade`, `conservative_upgrade`, `public_announce`), FIPA-ACL `inform` sincerity (`dox_speech_status`, `dox_comm_run`, `dox_comm_problems`), and graded-belief bridging (`plaus_from_agent`).
 
 
 # Open items {.unnumbered .unlisted}
@@ -390,5 +488,5 @@ Eight notational slips in the published text of @VidalLopez2023 (`ANALYSIS.md`, 
 
 All paths are relative to `../doxalang/doxac/`:
 
-- **Standard Library (`lib/`):** `builtin.doxa`, `lists.doxa`, `agents.doxa`, `karo.doxa`, `bratman.doxa`, `kelsen.doxa`, `hybrid.doxa`, `cl.doxa`, `ihl.doxa`.
-- **Verified Test Suites (`tests/`):** `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, and `multiagent_ihl_test.doxa` (all 35 `doxac` test suites pass via `sh doxac/tests/run.sh` against `tests/expected/*.out` and `tests/expected/*.err`).
+- **Standard Library (`lib/`):** `builtin.doxa`, `lists.doxa`, `agents.doxa`, `karo.doxa`, `bratman.doxa`, `kelsen.doxa`, `hybrid.doxa`, `cl.doxa`, `ihl.doxa`, `conversation.doxa`, `doxalogos.doxa`.
+- **Verified Test Suites (`tests/`):** `kelsen_test.doxa`, `ihl_test.doxa`, `kmodel_test.doxa`, `norms_test.doxa`, `model_test.doxa`, `multiagent_ihl_test.doxa`, and `doxalogos_test.doxa` (verified via `sh doxac/tests/run.sh` against `tests/expected/*.out` and `tests/expected/*.err`).

@@ -101,6 +101,20 @@ $DOXAC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && {
 check trace "$OUT/trace.out" tests/expected/trace.out
 $DOXAC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
 UPDATE= check data-trace "$OUT/data-trace.out" tests/expected/data.out
+{ # the profiler: its percentages vary, the numbers of calls do not
+  limit "$OUT/ports" --profile 2>&1 > /dev/null | awk 'NF >= 4 && $3 ~ /^[0-9]+$/ { print $3, $4, $5 }' | LC_ALL=C sort -k2
+  limit "$OUT/ports" --profile --trace=likes/2 2>&1 | sed '/^$/,$d' # the same trace as without it
+  limit "$OUT/hello" --profile; echo "exit status $?"
+} > "$OUT/profile.out" 2>&1
+check profile "$OUT/profile.out" tests/expected/profile.out
+limit "$OUT/data-g" --profile --gc-stress --workers 4 --quantum 50 > "$OUT/data-profile.out" 2> /dev/null
+UPDATE= check data-profile "$OUT/data-profile.out" tests/expected/data.out
+# --dump: inferred procedures, and why a procedure is nondet
+for f in tests/dump/*.doxa; do
+  n=$(basename "$f" .doxa)
+  $DOXAC "$f" --check --dump > "$OUT/$n-dump.out" 2>&1
+  check "$n-dump" "$OUT/$n-dump.out" "tests/expected/$n-dump.out"
+done
 for f in tests/errors/*.k tests/errors/*.doxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.doxa}

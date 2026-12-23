@@ -5,6 +5,7 @@ const vscode = require('vscode');
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 let diagnostics;
 let output;
@@ -155,6 +156,116 @@ async function emitLLVM(doc) {
   });
 }
 
+// ---- debugging, through lldb-dap ---------------------------------------------
+
+function execFileP(file, args, opts) {
+  return new Promise(resolve => {
+    cp.execFile(file, args, opts || {}, (err, stdout, stderr) => resolve({ err, out: (stdout || '') + (stderr || '') }));
+  });
+}
+
+// lldb-dap: the setting, else Xcode's (xcrun), else on the PATH
+async function lldbDapPath() {
+  const configured = vscode.workspace.getConfiguration('doxa').get('lldbDapPath');
+  if (configured) {
+    return configured;
+  }
+  if (process.platform === 'darwin') {
+    const r = await execFileP('xcrun', ['-f', 'lldb-dap']);
+    if (!r.err && r.out.trim()) {
+      return r.out.trim().split('\n')[0];
+    }
+  }
+  return 'lldb-dap';
+}
+
+// doxa_lldb.py, next to the compiler: debug/ in the source tree, or
+// share/doxa/debug/ in an installation
+async function lldbScript(exe) {
+  if (!path.isAbsolute(exe)) {
+    const r = await execFileP('/bin/sh', ['-c', 'command -v "$0"', exe]);
+    exe = r.out.trim();
+  }
+  if (!exe) {
+    return undefined;
+  }
+  exe = fs.realpathSync(exe);
+  const bin = path.dirname(exe);
+  for (const p of [path.join(bin, '..', 'debug', 'doxa_lldb.py'), path.join(bin, '..', 'share', 'doxa', 'debug', 'doxa_lldb.py')]) {
+    if (fs.existsSync(p)) {
+      return p;
+    }
+  }
+  return undefined;
+}
+
+// Compile file with -g into a folder of temporary files; the program's path
+async function buildForDebugging(file) {
+  const dir = path.join(os.tmpdir(), 'doxa-debug');
+  fs.mkdirSync(dir, { recursive: true });
+  const program = path.join(dir, path.basename(file, path.extname(file)));
+  const exe = compilerPath(file);
+  output.appendLine(`doxac -g ${file}`);
+  const r = await execFileP(exe, [file, '-g', '-o', program, ...includeArgs()], { cwd: path.dirname(file), timeout: 120000 });
+  publish(file, r.out);
+  if (r.err) {
+    output.appendLine(r.out);
+    vscode.window.showErrorMessage(r.err.code === 'ENOENT' ? `doxac not found (${exe})` : 'Doxa: the file has errors');
+    return undefined;
+  }
+  return program;
+}
+
+// A launch configuration of type doxa:
+//   { "type": "doxa", "request": "launch", "name": "...", "source": "${file}",
+//     "args": [], "cwd": "${fileDirname}", "stopOnEntry": false }
+// or "program" for a program already compiled with doxac -g. It becomes
+// lldb-dap's own launch request, with the Doxa commands of doxa_lldb.py.
+const debugConfigurations = {
+  resolveDebugConfiguration(folder, config) {
+    if (!config.type && !config.request && !config.name) {
+      const doc = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+      if (!doc || doc.languageId !== 'doxa') {
+        return undefined;
+      }
+      config = { type: 'doxa', request: 'launch', name: 'Debug Doxa file', source: doc.fileName };
+    }
+    return config;
+  },
+  async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
+    if (!config.program) {
+      const source = config.source || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.fileName);
+      if (!source || !/\.(doxa|k)$/.test(source)) {
+        vscode.window.showErrorMessage('Doxa: give "source" (a .doxa file) or "program" in the launch configuration');
+        return undefined;
+      }
+      const doc = vscode.workspace.textDocuments.find(d => d.fileName === source);
+      if (doc && doc.isDirty) {
+        await doc.save();
+      }
+      config.program = await buildForDebugging(source);
+      if (!config.program) {
+        return undefined;
+      }
+      config.cwd = config.cwd || path.dirname(source);
+    }
+    const script = await lldbScript(compilerPath(config.source || config.program));
+    if (script) {
+      config.initCommands = [`command script import "${script}"`, ...(config.initCommands || [])];
+    } else {
+      output.appendLine('doxa_lldb.py not found: debugging without the Doxa commands');
+    }
+    config.args = config.args || [];
+    return config;
+  }
+};
+
+async function debugFile(doc) {
+  await doc.save();
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  vscode.debug.startDebugging(folder, { type: 'doxa', request: 'launch', name: `Debug ${path.basename(doc.fileName)}`, source: doc.fileName });
+}
+
 function activate(context) {
   diagnostics = vscode.languages.createDiagnosticCollection('doxa');
   output = vscode.window.createOutputChannel('Doxa');
@@ -171,6 +282,13 @@ function activate(context) {
     vscode.commands.registerCommand('doxa.build', withDoc(build)),
     vscode.commands.registerCommand('doxa.run', withDoc(run)),
     vscode.commands.registerCommand('doxa.emitLLVM', withDoc(emitLLVM)),
+    vscode.commands.registerCommand('doxa.debug', withDoc(debugFile)),
+    vscode.debug.registerDebugConfigurationProvider('doxa', debugConfigurations),
+    vscode.debug.registerDebugAdapterDescriptorFactory('doxa', {
+      async createDebugAdapterDescriptor() {
+        return new vscode.DebugAdapterExecutable(await lldbDapPath(), []);
+      }
+    }),
     vscode.workspace.onDidSaveTextDocument(doc => {
       if (doc.languageId === 'doxa' && vscode.workspace.getConfiguration('doxa').get('checkOnSave')) {
         check(doc, true);

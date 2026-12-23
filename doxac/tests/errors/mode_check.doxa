@@ -1,0 +1,35 @@
+-- Mode declarations that the clauses do not keep, or that cannot be checked.
+module mode_check.
+accumulate lists.
+
+type lookup  string -> int -> o.
+mode lookup (in, out) semidet.        -- two clauses for "a"
+lookup("a", 1).
+lookup("b", 2).
+lookup("a", 3).
+
+type code  string -> int -> o.
+mode code (in, out) semidet.          -- kept
+mode code (out, in) semidet.          -- not kept: 1 twice
+code("a", 1).
+code("b", 2).
+code("c", 1).
+
+type pick  list int -> int -> o.
+mode pick (in, out) semidet.          -- the body is a search
+pick(L, X) :- member(X, L), X > 1.
+
+type fact  int -> o.
+mode fact (in) semidet.               -- => may extend it
+fact(1).
+
+type first  list int -> int -> o.
+mode first (in, out) det.             -- det cannot be checked
+first([X | _], X).
+
+mode missing (in) semidet.            -- no such predicate
+mode lookup (in) semidet.             -- the wrong number of arguments
+
+type main  o.
+main :- lookup("b", A), print(A), code("a", B), print(B), pick([1, 2], C), print(C),
+        (fact(2) => fact(D)), print(D), first([1], E), print(E), nl.

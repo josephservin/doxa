@@ -1,0 +1,33 @@
+1 */3 (library)
+2 +/3 (library)
+3 >=/2 (library)
+3 color/1 
+3 count/2 
+1 double/2 
+1 echo/2 
+2 favourite/2 
+1 findall/2 (library)
+6 likes/2 
+1 main/0 
+2 new_channel/1 (library)
+3 nl/0 (library)
+5 print/1 (library)
+     1 call likes "ann" "red"
+     1 fail likes "ann" "red"
+     2 call likes "ann" "green"
+     2 exit likes "ann" "green"
+green
+     3 call likes "bob" "red"
+     3 fail likes "bob" "red"
+     4 call likes "bob" "green"
+     4 fail likes "bob" "green"
+     5 call likes "bob" "blue"
+     5 fail likes "bob" "blue"
+nobody
+     6 call likes "bob" "red"
+     6 fail likes "bob" "red"
+no red
+["red", "green", "blue"]
+42
+--profile: compile the program with doxac -g
+exit status 2

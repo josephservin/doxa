@@ -1,0 +1,36 @@
+ho.flip/1(in, out) is semidet
+  flip((lit N), Result$) :- (-(0, N, V__1), Result$ = (lit V__1))
+  flip((neg F), Result$) :- Result$ = F
+  flip((both Fs), Result$) :- ((map(flip__lambda1, Fs, Gs) -> true ; fail), Result$ = (both Gs))
+ho.flip/1(out, out) is nondet
+  because the clauses at lines 8 and 9 can both match: no argument is input, so nothing tells them apart (and 2 more pairs of clauses)
+  hint: the clauses are told apart when argument 1 is input
+  called in this mode by flip(F$1, G$2) at line 10, in ho.flip__lambda1/2
+  flip((lit N), Result$) :- (-(0, N, V__1), Result$ = (lit V__1))
+  flip((neg F), Result$) :- Result$ = F
+  flip((both Fs), Result$) :- (map(flip__lambda1, Fs, Gs), Result$ = (both Gs))
+ho.double/2(out, out) is semidet
+  double(X, Y) :- *(2, X, Y)
+ho.twice/2(in, out) is semidet
+  twice(L, M) :- (map(double, L, M) -> true ; fail)
+ho.pick/2(out, out) is nondet
+  because the call member(Y, [X, X]) at line 19 may have several solutions (lists.member/2(out, out) is nondet)
+  pick(X, Y) :- member(Y, [X, X])
+ho.picks/2(in, out) is nondet
+  because the call map(pick, L, M) at line 22 may have several solutions (lists.map/3(out, in, out) is nondet with its argument 1, ho.pick/2(in, out), which is nondet)
+  called in this mode by picks([1, 2], P$3) at line 33, in ho.main__lambda2/1
+  picks(L, M) :- map(pick, L, M)
+ho.apply_all/3(in, in, out) is nondet
+  because the call map(P, L, M) at line 25 may have several solutions (lists.map/3(in, in, out) is nondet unless its argument 1 is a closure with at most one solution, written at the call)
+  called in this mode by apply_all(double, L, M2) at line 28, in ho.quad/2 (and 1 more call)
+  apply_all(P, L, M) :- map(P, L, M)
+ho.quad/2(in, out) is semidet
+  quad(L, M) :- ((apply_all(double, L, M2) -> true ; fail), (apply_all(double, M2, M) -> true ; fail))
+ho.main/0() is semidet
+  main() :- (flip((both [(lit 1), (neg (lit 2))]), F), print(F), nl, twice([1, 2], T), print(T), nl, findall(main__lambda2, Ps), print(Ps), nl, quad([1], Q), print(Q), nl)
+ho.flip__lambda1/2(out, out) is nondet
+  because the call flip(F$1, G$2) at line 10 may have several solutions (ho.flip/1(out, out) is nondet)
+  flip__lambda1(F$1, G$2) :- flip(F$1, G$2)
+ho.main__lambda2/1(out) is nondet
+  because the call picks([1, 2], P$3) at line 33 may have several solutions (ho.picks/2(in, out) is nondet)
+  main__lambda2(P$3) :- picks([1, 2], P$3)

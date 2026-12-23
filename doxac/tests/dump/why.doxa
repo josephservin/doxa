@@ -1,0 +1,50 @@
+-- doxac --check --dump: the reason why a procedure is nondet
+module why.
+accumulate lists.
+
+type lookup  string -> int -> o.            -- two clauses overlap
+lookup("a", 1).
+lookup("b", 2).
+lookup("a", 3).
+
+type code  string -> int -> o.              -- exclusive in (in, out), not in (out, in)
+code("a", 1).
+code("b", 2).
+code("c", 1).
+
+type pick  list int -> int -> o.            -- a nondet call in the body
+pick(L, X) :- member(X, L), X > 1.
+
+type either  int -> o.                      -- a disjunction
+either(X) :- X = 1 ; X = 2.
+
+type count  int -> int -> o.                -- a recursive call does not hide the cause
+count(N, M) :- if (N = 0) then M = 0
+               else (N1 is N - 1, count(N1, M1), pick([1, 2, 3], K), M is M1 + K).
+
+type apply  (int -> o) -> int -> o.         -- a call of a predicate value
+apply(P, X) :- P(X).
+
+type fact  int -> o.                        -- extended with =>
+fact(1).
+
+type twice  int -> o.                       -- no mode tells the clauses apart
+twice(1).
+twice(1).
+
+type pair  int -> int -> o.                 -- needs both arguments
+pair(1, 1).
+pair(1, 2).
+pair(2, 1).
+
+type main  o.
+main :- lookup("b", A), print(A), nl,
+        code("a", B), print(B), nl,
+        code(C, 1), print(C), nl,
+        pick([1, 2], D), print(D), nl,
+        either(E), print(E), nl,
+        count(2, F), print(F), nl,
+        apply(either, G), print(G), nl,
+        (fact(2) => fact(H)), print(H), nl,
+        twice(I), print(I), nl,
+        pair(J, K), print(J), print(K), nl.

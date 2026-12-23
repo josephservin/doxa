@@ -1,7 +1,7 @@
 {
   "name": "doxa-language",
   "displayName": "Doxa Language",
-  "description": "Support for Doxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with doxac, errors on save.",
+  "description": "Support for Doxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with doxac, errors on save, breakpoints with lldb-dap.",
   "version": "0.3.0",
   "publisher": "doxa",
   "license": "MIT",
@@ -10,13 +10,14 @@
   "main": "./extension.js",
   "scripts": {
     "grammar": "node tools/make-grammar.js",
-    "test": "node tools/make-grammar.js --check && node test/grammar.js"
+    "test": "node tools/make-grammar.js --check && node test/grammar.js",
+    "test-debugger": "node test/debugger.js"
   },
   "devDependencies": {
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.2.0"
   },
-  "activationEvents": ["onLanguage:doxa"],
+  "activationEvents": ["onLanguage:doxa", "onDebugResolve:doxa"],
   "contributes": {
     "languages": [
       {
@@ -36,17 +37,49 @@
       { "command": "doxa.check", "title": "Doxa: Check File", "icon": "$(check)" },
       { "command": "doxa.build", "title": "Doxa: Build File", "icon": "$(tools)" },
       { "command": "doxa.run", "title": "Doxa: Run File", "icon": "$(play)" },
+      { "command": "doxa.debug", "title": "Doxa: Debug File", "icon": "$(debug-alt)" },
       { "command": "doxa.emitLLVM", "title": "Doxa: Show LLVM IR" }
     ],
     "menus": {
       "editor/title": [
         { "command": "doxa.run", "when": "editorLangId == doxa", "group": "navigation" },
+        { "command": "doxa.debug", "when": "editorLangId == doxa", "group": "navigation" },
         { "command": "doxa.check", "when": "editorLangId == doxa", "group": "navigation" }
       ]
     },
     "keybindings": [
       { "command": "doxa.run", "key": "f5", "when": "editorLangId == doxa && !inDebugMode" },
       { "command": "doxa.build", "key": "shift+f5", "when": "editorLangId == doxa && !inDebugMode" }
+    ],
+    "breakpoints": [{ "language": "doxa" }],
+    "debuggers": [
+      {
+        "type": "doxa",
+        "label": "Doxa (LLDB)",
+        "languages": ["doxa"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "source": { "type": "string", "description": "The .doxa file to compile with doxac -g and debug.", "default": "${file}" },
+              "program": { "type": "string", "description": "A program already compiled with doxac -g (instead of source)." },
+              "args": { "type": "array", "items": { "type": "string" }, "description": "The program's arguments.", "default": [] },
+              "cwd": { "type": "string", "description": "The working directory (default: the folder of source).", "default": "${fileDirname}" },
+              "stopOnEntry": { "type": "boolean", "description": "Stop before the program starts.", "default": false },
+              "initCommands": { "type": "array", "items": { "type": "string" }, "description": "More LLDB commands, run after the Doxa commands are loaded." }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "doxa", "request": "launch", "name": "Debug Doxa file", "source": "${file}", "args": [] }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Doxa: debug a file",
+            "description": "Compile the current .doxa file with -g and debug it with LLDB",
+            "body": { "type": "doxa", "request": "launch", "name": "Debug Doxa file", "source": "^\"\\${file}\"", "args": [] }
+          }
+        ]
+      }
     ],
     "configuration": {
       "title": "Doxa Language",
@@ -60,6 +93,11 @@
           "type": "boolean",
           "default": true,
           "description": "Run doxac --check when a Doxa file is saved, and show its errors in the Problems panel."
+        },
+        "doxa.lldbDapPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to lldb-dap, LLDB's debug adapter. Empty: Xcode's (xcrun -f lldb-dap) on macOS, else lldb-dap on the PATH."
         },
         "doxa.includeDirs": {
           "type": "array",

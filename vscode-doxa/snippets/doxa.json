@@ -14,6 +14,11 @@
     "body": ["type ${1:name}  ${2:T} -> o.", "${1:name}(${3:X}) :-", "    $0."],
     "description": "A predicate: declaration and a clause"
   },
+  "Mode": {
+    "prefix": "mode",
+    "body": ["mode ${1:name} (${2:in}, ${3:out}) ${4|semidet,nondet|}."],
+    "description": "A mode declaration: the compiler checks that the predicate keeps it"
+  },
   "Function": {
     "prefix": "func",
     "body": ["func ${1:name}  ${2:int} -> ${3:int}.", "${1:name}(${4:X}) = ${0:X}."],
