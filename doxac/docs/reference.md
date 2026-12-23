@@ -91,6 +91,7 @@ after `--`, are given by `program_args`:
 | `--stack-mb N` | the stack of a process (default 64; `main` has at least 1024). Only the part that is used takes memory |
 | `--gc-stats` | report the collections at the end, on standard error |
 | `--trace`, `--trace=p,q/2`, `--trace-all` | report calls, exits, redos and failures (§13.7); the program must be compiled with `-g` |
+| `--debug`, `--debug=FILE` | stop at those events and read commands, from the terminal or the file (§13.7); compiled with `-g` |
 | `--profile` | at the end, report where the time went and how often each predicate was called (§13.8); the program must be compiled with `-g` |
 | `--report-blocked` | at the end, report the processes that are still blocked, and whether they wait to send or to receive |
 
@@ -975,8 +976,11 @@ pursue(K, K1, Events)  -- deliberate and execute until idle (at most 50 steps)
 ### 13.6 The debugger
 
 `doxac -g` adds source lines, predicates and variables to the executable (on
-macOS, to `<out>.dSYM` next to it). The debugger is LLDB with the commands of
-`doxac/debug/doxa_lldb.py`:
+macOS, to `<out>.dSYM` next to it). There are two debuggers. `--debug` (§13.7),
+built into the runtime, stops at the calls, exits, redos and failures of
+predicates and needs nothing else. LLDB, with the commands of
+`doxac/debug/doxa_lldb.py`, works at the level of machine code too, and is the
+one for a crash in the runtime:
 
 ```sh
 doxac/build/doxac -g prog.doxa -o prog
@@ -1072,6 +1076,52 @@ arguments have at that moment. Indentation shows which call made it:
 - The goals `=`, `!`, `?`, `->` and lambda abstractions are not reported, and
   lines are cut after 500 characters.
 - A trace is long and slow. Name the predicates that matter, with `--trace=…`.
+
+#### Stopping at the events: `--debug`
+
+`--debug` stops at the events of the tracer and asks what to do. It is built into
+the runtime and needs no other program, but works at the level of Doxa:
+predicates, their arguments and processes. A crash in the runtime or in the
+machine code is a matter for LLDB (§13.6).
+
+```
+$ ./prog --debug
+     1 call main
+debug> b likes/2
+breakpoint at likes/2
+debug> c
+     8 call     likes "bob" "red"
+debug> bt
+     8 call     likes "bob" "red"
+     6        favourite "bob" "red"
+     1      main
+debug> n
+     8 fail     likes "bob" "red"
+```
+
+| Command | Meaning |
+|---|---|
+| `s`, `step`, or an empty line | stop at the next event |
+| `n`, `next` | stop at the end of this call (`exit` or `fail`), skipping what it calls |
+| `o`, `out` | stop at the end of the call that made this one |
+| `c`, `continue` | run to the next breakpoint |
+| `b NAME`, `break NAME` | stop at every event of a predicate, `NAME` or `NAME/ARITY`, also of the library |
+| `b`, `break` | list the breakpoints |
+| `d NAME`, `delete NAME`; `d` | remove a breakpoint; all of them |
+| `bt`, `where` | the open calls, this one first, with their arguments as they are now |
+| `a`, `args` | the arguments of this call, one a line and not cut (`=`: the result of a function) |
+| `p`, `print` | this call again, not cut |
+| `q`, `quit` | end the program, with exit status 1 |
+| `h`, `help` | the list of commands |
+
+- The program must be compiled with `-g`. The commands are read from the
+  terminal, so the program keeps its standard input; `--debug=FILE` reads them
+  from a file instead, and the program runs on without stopping after the last.
+- A breakpoint stops also inside `next` and `out`.
+- Under `--debug` all processes run on one worker, whatever `--workers` says:
+  while the program waits for a command, nothing else of it runs.
+- `--trace` may be added: then every event is reported, and the debugger stops
+  where its commands say.
 
 ### 13.8 The profiler
 

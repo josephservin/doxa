@@ -1991,6 +1991,8 @@ static void runtimeUsage(const char *Bad) {
           "                    predicates (programs compiled with -g)\n"
           "  --trace=p,q/2     only of these predicates, which may be in the library\n"
           "  --trace-all       of all predicates\n"
+          "  --debug           stop at those events and read commands from the terminal\n"
+          "  --debug=FILE      read the commands from FILE\n"
           "  --profile         report where the time went and the calls of each predicate\n"
           "                    (programs compiled with -g)\n",
           Bad);
@@ -2042,6 +2044,9 @@ extern "C" int doxa_main(int argc, char **argv, doxaDirect main_proc) {
   MainStack = std::max(MainStack, ProcStack);
   if (RtSeed) {
     Rng.seed(RtSeed);
+  }
+  if (Debugging) {
+    NumWorkers = 1; // see "The debugger" in tools.cpp
   }
   traceStart();
   setvbuf(stdout, nullptr, getenv("DOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/doxa_lldb.py

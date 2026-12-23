@@ -1,0 +1,17 @@
+step
+n
+b likes/2
+b
+c
+bt
+args
+o
+d likes
+b double
+c
+args
+p
+d
+nosuch
+b nosuch
+c

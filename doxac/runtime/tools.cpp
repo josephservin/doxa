@@ -13,6 +13,9 @@
 // the profiler can count without a search; Reported says which of them the
 // tracer reports. With --profile all are switched on, and the boxes of the open
 // calls are the stack that a sample looks at.
+//
+// The debugger (--debug) stops at the same four events and reads commands: see
+// "The debugger" below.
 #include "rt.h"
 
 #include <algorithm>
@@ -42,7 +45,31 @@ extern "C" void doxa_traceable(doxaTraceInfo **infos, int32_t n) {
   NumInfos = n;
 }
 
+// The debugger, below
+bool Debugging = false;
+static std::string DebugInput; // a file of commands; "" for the terminal
+static bool debugStops(const char *port, const TraceBox *b);
+static void debugPrompt(const char *port, const TraceBox *b);
+
+// The predicates whose name is `name`, or name/arity
+static std::vector<int32_t> predicatesNamed(const std::string &name) {
+  std::vector<int32_t> found;
+  for (int32_t i = 0; i < NumInfos; ++i) {
+    doxaTraceInfo *I = Infos[i];
+    if (name == I->name || name == std::string(I->name) + "/" + std::to_string(I->arity)) {
+      found.push_back(i);
+    }
+  }
+  return found;
+}
+
 bool traceOption(const std::string &option) {
+  if (option == "--debug" || option.rfind("--debug=", 0) == 0) {
+    Debugging = Tracing = true;
+    TraceProgram = true;
+    DebugInput = option.size() > 7 ? option.substr(8) : "";
+    return true;
+  }
   if (option == "--trace") {
     TraceProgram = true;
   } else if (option == "--trace-all") {
@@ -57,7 +84,7 @@ bool traceOption(const std::string &option) {
 }
 
 [[noreturn]] static void badTrace(const std::string &msg) {
-  fprintf(stderr, "--%s: %s\n", TraceAny ? "trace" : "profile", msg.c_str());
+  fprintf(stderr, "--%s: %s\n", Debugging ? "debug" : TraceAny ? "trace" : "profile", msg.c_str());
   exit(2);
 }
 
@@ -81,43 +108,38 @@ void traceStart() {
     if (name.empty()) {
       continue;
     }
-    bool found = false;
-    for (int32_t i = 0; i < NumInfos; ++i) {
-      doxaTraceInfo *I = Infos[i];
-      if (name == I->name || name == std::string(I->name) + "/" + std::to_string(I->arity)) {
-        Reported[(size_t)i] = true;
-        found = true;
-      }
+    std::vector<int32_t> found = predicatesNamed(name);
+    for (int32_t i : found) {
+      Reported[(size_t)i] = true;
     }
-    if (!found) {
+    if (found.empty()) {
       badTrace("the program has no predicate " + name);
     }
   }
   if (Profiling) {
     Calls = new std::atomic<uint64_t>[(size_t)NumInfos]();
   }
+  // the debugger may be asked to stop in any predicate, so all are followed
   for (int32_t i = 0; i < NumInfos; ++i) {
-    Infos[i]->on = Profiling || Reported[(size_t)i] ? i + 1 : 0;
+    Infos[i]->on = Profiling || Debugging || Reported[(size_t)i] ? i + 1 : 0;
   }
 }
 
-static void report(const char *port, const TraceBox *b) {
-  if (!Reported[(size_t)b->info->on - 1]) {
-    return;
-  }
-  const size_t MaxLine = 500;
+// To show an abstraction, the runtime evaluates it. The variables this makes
+// are dropped, so their numbers are used again
+template <class F> static auto quietly(F f) {
   TraceState &T = traceState();
-  std::string call;
-  {
-    // To show an abstraction, the runtime evaluates it. The variables this
-    // makes are dropped, so their numbers are used again
-    NoPreempt N;
-    T.mute = true;
-    uint64_t serial = currentWorker()->serial;
-    call = showCall(b->info, b->args);
-    currentWorker()->serial = serial;
-    T.mute = false;
-  }
+  NoPreempt N;
+  T.mute = true;
+  uint64_t serial = currentWorker()->serial;
+  auto r = f();
+  currentWorker()->serial = serial;
+  T.mute = false;
+  return r;
+}
+
+static std::string traceLine(const char *port, const TraceBox *b, size_t MaxLine = 500) {
+  std::string call = quietly([&] { return showCall(b->info, b->args); });
   if (call.size() > MaxLine) {
     size_t n = MaxLine;
     while (n && ((unsigned char)call[n] & 0xC0) == 0x80) {
@@ -127,9 +149,23 @@ static void report(const char *port, const TraceBox *b) {
   }
   char head[48];
   snprintf(head, sizeof head, "%6llu %-5s", (unsigned long long)b->number, port);
-  std::string line = processLabel() + head + std::string(2 * (size_t)(b->depth <= 20 ? b->depth - 1 : 20), ' ') + call + "\n";
+  return processLabel() + head + std::string(2 * (size_t)(b->depth <= 20 ? b->depth - 1 : 20), ' ') + call + "\n";
+}
+
+static void report(const char *port, const TraceBox *b) {
+  if (!Reported[(size_t)b->info->on - 1]) {
+    return;
+  }
+  bool stop = Debugging && debugStops(port, b);
+  if (!TraceAny && !stop) {
+    return;
+  }
+  std::string line = traceLine(port, b);
   fflush(stdout); // what the program has written so far comes first
   fwrite(line.data(), 1, line.size(), stderr);
+  if (stop) {
+    debugPrompt(port, b);
+  }
 }
 
 static void open(TraceBox *b, doxaTraceInfo *info, doxaTerm **args) {
@@ -219,6 +255,161 @@ extern "C" int64_t doxa_trace_call(doxaTraceInfo *info, doxaProc proc, doxaTerm 
   }
   traceState().top = c.box.parent;
   return r;
+}
+
+// ---------------------------------------------------------------------------
+// The debugger (--debug): it stops at the events of the tracer and reads a
+// command from the terminal, or from the file of --debug=FILE. It runs every
+// process on one worker (see sched.cpp): while one waits for a command, no other
+// runs, so none can wait for it to take part in a collection.
+
+namespace {
+enum class Mode { Step, Next, Out, Continue, Detached };
+Mode DebugMode = Mode::Step;
+int64_t TargetDepth = 0;       // next and out: stop at this depth or above
+const TraceState *Target = nullptr; // in this process
+std::vector<bool> Breaks;      // of each predicate
+FILE *DebugIn = nullptr;
+
+const char *DebugHelp = "  s, step, (empty)  stop at the next event\n"
+                        "  n, next           stop at the end of this call (exit or fail), skipping what it calls\n"
+                        "  o, out            stop at the end of the call that made this one\n"
+                        "  c, continue       run to the next breakpoint\n"
+                        "  b NAME, break NAME  stop at every event of a predicate (NAME or NAME/ARITY)\n"
+                        "  b, break          list the breakpoints\n"
+                        "  d NAME, delete NAME  remove a breakpoint; d alone removes all\n"
+                        "  bt, where         the open calls, this one first\n"
+                        "  a, args           the arguments of this call, each in full\n"
+                        "  p, print          this call again\n"
+                        "  q, quit           end the program (exit status 1)\n"
+                        "  h, help           this list\n"
+                        "At the end of the commands of a file, the program runs on without stopping.\n";
+
+void say(const std::string &s) { fwrite(s.data(), 1, s.size(), stderr); }
+
+bool readCommand(std::string &line) {
+  if (!DebugIn) {
+    DebugIn = DebugInput.empty() ? fopen("/dev/tty", "r") : fopen(DebugInput.c_str(), "r");
+    if (!DebugIn && DebugInput.empty()) {
+      DebugIn = stdin;
+    }
+    if (!DebugIn) {
+      say("--debug: cannot read " + DebugInput + ": " + strerror(errno) + "\n");
+      exit(2);
+    }
+  }
+  say("debug> ");
+  fflush(stderr);
+  char buf[1024];
+  if (!fgets(buf, sizeof buf, DebugIn)) {
+    say(DebugInput.empty() ? "\n" : "(end of the commands)\n");
+    return false;
+  }
+  line = buf;
+  while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+    line.pop_back();
+  }
+  if (!DebugInput.empty()) {
+    say(line + "\n"); // a transcript reads like a session at the terminal
+  }
+  return true;
+}
+
+void breakpoint(const std::string &name, bool on) {
+  if (Breaks.empty()) {
+    Breaks.assign((size_t)NumInfos, false);
+  }
+  if (name.empty()) {
+    bool any = false;
+    for (int32_t i = 0; i < NumInfos; ++i) {
+      if (Breaks[(size_t)i]) {
+        any = true;
+        on ? say("  " + std::string(Infos[i]->name) + "/" + std::to_string(Infos[i]->arity) + "\n")
+           : (void)(Breaks[(size_t)i] = false);
+      }
+    }
+    say(!any ? "no breakpoints\n" : on ? "" : "all breakpoints removed\n");
+    return;
+  }
+  std::vector<int32_t> found = predicatesNamed(name);
+  if (found.empty()) {
+    say("the program has no predicate " + name + "\n");
+    return;
+  }
+  for (int32_t i : found) {
+    Breaks[(size_t)i] = on;
+    if (on) {
+      Reported[(size_t)i] = true; // a predicate of the library too
+    }
+    say(std::string(on ? "breakpoint at " : "no breakpoint at ") + Infos[i]->name + "/" + std::to_string(Infos[i]->arity) + "\n");
+  }
+}
+} // namespace
+
+static bool debugStops(const char *, const TraceBox *b) {
+  if (!Breaks.empty() && Breaks[(size_t)b->info->on - 1] && DebugMode != Mode::Detached) {
+    return true;
+  }
+  switch (DebugMode) {
+  case Mode::Step:
+    return true;
+  case Mode::Next:
+  case Mode::Out:
+    return &traceState() == Target && b->depth <= TargetDepth;
+  default:
+    return false;
+  }
+}
+
+static void debugPrompt(const char *port, const TraceBox *b) {
+  for (std::string line; readCommand(line);) {
+    size_t sp = line.find(' ');
+    std::string cmd = line.substr(0, sp), arg = sp == std::string::npos ? "" : line.substr(sp + 1);
+    while (!arg.empty() && arg.back() == ' ') {
+      arg.pop_back();
+    }
+    if (cmd.empty() || cmd == "s" || cmd == "step") {
+      DebugMode = Mode::Step;
+      return;
+    }
+    if (cmd == "n" || cmd == "next" || cmd == "o" || cmd == "out") {
+      bool next = cmd[0] == 'n';
+      DebugMode = next ? Mode::Next : Mode::Out;
+      Target = &traceState();
+      TargetDepth = next ? b->depth : b->depth - 1;
+      return;
+    }
+    if (cmd == "c" || cmd == "continue") {
+      DebugMode = Mode::Continue;
+      return;
+    }
+    if (cmd == "b" || cmd == "break" || cmd == "d" || cmd == "delete") {
+      breakpoint(arg, cmd[0] == 'b');
+    } else if (cmd == "bt" || cmd == "where") {
+      for (const TraceBox *x = b; x; x = x->parent) {
+        if (x->number) { // a call that the debugger follows
+          say(traceLine(x == b ? port : "", x));
+        }
+      }
+    } else if (cmd == "a" || cmd == "args") {
+      int32_t n = b->info->arity;
+      for (int32_t i = 0; i < n; ++i) {
+        std::string v = quietly([&] { return showTerm(b->args[i]); });
+        say("  " + std::string(b->info->func && i == n - 1 ? "=" : std::to_string(i + 1)) + "  " + v + "\n");
+      }
+    } else if (cmd == "p" || cmd == "print") {
+      say(traceLine(port, b, (size_t)-1));
+    } else if (cmd == "q" || cmd == "quit") {
+      fflush(stdout);
+      say("quit\n");
+      std::_Exit(1);
+    } else if (cmd == "h" || cmd == "help") {
+      say(DebugHelp);
+    } else {
+      say("no command " + cmd + "; h lists them\n");
+    }
+  }
+  DebugMode = Mode::Detached; // no more commands: run on
 }
 
 // ---------------------------------------------------------------------------

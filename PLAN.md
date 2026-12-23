@@ -52,6 +52,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`doxac/src/codegen/codegen.cpp` `foreignNative`, `doxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
+| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments); LLDB stays for crashes in the runtime | done 2026-12-23 (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/steps.txt`; reference §13.7) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
 | `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |

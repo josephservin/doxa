@@ -292,6 +292,7 @@ TraceState &traceState();     // of the running process (sched.cpp)
 std::string processLabel();   // "" for main
 extern bool Tracing;
 extern bool TraceSilent; // the calls are followed for the profiler only
+extern bool Debugging;   // --debug: the debugger built into the runtime (tools.cpp)
 bool traceOption(const std::string &option); // is it one of the tracer's?
 void traceStart();
 void traceClose(TraceBox *base, bool ok); // calls that end together

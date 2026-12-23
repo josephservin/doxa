@@ -102,6 +102,12 @@ $DOXAC -g tests/debugger/ports.doxa -o "$OUT/ports" > "$OUT/trace.out" 2>&1 && {
   limit "$OUT/hello" --trace; echo "exit status $?"
 } > "$OUT/trace.out" 2>&1
 check trace "$OUT/trace.out" tests/expected/trace.out
+{ # the debugger built into the runtime, with commands from a file
+  limit "$OUT/ports" --debug=tests/debugger/steps.txt; echo "exit status $?"
+  printf 'b color\nc\nq\n' | limit "$OUT/ports" --debug; echo "exit status $?"
+  limit "$OUT/hello" --debug; echo "exit status $?"
+} > "$OUT/run_debug.out" 2>&1
+check run_debug "$OUT/run_debug.out" tests/expected/run_debug.out
 $DOXAC -g tests/data.doxa -o "$OUT/data-g" && limit "$OUT/data-g" --trace-all --gc-stress --quantum 50 > "$OUT/data-trace.out" 2> /dev/null
 UPDATE= check data-trace "$OUT/data-trace.out" tests/expected/data.out
 { # the profiler: its percentages vary, the numbers of calls do not
