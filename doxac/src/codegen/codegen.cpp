@@ -1279,8 +1279,58 @@ public:
     return C;
   }
 
+  // A foreign native call whose results go to variables that nothing has used, or
+  // are numbers that are known: $n, then a comparison for each known one. It
+  // binds nothing, so a failure has nothing to undo, and it leaves no call to do.
+  bool foreignCall(const GoalP &G, const Native &N, BasicBlock *Fail) {
+    if (!G->Pred->ForeignNative || !N.N) {
+      return false;
+    }
+    Counts C;
+    for (auto &A : G->Args) {
+      countTerm(A, C);
+    }
+    for (int I : N.Outs) {
+      const TermP &A = G->Args[I];
+      bool Free = unused(A) && (N.Kind[I] == 'T' || isNum(A->Name)) && C[A->Name] == 1;
+      bool Known = N.Kind[I] != 'T' && known(A) && kindOf(A) == N.Kind[I];
+      if (!Free && !Known) {
+        return false;
+      }
+    }
+    std::vector<Value *> Vs;
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      if (!std::count(N.Outs.begin(), N.Outs.end(), (int)I)) {
+        Vs.push_back(N.In[I] ? num(G->Args[I], N.In[I]) : build(G->Args[I]));
+      }
+    }
+    CallInst *Call = Builder.CreateCall(N.N, Vs);
+    Call->setCallingConv(CallingConv::Tail);
+    BasicBlock *Ok = newBlock("called");
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Builder.CreateExtractValue(Call, 0), i32c(1)), Ok, failTo(Fail));
+    Builder.SetInsertPoint(Ok);
+    for (size_t J = 0; J < N.Outs.size(); ++J) {
+      const TermP &A = G->Args[N.Outs[J]];
+      char K = N.Kind[N.Outs[J]];
+      Value *R = Builder.CreateExtractValue(Call, (unsigned)J + 1);
+      if (K != 'T' && known(A)) {
+        Value *V = num(A, K);
+        Value *Eq = K == 'F' ? Builder.CreateFCmpOEQ(R, V) : Builder.CreateICmpEQ(R, V);
+        BasicBlock *Same = newBlock("same");
+        Builder.CreateCondBr(Eq, Same, failTo(Fail));
+        Builder.SetInsertPoint(Same);
+      } else {
+        K == 'T' ? setTerm(A->Name, R) : setNum(A->Name, R);
+      }
+    }
+    return true;
+  }
+
   // Call N, finish what it may have left to do, and take its results
   void callNative(const GoalP &G, const Native &N, BasicBlock *Fail) {
+    if (foreignCall(G, N, Fail)) {
+      return;
+    }
     bool Return = canReturn(G, N);
     CallInst *C = nativeCall(G, N, Return);
     Value *Status = Return ? Builder.CreateExtractValue(C, 0) : C;
@@ -1539,6 +1589,9 @@ public:
       inlineCall(G, Fail);
       if (!Dbg && (G->Pred->Foreign == "doxa_error" || G->Pred->Foreign == "doxa_exit")) {
         Builder.CreateUnreachable(); // they do not return
+        dead();
+      } else if (!Dbg && G->CallDet == Det::Failure) {
+        jump(Fail); // it never succeeds: what follows binds nothing
         dead();
       }
       return;

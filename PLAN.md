@@ -70,10 +70,15 @@ The previous version of Doxa is archived in
      native` (reference §4); a `byte_at` loop went from 78 to 2.4 ns a byte.
      Remaining: inline `byte_at`, `size` and `string_index_from` as a load with
      a bounds check, with no call.
-  2. No backtracking state for if-then-else in deterministic loops: check whether
-     `(B = 34 -> ... ; ...)` in a deterministic predicate still records a choice
-     point and trail entries (`doxa_mark`, `doxa_undo` show in profiles), and
-     remove them where they are not needed.
+  2. *Done (2026-12-23):* no backtracking state for if-then-else in deterministic
+     loops. The compiler already dropped the mark of a condition that binds
+     nothing; two things kept it: a foreign native call counted as binding, and
+     a call that cannot succeed (`failure`, e.g. `io_fail`) was not taken as the
+     end of its branch, so the results of its procedure were no longer returned
+     as numbers. Now a foreign native call compares a known result instead of
+     binding it, and what follows a `failure` call is dead. The CSV reader in
+     Doxa: 430–700 ms to 130–390 ms (C++: 65–105 ms). Marks remain for tests on
+     terms (`Ps = nil`), since an `in` argument is not assumed to be ground.
   3. Strings that can hold a zero byte. Strings know their length, so the storage
      is nearly ready, but the runtime and the foreign functions still assume
      NUL-terminated C strings (`strlen`, C APIs). A `bytes` type, or an audit that
@@ -82,7 +87,8 @@ The previous version of Doxa is archived in
   4. Small library pieces, in Doxa once 1 exists: parse an integer or a hex number
      from a slice without copying it; lowercase; character classes; a string
      builder (or `concat` of a list of slices, which is linear already).
-  5. Found by the CSV comparison (Doxa 4–10 times slower than C++, 2026-12-23):
+  5. Found by the CSV comparison (Doxa 4–10 times slower than C++ before item 2,
+     1.4–5 times after it, 2026-12-23):
      - building a list front to back (`Rows = Row :: More, recurse ... More`)
        makes a variable for each tail, binds it and trails it: give the call the
        address of the hole instead (destination passing), so a cons is one cell;
