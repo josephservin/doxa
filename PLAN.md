@@ -202,9 +202,20 @@ The previous version of Doxa is archived in
         218 at 1.75, 343 at 1.5; 30 million 712, 790, 1270; the CSV benchmark
         1.8 s at 2, 1.96 at 1.75, 2.24 at 1.5. The growth stays 2. What would
         help a growing heap instead: minor collections in which everything
-        survives are 60–65% of the collecting in that loop (to go to full
-        collections sooner), and marking with every worker, since a
-        collection stops them all anyway;
+        survives are 60–65% of the collecting in that loop, and marking with
+        every worker, since a collection stops them all anyway. *Done
+        (2026-12-23):* the first was not a matter of going to full collections
+        sooner: such a minor collection cost as much as a major one because it
+        traced the young list twice. The remembered set looked for old objects
+        in the dirty cards while marking went on, and took young objects that
+        marking had reached for old ones. Now the old objects are found before
+        marking (`findOld` in `doxac/runtime/heap.cpp`): a minor collection of
+        128 MB of young data 58 to 30 ms; a list built front to back 5–20%
+        faster at every size from 2 to 40 million elements (5 million: 143 to
+        112 ms); the quoted parse 2.4–2.5 to 2.3–2.5 s; the CSV benchmark the
+        same. Without the switch to major collections after a minor one in
+        which most survived, results were mixed (40 million: 900 ms, but 16
+        million 533 instead of 327): it stays;
      Lessons from D, whose collector is like ours (mark and sweep, not moving,
      not generational) and whose programs still come close to C, by allocating
      less (2026-12-23):

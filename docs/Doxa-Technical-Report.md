@@ -1040,9 +1040,12 @@ point to young ones. Three kinds of store make such pointers:
   and no branch; a minor collection traces the old objects of the marked
   cards.
 
-A minor collection first traces these, while all that is marked is still old,
-and then the roots. Most dirty cards hold only young objects (lists built
-through their holes): one test of the mark bits of a card skips them. A *major*
+A minor collection first traces these, and then the roots. Which objects are
+old is found before anything is marked: afterwards a young object that marking
+has reached would look old, and be traced a second time (a young list built
+through its holes, all of it twice: a minor collection in which everything
+survived cost as much as a major one). Most dirty cards hold only young objects:
+one test of the mark bits of a card skips them. A *major*
 collection clears the marks and marks everything when the old data has doubled
 since the last one. When most of the young objects survived a minor collection,
 it saved nothing: the next 1, 3, 7, ... collections are major ones, with the

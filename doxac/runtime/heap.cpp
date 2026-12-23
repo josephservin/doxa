@@ -412,10 +412,13 @@ static inline bool anyMarked(const Block &B, uint32_t first, uint32_t last) {
   return false;
 }
 
-void heapRemembered(Marker &M) {
-  if (!Minor) {
-    return;
-  }
+// The old objects that may point to young ones, found before a minor collection
+// marks anything: once marking has begun, a young object that it reached would
+// look old, and be traced again (with a young list, all of it twice)
+std::vector<std::pair<uint32_t, uint32_t>> OldToTrace;
+
+static void findOld() {
+  OldToTrace.clear();
   for (size_t b = 0; b < UsedBlocks; ++b) {
     Block &B = Blocks[b];
     if (B.kind != H_PTRS) {
@@ -424,11 +427,11 @@ void heapRemembered(Marker &M) {
     if (B.state == B_SMALL) {
       for (uint32_t w = 0; w < MarkWords; ++w) {
         for (uint64_t bits = B.marks[w]; bits; bits &= bits - 1) {
-          traceOld(M, (uint32_t)b, w * 64 + (uint32_t)__builtin_ctzll(bits));
+          OldToTrace.push_back({(uint32_t)b, w * 64 + (uint32_t)__builtin_ctzll(bits)});
         }
       }
-    } else if (B.state == B_LARGE) {
-      traceOld(M, (uint32_t)b, 0);
+    } else if (B.state == B_LARGE && (B.marks[0] & 1)) {
+      OldToTrace.push_back({(uint32_t)b, 0});
     }
   }
   size_t cards = (UsedBlocks << BlockBits) >> DOXA_CARD_BITS;
@@ -451,16 +454,27 @@ void heapRemembered(Marker &M) {
       if (!anyMarked(B, first, last)) {
         continue; // only young objects: they are traced if they are reached
       }
-      for (uint32_t ix = first; ix <= last; ++ix) {
-        traceOld(M, b, ix);
+      for (uint32_t ix = first; ix <= last; ++ix) { // the old ones
+        if (B.marks[ix / 64] >> (ix % 64) & 1) {
+          OldToTrace.push_back({b, ix});
+        }
       }
     } else if (B.state == B_LARGE || B.state == B_CONT) {
       b -= B.state == B_CONT ? B.back : 0;
-      if (b != lastLarge && Blocks[b].kind == H_CELL) {
+      if (b != lastLarge && Blocks[b].kind == H_CELL && (Blocks[b].marks[0] & 1)) {
         lastLarge = b;
-        traceOld(M, b, 0);
+        OldToTrace.push_back({b, 0});
       }
     }
+  }
+}
+
+void heapRemembered(Marker &M) {
+  if (!Minor) {
+    return;
+  }
+  for (auto &O : OldToTrace) {
+    traceOld(M, O.first, O.second);
   }
 }
 
@@ -477,6 +491,7 @@ bool heapBeginMark(size_t roots, bool shared) {
   }
   if (Minor) {
     ++Stats.minor;
+    findOld();
     return true;
   }
   for (size_t b = 0; b < UsedBlocks; ++b) {
