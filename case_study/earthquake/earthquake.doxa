@@ -377,7 +377,13 @@ type tracing  string -> o.
 tracing(F) :- getenv("EARTHQUAKE_TRACE", F).
 
 type trace  list (pair string json) -> o.
-trace(Ms) :- ( tracing(F) -> json_to_string(jobj(Ms), T), append_file(F, T ^ "\n") ; true ).
+trace(Ms) :- ( tracing(F) -> json_to_string(jobj(Ms), T), append_file(F, T ^ "\n"), pace ; true ).
+
+-- pace: with EARTHQUAKE_PACE=N, the coordinator waits N milliseconds after each
+-- line of the trace, so that a watcher can follow the mission as it runs. The
+-- other processes go on meanwhile; nothing else changes.
+type pace o.
+pace :- ( getenv("EARTHQUAKE_PACE", P), string_to_int(P, N), N > 0 -> after(N) ; true ).
 
 type jstrs  list string -> json -> o.
 jstrs(Ss, jarr(Js)) :- map(S\ J\ J = jstr(S), Ss, Js).

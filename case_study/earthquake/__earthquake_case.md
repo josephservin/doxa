@@ -221,7 +221,7 @@ one worker or eight, and with short time slices.
 
 ## 4. The implementation, part by part
 
-The program is [earthquake.doxa](earthquake.doxa) (434 lines). Line numbers
+The program is [earthquake.doxa](earthquake.doxa) (440 lines). Line numbers
 below refer to it. The excerpts leave out the calls to `trace` and `snapshot`,
 which write the trace for the headquarters (§10) and print nothing.
 
@@ -803,6 +803,10 @@ cd case_study/earthquake/hq && go run .    # then open http://127.0.0.1:8090
 | `event` | a sensor detects something | the sensor, the action, its effects, the crews told |
 | `end`, `final`, `weighed`, `judge` | the mission ends | why; the last state; the conduct weighed (Eq. 19); the sanctions due and applied |
 
+With `EARTHQUAKE_PACE=N` as well, the coordinator waits N milliseconds (`after N`)
+after each line, so that a mission can be watched as it runs; the other
+processes go on meanwhile, and the trace and the output are the same.
+
 Only the coordinator's process writes the trace, and every belief it reports
 was asked of the crew by a message after the messages that changed it, so the
 trace, like the output, does not depend on the schedule (check `trace`, §6).
@@ -813,11 +817,20 @@ when the program is missing or older than its source, runs it with the trace on,
 reads the trace into missions, and serves them as JSON (`GET /api/run`).
 `POST /api/run?workers=8&quantum=50` runs the program again under another
 schedule, and the page says whether the trace is byte for byte the same as the
-first run's (SHA-256).
+first run's (SHA-256). `GET /api/live?pace=400` runs it *live*: the server
+follows the trace file as the program writes it and sends each line to the page
+at once, as a Server-Sent Event, with the lines the program prints; when the
+program ends it sends the whole run. Closing the page stops the program.
 
 **The page** (`static/`, styled with Tailwind) replays a mission one event at a
-time:
+time, or follows it live (*Watch live*, with a pace of 150 to 900 ms a line):
 
+- *Timeline of the disaster*: a column for each step, with what happened in it:
+  the disasters (the poison, the aftershock), the actions done or refused, the
+  plans, the deadlines that open, the norms complied with or broken (with
+  their cost), and after the mission the utility and the sanctions. In mission
+  B it tells the story at a glance: n2 opens with the poison at step 2, the
+  aftershock takes step 4 and n2 is broken, and the shelter breaks n1 at step 7.
 - *Field*: the coordinator, the five crews and the authority; orders, answers,
   informs, events and the judgement travel between them as they happen.
 - *Plan*: the current plan, the steps done, and when the coordinator replanned.
@@ -827,11 +840,19 @@ time:
 - *Who believes what*: every fact for the coordinator and every crew; what
   changed in the last step, and where a crew differs from the coordinator. In
   mission C this shows why the engineers refuse: nobody told them of the shock.
-- *Radio log*, *After the mission* (conduct, utility, sanctions), and the
-  program's own report.
+- *Radio log*: one line for each event; or *Every message*: each message of
+  the program on its own line, with its step, sender, receiver and content:
+  the coordinator asking each crew what it can do (`show`), the `tick`s to the
+  sensors at every step and their answers, the orders, every `inform` from a
+  crew to another, `done` and `refused`, and the judgement (90 messages in
+  mission B). The messages with which the headquarters reads the beliefs are
+  left out.
+- *After the mission* (conduct, utility, sanctions), and the program's own
+  report, which grows line by line in a live run.
 
-Keys: space plays, ← → step, 1–3 choose the mission. A link such as
-`#m=2&f=28` opens a mission at an event. The CSS is built with
+Keys: space plays, ← → step, 1–3 choose the mission, L watches live (or
+follows the newest event again). A link such as `#m=2&f=28` opens a mission at
+an event; `#live=150` starts a live run at once. The CSS is built with
 `npm install && npm run css` in `hq/` and kept in the repository, so Go alone
 builds the server (`go build`, `go test`).
 

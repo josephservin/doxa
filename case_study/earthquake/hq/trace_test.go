@@ -87,3 +87,42 @@ func TestRealTrace(t *testing.T) {
 		t.Errorf("the poison mission should end with two sanctions due")
 	}
 }
+
+// follower gives only complete lines, and keeps a partial one for later
+func TestFollower(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "trace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r, _ := os.Open(f.Name())
+	defer r.Close()
+	fl := &follower{f: r}
+	w := func(s string) {
+		if _, err := f.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := func() string {
+		ls, err := fl.lines()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ss []string
+		for _, l := range ls {
+			ss = append(ss, string(l))
+		}
+		return strings.Join(ss, "|")
+	}
+	w(`{"a":1}` + "\n" + `{"b"`)
+	if g := got(); g != `{"a":1}` {
+		t.Errorf("first: %q", g)
+	}
+	if g := got(); g != "" {
+		t.Errorf("nothing new: %q", g)
+	}
+	w(`:2}` + "\n\n" + `{"c":3}` + "\n")
+	if g := got(); g != `{"b":2}|{"c":3}` {
+		t.Errorf("second: %q", g)
+	}
+}

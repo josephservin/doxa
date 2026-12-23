@@ -12,6 +12,12 @@
   .card-head h2 {
     @apply text-[11px] font-semibold tracking-[0.2em] whitespace-nowrap text-slate-400 uppercase;
   }
+  .logtab {
+    @apply rounded px-2.5 py-1 text-[11px] font-semibold tracking-[0.15em] text-slate-500 uppercase hover:text-slate-200;
+  }
+  .logtab.on {
+    @apply bg-slate-800 text-slate-100;
+  }
   .tbtn {
     @apply rounded-md bg-slate-800 px-2.5 py-1 text-xs text-slate-200 ring-1 ring-slate-700 hover:bg-slate-700;
   }

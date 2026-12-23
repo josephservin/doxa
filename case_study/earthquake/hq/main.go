@@ -7,7 +7,9 @@
 //
 // Each run is the compiled program itself: "Run again" in the page runs it once
 // more, with the schedule chosen there (workers, quantum), and the page shows
-// whether the trace is the same as before.
+// whether the trace is the same as before. "Watch live" runs it while the page
+// watches: GET /api/live streams each line of the trace as the program writes
+// it (live.go).
 package main
 
 import (
@@ -116,6 +118,12 @@ func (h *hq) run(ctx context.Context, workers, quantum int) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	return h.recordLocked(raw, out.String(), start, elapsed, workers, quantum)
+}
+
+// recordLocked reads a whole trace into a Run, compares it with the first run of
+// this server, and keeps it as the last run. h.mu must be held.
+func (h *hq) recordLocked(raw []byte, report string, start time.Time, elapsed time.Duration, workers, quantum int) (*Run, error) {
 	ms, err := ParseTrace(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
@@ -126,7 +134,7 @@ func (h *hq) run(ctx context.Context, workers, quantum int) (*Run, error) {
 	sum := sha256.Sum256(raw)
 	d := hex.EncodeToString(sum[:])
 	r := &Run{Started: start, Millis: elapsed.Milliseconds(), Workers: workers, Quantum: quantum,
-		Digest: d, Missions: ms, Report: out.String()}
+		Digest: d, Missions: ms, Report: report}
 	if h.first == "" {
 		h.first = d
 	}
@@ -185,6 +193,7 @@ func main() {
 		h.mu.Unlock()
 		writeJSON(w, http.StatusOK, last)
 	})
+	mux.HandleFunc("GET /api/live", h.live)
 	mux.HandleFunc("POST /api/run", func(w http.ResponseWriter, r *http.Request) {
 		run, err := h.run(r.Context(), intParam(r, "workers"), intParam(r, "quantum"))
 		if err != nil {

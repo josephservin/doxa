@@ -13,6 +13,8 @@ const S = {
   mi: 0,          // the mission shown
   fi: 0,          // the frame (index into the mission's events)
   timer: null,
+  live: null,     // while a live run streams: { es, follow }
+  logMode: "summary",
 };
 const mission = () => S.run.missions[S.mi];
 
@@ -316,6 +318,7 @@ function prevInitial(m, f) {
 }
 
 function renderLog(m, i) {
+  if (S.logMode === "messages") return renderMessages(m, i);
   const ol = $("log");
   const items = [];
   for (let j = 0; j <= i; j++) {
@@ -327,7 +330,7 @@ function renderLog(m, i) {
       <span class="${d.cls}">${esc(d.text)}</span></li>`);
   }
   ol.innerHTML = items.join("");
-  ol.lastElementChild?.scrollIntoView({ block: "nearest" });
+  ol.scrollTop = ol.scrollHeight; // the panel only, never the page
   $("logcount").textContent = `${i + 1} / ${m.events.length}`;
 }
 
@@ -352,9 +355,133 @@ function renderVerdict(m, i) {
   $("verdictbody").innerHTML = html;
 }
 
+// ---------------------------------------------------------------- every message
+// The messages of the program (earthquake.doxa), as the trace shows them:
+// at the start the coordinator asks each crew what it can do (show); at each step
+// it asks the sensors what they detected (tick); an order is answered by done or
+// refused, after the crew has told the others each effect (inform); an event is
+// passed on by the coordinator (inform); the authority is asked to judge. The
+// messages with which the headquarters itself reads the beliefs are not shown.
+const MSG = {
+  show: ["text-slate-400", "show"], reply: ["text-slate-400", "reply"],
+  tick: ["text-slate-500", "tick"], detected: ["text-amber-300", "detected"], nothing: ["text-slate-600", "nothing"],
+  order: ["text-sky-300", "order"], done: ["text-emerald-300", "done"], refused: ["text-rose-400", "refused"],
+  inform: ["text-violet-300", "inform"], judge: ["text-fuchsia-300", "judge"], dues: ["text-fuchsia-300", "dues"],
+};
+function messagesOf(m, i) {
+  const out = [], ev = m.events;
+  const sensors = m.crews.map((c) => c.name).filter((n) => SENSORS.has(n));
+  const informs = (t, from, to, effects, j) => {
+    for (const o of to) for (const x of effects) out.push({ t, j, from, to: o, kind: "inform", text: `${x.cert < 0 ? "¬" : ""}${nice(x.fact)}` });
+  };
+  if (ev.length && m.crews.length) {
+    for (const c of m.crews) {
+      out.push({ t: 0, j: 0, from: "coordinator", to: c.name, kind: "show", text: "what can you do?" });
+      out.push({ t: 0, j: 0, from: c.name, to: "coordinator", kind: "reply", text: c.actions.map(nice).join(", ") || "nothing" });
+    }
+  }
+  for (let j = 0; j <= i && j < ev.length; j++) {
+    const e = ev[j];
+    switch (e.ev) {
+      case "state": {
+        const next = ev[j + 1];
+        for (const s of sensors) {
+          out.push({ t: e.t, j, from: "coordinator", to: s, kind: "tick", text: `step ${e.t}: what have you detected?` });
+          if (next && j + 1 <= i && next.ev === "event" && next.crew === s) out.push({ t: e.t, j: j + 1, from: s, to: "coordinator", kind: "detected", text: nice(next.action) });
+          else if (!next || j + 1 <= i) out.push({ t: e.t, j, from: s, to: "coordinator", kind: "nothing", text: "nothing" });
+        }
+        break;
+      }
+      case "order": out.push({ t: e.t, j, from: "coordinator", to: e.crew, kind: "order", text: nice(e.action) + (e.others.length ? `, then tell ${e.others.join(", ")}` : "") }); break;
+      case "done":
+        informs(e.t, e.crew, e.told, e.effects, j);
+        out.push({ t: e.t, j, from: e.crew, to: "coordinator", kind: "done", text: nice(e.action) });
+        break;
+      case "refused": out.push({ t: e.t, j, from: e.crew, to: "coordinator", kind: "refused", text: nice(e.action) + ": I do not believe I can" }); break;
+      case "event": informs(e.t, "coordinator", e.told, e.effects, j); break;
+      case "judge": {
+        const fin = ev.find((x) => x.ev === "final");
+        out.push({ t: null, j, from: "coordinator", to: "authority", kind: "judge", text: `the conduct [${(fin ? fin.done : []).map(nice).join(", ")}]` });
+        out.push({ t: null, j, from: "authority", to: "coordinator", kind: "dues", text: e.dues.length ? e.dues.map((d) => `${d.sanction} for ${d.norm}`).join(", ") : "nothing is due" });
+        break;
+      }
+    }
+  }
+  return out;
+}
+function renderMessages(m, i) {
+  const ms = messagesOf(m, i);
+  const ol = $("log");
+  ol.innerHTML = ms.map((x) => {
+    const [cls, label] = MSG[x.kind];
+    const cur = x.j === i;
+    return `<li class="grid grid-cols-[2.2rem_6.5rem_1rem_6.5rem_4.5rem_1fr] items-baseline gap-1 rounded px-1.5 py-0.5 ${cur ? "bg-sky-500/10" : ""}">
+      <span class="text-right text-slate-600">${x.t === null ? "end" : x.t === 0 ? "t0" : "t" + x.t}</span>
+      <span class="truncate text-slate-300">${esc(x.from)}</span><span class="text-slate-600">→</span>
+      <span class="truncate text-slate-300">${esc(x.to)}</span>
+      <span class="${cls}">${label}</span><span class="${cls} truncate" title="${esc(x.text)}">${esc(x.text)}</span></li>`;
+  }).join("");
+  ol.scrollTop = ol.scrollHeight; // the panel only, never the page
+  $("logcount").textContent = `${ms.length} messages`;
+}
+
+// ---------------------------------------------------------------- the timeline
+const DISASTER = { detect_poison: "poison in the water", detect_shock: "an aftershock" };
+function renderTimeline(m, i) {
+  const ev = m.events.slice(0, i + 1);
+  const cur = (() => { const [x] = lastBefore(m.events, i, (y) => y.t); return x ? x.t : 0; })();
+  const steps = Array.from({ length: m.steps }, (_, k) => ({ t: k + 1, items: [] }));
+  const at = (t) => steps[t - 1];
+  const cost = Object.fromEntries(m.norms.map((n) => [n.id, n.cost]));
+  const snaps = ev.filter((e) => e.ev === "state" || e.ev === "final");
+  let ended = null;
+  for (const e of ev) {
+    const s = e.t >= 1 && e.t <= m.steps ? at(e.t) : null;
+    if (!s) { if (e.ev === "end") ended = e; continue; }
+    if (e.ev === "event") s.items.push(["⚠", "text-amber-300 font-semibold", DISASTER[e.action] ? `${DISASTER[e.action]} (${e.crew} reports it)` : nice(e.action)]);
+    if (e.ev === "plan" && e.new) s.items.push(["↻", "text-sky-300", e.plan.length ? `plan: ${e.plan.map(nice).join(" → ")} (${e.utility}${e.breaks.length ? ", breaks " + e.breaks.map((b) => b.norm).join(", ") : ""})` : "nothing more is worth doing"]);
+    if (e.ev === "done") s.items.push(["✓", "text-emerald-300", `${e.crew}: ${nice(e.action)}`]);
+    if (e.ev === "refused") s.items.push(["✗", "text-rose-400", `${e.crew} refuses ${nice(e.action)}`]);
+    if (e.ev === "end") s.items.push(["■", "text-slate-300", { time: "time is over", nothing: "the mission stops: nothing more is worth doing", noplan: "no plan reaches a goal" }[e.why] || e.why]);
+  }
+  // what each step did to the norms: compare the snapshot after it with the one before
+  for (let k = 0; k + 1 < snaps.length; k++) {
+    const a = snaps[k], b = snaps[k + 1];
+    if (a.t < 1 || a.t > m.steps) continue;
+    const before = Object.fromEntries(a.norms.map((x) => [x.norm + "@" + x.from, x]));
+    for (const x of b.norms) {
+      const y = before[x.norm + "@" + x.from];
+      const verb = x.modality === "obliged" ? "must" : "must not";
+      if (!y) at(a.t).items.push(["⏱", "text-amber-300", `${x.norm} opens: ${verb} ${nice(x.action)}${x.until != null ? ` by action ${x.until}` : ""}`]);
+      if ((!y || y.status !== x.status) && x.status === "violated") at(a.t).items.push(["⚖", "text-rose-400 font-semibold", `${x.norm} broken (cost ${cost[x.norm] ?? "?"})`]);
+      if ((!y || y.status !== x.status) && x.status === "complied") at(a.t).items.push(["⚖", "text-emerald-400", `${x.norm} complied with`]);
+    }
+  }
+  const w = ev.find((e) => e.ev === "weighed"), j = ev.find((e) => e.ev === "judge");
+  const after = [];
+  if (ended && ended.t > m.steps) after.push(["■", "text-slate-300", "the mission's time is over"]);
+  if (w) after.push(["Σ", w.breaks.length ? "text-amber-300" : "text-emerald-300", `utility ${w.utility}; reaches ${w.reaches.map(nice).join(", ") || "nothing"}`]);
+  if (j) after.push(...(j.dues.length ? j.dues.map((d) => ["§", "text-fuchsia-300 font-semibold", `${d.sanction} for ${d.norm}`]) : [["§", "text-emerald-400", "no sanction is due"]]));
+  const col = (title, items, state) => `<div class="flex min-h-28 flex-col rounded-lg p-2 ring-1 ${state === "now" ? "bg-sky-500/10 ring-sky-500/60" : state === "past" ? "bg-slate-800/40 ring-slate-700" : "bg-slate-900/40 ring-slate-800"}">
+      <div class="mb-1.5 flex items-center justify-between text-[10.5px] uppercase tracking-wider ${state === "now" ? "text-sky-300" : "text-slate-500"}"><span>${title}</span>${state === "now" ? `<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400"></span>` : ""}</div>
+      <ul class="space-y-1 text-[11.5px] leading-snug">${items.map(([ic, cls, tx]) => `<li class="flex gap-1.5"><span class="w-3 shrink-0 text-center ${cls}">${ic}</span><span class="${cls}">${esc(tx)}</span></li>`).join("") || `<li class="text-slate-700">${state === "future" ? "…" : "—"}</li>`}</ul></div>`;
+  const tl = $("timeline");
+  tl.style.gridTemplateColumns = `repeat(${m.steps}, minmax(0, 1fr)) minmax(0, 1.2fr)`;
+  const doneAll = !!w || !!j;
+  tl.innerHTML = steps.map((s) => col(`step ${s.t}`, s.items, !doneAll && s.t === cur ? "now" : s.t < cur || doneAll ? "past" : s.t === cur ? "past" : "future")).join("") +
+    col("after the mission", after, j ? "now" : after.length ? "past" : "future");
+}
+
 // ---------------------------------------------------------------- show a frame
 function show(i, anim = true) {
   const m = mission();
+  if (!m.events.length) {
+    S.fi = 0;
+    ["plan", "goals", "norms", "log", "beliefs", "planmeta", "planhist", "normsum", "logcount", "timeline"].forEach((id) => ($(id).innerHTML = ""));
+    $("step").textContent = "–"; $("steps").textContent = m.steps; $("frame").textContent = "waiting…";
+    $("verdict").classList.add("hidden");
+    return;
+  }
   i = Math.max(0, Math.min(i, m.events.length - 1));
   S.fi = i;
   const e = m.events[i];
@@ -372,9 +499,10 @@ function show(i, anim = true) {
   renderNorms(m, st, i);
   renderBeliefs(m, st, before);
   renderLog(m, i);
+  renderTimeline(m, i);
   renderVerdict(m, i);
   if (anim) animate(e); else { clearFlows(); $("caption").textContent = ""; }
-  history.replaceState(null, "", `#m=${S.mi + 1}&f=${i + 1}`);
+  if (!S.live) history.replaceState(null, "", `#m=${S.mi + 1}&f=${i + 1}`);
 }
 
 // ---------------------------------------------------------------- controls
@@ -384,7 +512,7 @@ function play(on) {
   $("play").textContent = on ? "❚❚ pause" : "▶ play";
   $("pulse").classList.toggle("animate-ping", !!on);
   if (!on) return;
-  if (S.fi >= mission().events.length - 1) show(0);
+  if (S.fi >= mission().events.length - 1 && !S.live) show(0);
   S.timer = setInterval(() => {
     if (S.fi >= mission().events.length - 1) return play(false);
     show(S.fi + 1);
@@ -393,22 +521,36 @@ function play(on) {
 const playing = () => S.timer !== null;
 
 function go(where) {
+  if (!mission()) return;
   const n = mission().events.length;
   play(false);
+  if (where !== "last") unfollow(); else if (S.live) return follow();
   show({ first: 0, prev: S.fi - 1, next: S.fi + 1, last: n - 1 }[where]);
+}
+
+function renderTabs() {
+  const live = S.live ? S.run.missions.length - 1 : -1;
+  $("missions").innerHTML = S.run.missions.map((m, k) => `<button data-m="${k}">${k === live ? "● " : ""}${esc(m.title)}</button>`).join("");
+  [...$("missions").children].forEach((b, j) => {
+    b.addEventListener("click", () => { unfollow(); selectMission(+b.dataset.m); });
+    b.className = "rounded-md px-3 py-1.5 text-xs transition " + (j === S.mi ? "bg-sky-600 text-white shadow" : "text-slate-400 hover:bg-slate-800 hover:text-slate-200") +
+      (j === live ? " text-red-300" : "");
+  });
+}
+
+// the scrubber and its step marks
+function renderTicks(m) {
+  $("scrub").max = Math.max(0, m.events.length - 1);
+  const n = Math.max(1, m.events.length - 1);
+  $("ticks").innerHTML = m.events.map((e, j) => e.ev === "state" ? `<span class="absolute -translate-x-1/2" style="left:${(j / n) * 100}%">${e.t}</span>` : "").join("");
 }
 
 function selectMission(k) {
   play(false);
   S.mi = k; S.fi = 0; prevBel = null;
   const m = mission();
-  [...$("missions").children].forEach((b, j) => {
-    b.className = "rounded-md px-3 py-1.5 text-xs transition " + (j === k ? "bg-sky-600 text-white shadow" : "text-slate-400 hover:bg-slate-800 hover:text-slate-200");
-  });
-  $("scrub").max = m.events.length - 1;
-  // step marks under the scrubber
-  const n = m.events.length - 1;
-  $("ticks").innerHTML = m.events.map((e, j) => e.ev === "state" ? `<span class="absolute -translate-x-1/2" style="left:${(j / n) * 100}%">${e.t}</span>` : "").join("");
+  renderTabs();
+  renderTicks(m);
   $("talkmode").textContent = m.talk === "talk" ? "crews tell each other what changes" : "silent: nobody is told anything";
   const script = m.script.length ? " · events: " + m.script.map((s) => `${nice(s.action)} at step ${s.t}`).join(", ") : "";
   $("caption").textContent = m.title + script;
@@ -419,29 +561,127 @@ function selectMission(k) {
 
 // the server leaves out empty lists (omitempty): put them back
 const LISTS = ["others", "effects", "told", "plan", "reaches", "breaks", "done", "norms", "outstanding", "broken", "dues", "applied", "left"];
-function normalize(run) {
-  for (const m of run.missions) {
-    for (const k of ["script", "norms", "goals", "crews", "facts", "events"]) m[k] = m[k] || [];
-    for (const e of m.events) {
-      for (const k of LISTS) e[k] = e[k] || [];
-      if (e.ev === "state" || e.ev === "final") {
-        e.coordinator = e.coordinator || {};
-        e.crews = e.crews || {};
-      }
-    }
+function normalizeEvent(e) {
+  for (const k of LISTS) e[k] = e[k] || [];
+  if (e.ev === "state" || e.ev === "final") {
+    e.coordinator = e.coordinator || {};
+    e.crews = e.crews || {};
   }
+  return e;
+}
+function normalizeMission(m) {
+  for (const k of ["script", "norms", "goals", "crews", "facts", "events"]) m[k] = m[k] || [];
+  m.events.forEach(normalizeEvent);
+  return m;
+}
+function normalize(run) {
+  run.missions.forEach(normalizeMission);
   return run;
 }
 
-function loadRun(run) {
-  S.run = normalize(run);
-  $("missions").innerHTML = run.missions.map((m, k) => `<button data-m="${k}">${esc(m.title)}</button>`).join("");
-  [...$("missions").children].forEach((b) => b.addEventListener("click", () => selectMission(+b.dataset.m)));
+function runInfo(run) {
   const sched = run.workers ? `${run.workers} workers, quantum ${run.quantum || "default"}` : "default schedule";
   $("runinfo").innerHTML = `${esc(sched)} · ${run.millis} ms · trace <span title="${esc(run.digest)}">${esc(run.digest.slice(0, 10))}</span> ` +
     (run.same ? `<span class="text-emerald-400">same as the first run ✓</span>` : `<span class="text-rose-400">differs from the first run</span>`);
+}
+
+// keep: stay at the frame shown (after a live run)
+function loadRun(run, keep = false) {
+  const fi = S.fi;
+  S.run = normalize(run);
+  runInfo(run);
   $("report").textContent = run.report;
   selectMission(Math.min(S.mi, run.missions.length - 1));
+  if (keep) show(fi, false);
+}
+
+// ---------------------------------------------------------------- live
+// GET /api/live runs the program and streams its trace as it is written (live.go)
+function setLive(on) {
+  $("livebadge").classList.toggle("hidden", !on);
+  $("live").textContent = on ? "■ Stop" : "● Watch live";
+  $("rerun").disabled = on;
+  $("pulse").classList.toggle("animate-ping", on);
+  updateFollow();
+}
+function updateFollow() {
+  $("follow").classList.toggle("hidden", !(S.live && !S.live.follow));
+}
+function unfollow() {
+  if (S.live && S.live.follow) { S.live.follow = false; updateFollow(); }
+}
+function follow() {
+  if (!S.live) return;
+  S.live.follow = true; updateFollow();
+  const k = S.run.missions.length - 1;
+  if (k >= 0) { if (k !== S.mi) selectMission(k); show(mission().events.length - 1); }
+}
+
+function stopLive(msg) {
+  if (!S.live) return;
+  S.live.es.close();
+  S.live = null;
+  setLive(false);
+  if (msg) fail(msg);
+}
+
+function startLive() {
+  stopLive();
+  play(false);
+  $("error").classList.add("hidden");
+  const q = `workers=${+$("workers").value || 0}&quantum=${+$("quantum").value || 0}&pace=${+$("pace").value || 0}`;
+  const es = new EventSource("/api/live?" + q);
+  S.live = { es, follow: true };
+  S.run = { missions: [], report: "", live: true };
+  S.mi = 0; S.fi = 0;
+  $("report").textContent = "";
+  $("missions").innerHTML = "";
+  $("runinfo").innerHTML = `<span class="text-red-300">starting the program…</span>`;
+  setLive(true);
+
+  es.addEventListener("start", (e) => {
+    const s = JSON.parse(e.data);
+    $("runinfo").innerHTML = `<span class="text-red-300">live</span> · ${s.workers ? s.workers + " workers, quantum " + (s.quantum || "default") : "default schedule"} · ${s.pace ? s.pace + " ms a line" : "full speed"}`;
+  });
+  es.addEventListener("trace", (e) => ingest(JSON.parse(e.data)));
+  es.addEventListener("report", (e) => {
+    const pre = $("report");
+    pre.textContent += JSON.parse(e.data) + "\n";
+    pre.scrollTop = pre.scrollHeight;
+  });
+  es.addEventListener("done", (e) => {
+    const run = JSON.parse(e.data), following = S.live.follow;
+    stopLive();
+    loadRun(run, !following);
+    if (following) { selectMission(run.missions.length - 1); show(mission().events.length - 1, false); }
+  });
+  es.addEventListener("fail", (e) => stopLive(JSON.parse(e.data).error));
+  es.onerror = () => { if (S.live && S.live.es === es) stopLive("the live stream was interrupted"); };
+}
+
+// one line of the trace, as it arrives
+function ingest(e) {
+  const ms = S.run.missions;
+  if (e.ev === "run") {
+    ms.push(normalizeMission({ ...e, norms: [], goals: [], crews: [], facts: [], events: [] }));
+    if (S.live.follow || ms.length === 1) selectMission(ms.length - 1); else renderTabs();
+    return;
+  }
+  const m = ms[ms.length - 1];
+  if (!m) return;
+  const shown = m === mission();
+  if (e.ev === "setup") { m.norms = e.norms || []; m.goals = e.goals || []; return; }
+  if (e.ev === "crews") { m.crews = e.crews || []; if (shown) drawField(); return; }
+  normalizeEvent(e);
+  m.events.push(e);
+  const add = (f) => { if (!m.facts.includes(f)) m.facts.push(f); };
+  Object.keys(e.coordinator || {}).forEach(add);
+  Object.values(e.crews || {}).forEach((b) => Object.keys(b).forEach(add));
+  e.effects.forEach((x) => add(x.fact));
+  if (!shown) return;
+  renderTicks(m);
+  if (S.live.follow) show(m.events.length - 1);
+  else $("frame").textContent = `frame ${S.fi + 1} of ${m.events.length} · ${m.events[S.fi].ev} · ${m.events.length - 1 - S.fi} newer`;
 }
 
 function fail(err) {
@@ -457,9 +697,18 @@ async function fetchRun(method) {
   return j;
 }
 
-$("play").addEventListener("click", () => play(!playing()));
+$("play").addEventListener("click", () => { unfollow(); play(!playing()); });
+$("live").addEventListener("click", () => (S.live ? stopLive() : startLive()));
+$("follow").addEventListener("click", follow);
+function setLogMode(mode) {
+  S.logMode = mode;
+  document.querySelectorAll("[data-log]").forEach((b) => b.classList.toggle("on", b.dataset.log === mode));
+  if (S.run && mission() && mission().events.length) renderLog(mission(), S.fi);
+}
+document.querySelectorAll("[data-log]").forEach((b) => b.addEventListener("click", () => setLogMode(b.dataset.log)));
+setLogMode("summary");
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
-$("scrub").addEventListener("input", (e) => { play(false); show(+e.target.value); });
+$("scrub").addEventListener("input", (e) => { play(false); unfollow(); show(+e.target.value); });
 $("speed").addEventListener("change", () => { if (playing()) play(true); });
 $("rerun").addEventListener("click", async () => {
   const b = $("rerun");
@@ -470,20 +719,26 @@ $("rerun").addEventListener("click", async () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-  if (e.key === " ") { e.preventDefault(); play(!playing()); }
+  if (e.key === " ") { e.preventDefault(); unfollow(); play(!playing()); }
   else if (e.key === "ArrowRight") go("next");
   else if (e.key === "ArrowLeft") go("prev");
   else if (e.key === "Home") go("first");
   else if (e.key === "End") go("last");
-  else if (/^[1-9]$/.test(e.key) && S.run && +e.key <= S.run.missions.length) selectMission(+e.key - 1);
+  else if (/^[1-9]$/.test(e.key) && S.run && +e.key <= S.run.missions.length) { unfollow(); selectMission(+e.key - 1); }
+  else if (e.key === "l" || e.key === "L") (S.live ? follow() : startLive());
 });
 
-// a deep link: #m=2&f=30 is the 30th frame of the second mission
+// a deep link: #m=2&f=30 is the 30th frame of the second mission; #live watches a run
 function fromHash(hash) {
   const h = new URLSearchParams(hash.slice(1));
   const m = +h.get("m"), f = +h.get("f");
   if (m >= 1 && m <= S.run.missions.length) selectMission(m - 1);
   if (f >= 1) show(f - 1);
+  // #live or #live=150: watch a run at once, at that pace
+  if (h.has("live")) {
+    if (h.get("live")) $("pace").value = h.get("live");
+    startLive();
+  }
 }
 
 const startHash = location.hash;
