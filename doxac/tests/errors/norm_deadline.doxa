@@ -1,0 +1,15 @@
+-- within and after: one action after one action, a number of actions, and
+-- obligations and prohibitions only
+module norm_deadline.
+kind fact ::= p | q.
+system s : fact {
+    basic b.
+    norm n1 permits anyone does pay within 2 after rent under b.
+    norm n2 obliges anyone does pay within 0 after rent under b.
+    norm n3 obliges anyone does (pay ; leave) within 2 after rent under b.
+    norm n4 obliges anyone does pay within 2 after (rent, notice) under b.
+    norm n5 forbids p within 2 under b.
+    norm n6 obliges anyone does pay after rent within 2 under b.
+}
+type main o.
+main :- true.

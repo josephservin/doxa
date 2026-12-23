@@ -664,7 +664,12 @@ The target of a norm is either:
 
 - a formula (*ought to be*), addressed to everyone; or
 - `who does a` (*ought to do*), where `who` is a name, a list `[a, b]` or
-  `anyone`.
+  `anyone`; or
+- `who does a within n after c` (*ought to do*, with a deadline): each time `who`
+  does `c`, `a` is obliged (or forbidden) in its next `n` actions. Without
+  `after`, the time starts with the period; without `within`, it lasts to its
+  end. Only `obliges` and `forbids` take a deadline, and `a` and `c` are names of
+  actions (target `timed("c", "a", n)`, with `""` and 0 for what is left out).
 
 `under` may name a norm of another system. This creates a normative
 connection between systems: `keeble` in `english` is valid `under
@@ -1275,6 +1280,7 @@ and its beliefs `W`:
 | `breaches(O, Ag, W, Done, Ids)` | `Ids` are the norms about actions not complied with, when the actions `Done` (names) are all that Ag did |
 | `broken(O, Ag, W, Done, Ids)` | the actions `Done` already break the norms `Ids`, whatever Ag does next |
 | `outstanding(O, Ag, W, Done, Ids)` | in `breaches`, not in `broken`: what Ag must still do |
+| `instances(O, Ag, W, Done, Is)` | the instances of the norms with a deadline after the actions `Done`: `instance(Norm, Modality, Action, From, Until, Standing)`, one each time the action that starts the norm is done. `From` is its time (the place of that action in `Done`; 0 for the beginning), `Until` is `due_at(T)` or `to_the_end`, `Standing` is `complied`, `violated` or `pending` (Shams et al., 2017, Definitions 11–14). `breaches`, `broken`, `outstanding`, `complies_after` and `lawful_after` take them into account: at its deadline, a pending obligation stands against every other action. An instance already violated stands against nothing more |
 | `complies_after(O, C, A)`, `lawful_after(O, C, As)` | after the conduct `C = conduct(K, Done)`, the agent may do `A`; the actions it may do |
 | `now_agent(C, K1)`, `did(A, C, C1)`, `done_in(Events, Done)` | the agent after its conduct; one more action recorded; the actions in the events of `pursue` |
 | `delicts(O, C, Ids)` | the norms the agent of `C` has broken: `breaches` in its period, and `violations` in what it believes now |

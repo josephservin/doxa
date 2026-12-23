@@ -98,7 +98,7 @@ end             ::= '.' ( whitespace | comment | eof )
 - **Logic & Quantifiers:** `pi`, `sigma`, `nu`, `not`, `forall`, `once`, `if`, `then`, `else`, `is`, `true`, `fail`.
 - **Processes (π-calculus):** `spawn`, `bang`, `tau`, `stop`.
 - **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
-- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `upon`, `under`, `basic`, `precedence`.
+- **Norms, in agent and system blocks (context-sensitive):** `system`, `norm`, `obliges`, `permits`, `forbids`, `does`, `within`, `after`, `upon`, `under`, `basic`, `precedence`.
 - **Model blocks (context-sensitive):** `model`, `state`, `extends`, `knows`, `sees`, `same`, `holds`, `at`, `in`, `nominal`, `formula`, `and`, `or`, `implies`, `box`, `dia`, `single`.
 - **Nominals (everywhere):** `@`. `@a` is the nominal `a`, and `@a(F)` is the satisfaction operator of hybrid logic (§4).
 - **Goal Formulas:** `some`, `check`.
@@ -403,6 +403,8 @@ Further operators active only inside blocks:
 | 1155 | `fx` (prefix) | `method`, `moment`, `norm` | agent and system blocks |
 | 1150 | `fy` (prefix) | `basic`, `precedence`, `obeys` | agent and system blocks |
 | 1110 | `xfx` | `obliges`, `permits`, `forbids` | agent and system blocks |
+| 1105 | `xfx` | `after` | agent and system blocks: `norm ... does A after C` |
+| 1100 | `xfx` | `within` | agent and system blocks: `norm ... does A within N` |
 | 700 | `xfx` | `does` | agent and system blocks: `pierson does interfere` |
 | 1170 | `xfx` | `knows`, `in` | model blocks |
 | 1155 | `fx` (prefix) | `state`, `same`, `holds`, `nominal`, `formula` | model blocks |
@@ -513,6 +515,8 @@ normitem    ::= 'basic' name { ',' name }
 modality    ::= 'obliges' | 'permits' | 'forbids'
 target      ::= formula                         -- ought-to-be (addressed to everyone)
             |   addressees 'does' act           -- ought-to-do
+            |   addressees 'does' name deadline -- ought-to-do, with a deadline
+deadline    ::= 'within' integer [ 'after' name ] | 'after' name [ 'within' integer ]
 act         ::= name | '(' actformula ')'
 actformula  ::= name | 'not' actformula | actformula ',' actformula | actformula ';' actformula
             |   '(' actformula ')'
@@ -521,6 +525,7 @@ addressees  ::= name | '[' name { ',' name } ']' | 'anyone'
 
 - `basic N`: a basic norm (*Grundnorm*) of the system, presupposed and not derived.
 - `norm N M T when C under A`: the norm `N` obliges, permits or forbids `T` when `C` holds; it derives its validity from the norm `A`, which may belong to another system (a normative connection).
+- `norm N M Who does A within K after C`: a norm with a deadline (after Shams et al., 2017). Each time `C` is done, `A` is obliged (`obliges`) or forbidden (`forbids`) in the next `K` actions; without `after`, from the beginning of the period; without `within`, to its end. The time of an action is its place in the agent's course of conduct (`instances`, module `kelsen`). A permission has no deadline.
 - `norm N M T upon D1, D2`: a sanction. The norm applies only once one of the norms `D1`, `D2` (of the module, not basic norms) has been broken (`sanctions`, module `kelsen`).
 - `precedence N1 > N2`: `N1` ranks above `N2`. Precedence is closed reflexively and transitively.
 
