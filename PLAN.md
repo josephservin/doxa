@@ -24,8 +24,9 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (166), `make -C atkinson test` (4), `case_study/run.sh` (3) |
-| *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/__pierson_post_case.md](case_study/__pierson_post_case.md), with its sources in `case_study/` |
+| Tests | done: `doxac/tests/run.sh` (183), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (3) |
+| *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
+| The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
 | System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
 | Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
@@ -34,8 +35,8 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | The model K after precedence and exceptions (frame `resolved`): an action complies with the order just when every state of the model allows it | done (`doxac/lib/kelsen.doxa`; `doxac/tests/frames_test.doxa`) |
 | A course of conduct (`conduct`): what an agent may do after what it has done, what it has broken for good and what it must still do; sanctions (`norm ... upon N`) for the delicts, and for the organs that do not apply them | done (`doxac/lib/kelsen.doxa`, `doxac/src/front`; `doxac/tests/sanctions_test.doxa`) |
 | Norms about actions: "a or b", a duty to refrain, actions not to be done together; what has been left undone (`breaches`); a conflict forbids nothing that has no part in it | done (`doxac/lib/kelsen.doxa`, `doxac/src/front`; `doxac/tests/actions_test.doxa`) |
-| *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson_post.doxa`): 69 comparisons, all `ok` |
-| Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/conference.doxa](case_study/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
+| *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson/pierson_post.doxa`): 69 comparisons, all `ok` |
+| Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/pierson/conference.doxa](case_study/pierson/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/doxalang.md](dokumentation/doxalang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
 | Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__doxa_fundamentals.md`, `HANDOFF.md` |
 | Higher-order pattern unification, with scoped `pi` constants | done (`doxac/runtime/term.cpp`; `doxac/tests/patterns.doxa`, `doxac/examples/miller_patterns.doxa`) |
@@ -48,7 +49,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `doxac/tests/faults.doxa`, `network.doxa`, `data.doxa`) |
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
-| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (14 theorems) |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
 | `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `doxac` | done (`vscode-doxa/`) |
@@ -65,19 +66,28 @@ The previous version of Doxa is archived in
   - Kelsenian norms (a precedence preorder, conflict resolution): done
     (`kelsen`, system blocks);
   - deontic O/P: the system OS done (`kelsen`), for states of affairs and for
-    actions, with a course of conduct and sanctions. Remaining: the order of
-    actions ("warn before leaving"); the agent keeps no record itself (the program
-    keeps a `conduct`), and the model K looks at the next action alone; a sanction
-    says what the organ must do, not to whom;
+    actions, with a course of conduct and sanctions; the order of actions, through
+    norms with a deadline (below). Remaining: the agent keeps no record itself (the
+    program keeps a `conduct`), and the model K looks at the next action alone; a
+    sanction says what the organ must do, not to whom;
   - from Shams, De Vos, Padget & Vasconcelos (2017), *Practical reasoning with
     norms for autonomous software agents* (converted in
     `doxastic/literature/md/`):
-    1. **Norms triggered by an action, with a deadline:** ⟨o|f, a_con, a_sub, dl, c⟩,
+    1. *Done (2026-12-22):* `norm n obliges|forbids who does a within N after c`
+       (`instances` in `kelsen`, reference §14; `tests/deadlines_test.doxa`).
+       Permissions make no exceptions to these norms, and an instance already
+       violated stands against nothing more, as in the paper.
+       **Norms triggered by an action, with a deadline:** ⟨o|f, a_con, a_sub, dl, c⟩,
        "once a_con is done, do (or do not do) a_sub within dl", with an instance
        for each time a_con is done (their Definitions 5 and 11–14). The order of a
        `conduct` gives the times; e.g. `norm notice obliges tenant does warn within 2
        after give_notice`. This removes the limit "the order of actions".
-    2. **Breaking a norm as a choice with a cost:** a sanction (or a norm) carries a
+    2. *Done (2026-12-22):* `norm n ... costing 5`, `desire d when f worth 18`;
+       `weigh`, `plans`, `best_plans` and `choose` in `kelsen` (reference §14;
+       `tests/choice_test.doxa`, with the paper's disaster scenario: 43, their answer
+       set 3). Each action takes one step, and a plan may be a loss, as in the paper;
+       the BDI loop (`deliberate`) does not use it yet.
+       **Breaking a norm as a choice with a cost:** a sanction (or a norm) carries a
        cost, a goal a value; the agent's `plan` weighs them (their utility, Eq. 19).
        `kelsen` still says that a breach is a breach: only the agent's decision weighs
        the cost.
@@ -92,13 +102,26 @@ The previous version of Doxa is archived in
 - *Pierson v. Post* with communicating judges (fill the model's `ieq`, or a
   conference round): only if decided, since results may differ from the
   paper's.
-- Determinism of higher-order calls, so that loops over `map` need no `once`.
-- Debugger: breakpoints from VS Code through `lldb-dap`.
-- Shipping to other computers: the installed toolchain no longer needs the source
-  directory, but still the LLVM library it was built with. A Homebrew formula could bring it.
-- `--profile` of compiled programs: the option is accepted but does nothing yet.
-- Proofs: extend the models to `pi`, `=>` and cancellation, and relate them to the
-  generated code.
+- Determinism of higher-order calls, so that loops over `map` need no `once`:
+  done (2026-12-22) for closures written at the call (reference §13.2); a
+  closure held in a variable, or captured by a lambda, is still nondet.
+- Debugger: breakpoints from VS Code through `lldb-dap`: done (2026-12-22),
+  *Doxa: Debug File* and launch configurations of type `doxa`
+  (`vscode-doxa/test/debugger.js`).
+- Shipping to other computers: done (2026-12-22). `make dist` makes a package with
+  LLVM inside `doxac`, which needs only the system's C++ compiler
+  (`tests/dist.sh`; Linux in containers with `tests/linux-dist.sh`, arm64 and
+  x86-64); `Formula/doxa.rb` makes the repository a Homebrew tap (`--HEAD`,
+  until there is a release). Remaining: a tagged release with packages, and a
+  stable URL in the formula; macOS packages need the macOS of Homebrew's LLVM.
+- `--profile` of compiled programs: done (2026-12-22): samples each worker every
+  millisecond, through the boxes of the tracer, and counts the calls (§13.8).
+  It needs `-g`, which is three times slower; sampling the program counter would
+  give the self time of optimized programs.
+- Proofs: `pi` (the scope check), `=>` (the context in a variable of the
+  process) and cancellation (the claim protocol): done (2026-12-22),
+  `proofs/Assume.lean`, `Scope.lean`, `Cancel.lean`. Remaining: relate the
+  models to the generated LLVM code; `after`, buffered and closed channels.
 
 ## To decide
 
@@ -171,7 +194,110 @@ To look at first:
 The chapter (p. 84) asks whether ASP makes a new language unnecessary. It calls ASP
 monotonic; ASP is nonmonotonic, which is what suits it to rules with exceptions.
 
+### Optional determinism declarations, checked by the compiler
+
+*Status: only an idea; nothing is decided or implemented.*
+
+The compiler infers modes and determinism (`doxac/src/check/infer.cpp`), and
+declarations were dropped for Doxa code. Inference reports what the clauses
+happen to do; it cannot report what the programmer meant. If two clauses of
+`lookup` overlap by mistake, `lookup` is inferred `nondet` without a warning,
+and the cost shows up elsewhere: choice points left behind in an agent's loop,
+or a caller that now needs `once`.
+
+The idea: keep inference as the default, and allow an optional `mode`
+declaration, which the compiler checks against what it infers. The `type`
+declaration stays as it is:
+
+```prolog
+type lookup  key -> val -> o.
+mode lookup (in, out) semidet.
+mode lookup (out, out) nondet.     -- optional: a second mode, on purpose
+```
+
+- Without a `mode` line, nothing changes.
+- With one, a mismatch is an error at the predicate itself (as in Mercury),
+  and the declaration becomes part of the module's interface: a change in the
+  body cannot silently change the contract for the modules that accumulate it.
+
+Why a separate `mode` line, and not a suffix on `type`
+(`type lookup key -> val -> o semidet.`):
+
+- `o semidet` reads as a type application (like `list int`);
+- determinism depends on the mode (`code` can be `semidet` in `(in, out)` and
+  `nondet` in `(out, in)`), and a suffix cannot say which mode it means;
+- `foreign` already writes modes and determinism this way
+  (`foreign "doxa_str_to_int" string_to_int (in, out) semidet : ...`), so the
+  parser can reuse it; `mode` is the only new keyword (no Doxa code uses it as
+  a name);
+- Mercury also separates `:- pred` (the type) from `:- mode`.
+
+Steps, each useful by itself:
+
+1. **Say why.** `--dump` gives the reason for each `nondet`: the two clauses
+   that overlap (with their lines), the body goal that is `nondet`, or "`=>`
+   may extend it". `procAMO` in `infer.cpp` decides this already and drops the
+   reason.
+2. **Suggest a mode.** Under each `nondet` procedure, `--dump` says on which
+   input arguments the clauses are exclusive ("semidet when argument 1 is
+   input") and which call brought the `nondet` mode in (`Proc::Callers`).
+3. **Look at the library** (`agents`, `kelsen`, `ihl`, `doxalogos`) with 1
+   and 2: are its `nondet` procedures mostly accidents or intended searches?
+   Step 4 only if mostly accidents.
+   *Done (2026-12-22).* Dumps of all tests and examples, with the library
+   read as ordinary modules (`-I doxac/lib/.`): in `agents`, `kelsen`, `ihl`
+   and `doxalogos`, 485 procedures are `nondet`. 299 of them only pass on the
+   cause of a callee; the root causes are 45 predicates, and none of those
+   read was an accident:
+   - **Limits of the analysis** (deterministic in fact):
+     - the result of a call matched against a constructor: `val`,
+       `worlds_at`, `ontic_sim`, `ep_links` test `kst(M, S, kstate(...))`
+       against `mkstate(...)`. Through `val`, `isat(in, in, in, in)`, the
+       satisfaction relation of IHL, is `nondet`;
+     - constructors below the top of a head argument: `act_form`
+       (`to_do`/`to_act` inside `norm`), `sat` (`[lit(..) | _]`/`[all_of(..) | _]`);
+     - a negated guard: `certainty`, and `objection_text` in `atkinson`;
+     - closures: 39 procedures are the generic mode (no argument input) of a
+       predicate passed to `map`, `filter`, `findall`, ..., and their recursive
+       calls make further weak modes (`isat` has 8). In `kelsen.entails`, `map`
+       with a lambda and `literals_in(out, out)` are the causes.
+   - **Intended searches:** transitive closures (`above`, `chain_from`,
+     `le_path`, `same_path`, `plaus_path`), the reasons or problems of a
+     model (`against`, `stands_against`, `stands_against_after`,
+     `conflicting`, `problem`, `dox_problem`), and "or" written as two clauses
+     (`covers`, `excepts`). Some are also called as tests, with every argument
+     input, where a second success is wasted work.
+   - The 22 predicates whose hint names an input argument were not each read;
+     most of their weak modes come from closures (above).
+
+   So declarations would mostly confirm `nondet`; improving the analysis
+   comes first: (a) a call whose result is matched against different
+   constructors in each clause, (b) constructors below the top of a head
+   argument, (c) the determinism of higher-order calls (see "Later").
+
+4. **`mode` declarations**, with the errors of 1 and 2 as their explanation.
+   *Done (2026-12-22), with `semidet` and `nondet` only* (reference §13.2;
+   `examples/determinism.doxa`; tests `modes`, `errors/mode_check`,
+   `errors/mode_syntax`):
+   ```
+   lk.doxa:2: error: lookup/2 is declared semidet, but in mode (in, out) it is nondet:
+     the clauses at lines 3 and 5 both match lookup("a", _)
+   ```
+
+To look at in step 4:
+
+- what counts as a mismatch: an inferred determinism *stricter* than the
+  declared one should pass, as in Mercury;
+- `det` and `multi` claim at least one solution, which is not inferred today
+  (only "at most one"); either add that analysis, or accept only `semidet` and
+  `nondet` at first;
+- a mode the program declares but never calls: check it anyway, as an
+  interface promise;
+- how it fits with the determinism of higher-order calls (see "Later"): a
+  declared `semidet` on a predicate argument could let `map` loops do without
+  `once`.
+
 ## Testing
-- As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/__pierson_post_case.md; put the scripts and all sources in case_study/.
+- As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/pierson/__pierson_post_case.md; put the scripts and all sources in case_study/.
 - Also we need to take into account all paper form Atkinson-.pdf to compare the answer
 

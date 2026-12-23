@@ -1,6 +1,6 @@
 ---
 title: "The Doxa Language — Manual"
-date: "2026-12-16"
+date: "2026-12-18"
 mainfont: STIXGeneral
 mathfont: STIX Two Math
 monofont: DejaVu Sans Mono
@@ -47,11 +47,13 @@ The complete grammar is in [doxagrammar.md](../doxagrammar.md).
 13. [Programs that talk to each other: the module `net`](#13-programs-that-talk-to-each-other-the-module-net)
 14. [Maps, arrays, JSON and dates](#14-maps-arrays-json-and-dates)
 15. [Finding errors: the debugger](#15-finding-errors-the-debugger)
+16. [Doxastic logic and belief revision: the module `doxalogos`](#16-doxastic-logic-and-belief-revision-the-module-doxalogos)
 
 Appendix
 
 - [A. A suggested alternative syntax](#appendix-a-a-suggested-alternative-syntax)
 - [B. Semantic similarity between concepts (Wu-Palmer)](#appendix-b-semantic-similarity-between-concepts-wu-palmer)
+- [C. Doxa compared with OCaml](#appendix-c-doxa-compared-with-ocaml)
 
 Ideas still under consideration are kept in [dizzyideas.md](dizzyideas.md).
 
@@ -1777,7 +1779,8 @@ reads(argue(From, P, C, _), From, Prop) :- claim(P, C, Prop).
 **Departures and limits.**
 - The checks are about knowledge, not belief: they compare what was said with
   `Obs` and `Val`. An agent whose belief is false can still send it;
-  `comm_problems` then reports the step.
+  `comm_problems` then reports the step. For fallible belief, honest mistakes,
+  and belief revision on conflicting testimony, see Chapter 16 (`doxalogos`).
 - `Obs`, what each agent knows at the start, is written by hand.
 - Only a proposition passes. Edges, decisions and values do not change;
   changing an agent's beliefs and intentions belongs to the agent layer
@@ -2123,6 +2126,148 @@ Doxa runtime error: integer division by zero
 From `b` the program first goes to `c`. No road leaves `c`, so `road` fails there,
 the program returns to its choice at `b` (`redo`), and takes the road to `d`.
 `--trace` alone reports all predicates of the program. See reference, §13.7.
+
+---
+
+## 16. Doxastic logic and belief revision: the module `doxalogos`
+
+`ihl` (Chapter 11) models *knowledge*: `ieq` is an equivalence relation, so
+$K_g \varphi \to \varphi$ always holds and `comm_ihl_model` refuses any message
+the sender does not know to be true. `karo` (Chapter 6) evaluates `bel` and
+`know` identically against a flat belief list, with no actual world to
+distinguish them.
+
+The module `doxalogos` adds **multi-agent doxastic-epistemic plausibility
+models** (after Baltag & Smets and van Benthem). It separates veridical
+knowledge ($K_g \varphi$) from fallible, revisable belief ($B_g \varphi$),
+supports nested beliefs ($B_a B_b \varphi$) and conditional beliefs
+($B_g^{\psi}\varphi$), and checks FIPA-ACL `inform` sincerity on the
+`comm_step` lists produced by `conversation`.
+
+**Division of labor with formal argumentation.** `doxalogos` complements—and
+never replaces—formal argumentation (`atkinson`, `objections`) or Kelsenian
+norms (`kelsen`). Formal argumentation governs the *public dialectical layer*
+(which reasons justify a ruling, which arguments defeat which, and how
+audiences rank values). `doxalogos` governs the *internal mental-state and
+communication layer* (what parties, witnesses, and judges privately believe,
+whether an assertion is truthful, honestly mistaken, or insincere, and how
+their beliefs update upon hearing testimony or argument).
+
+### Plausibility models
+
+A model pairs the epistemic indistinguishability `ieq` of `ihl` with a
+per-agent plausibility preorder `plaus`:
+
+```prolog
+accumulate lists, ihl, agents, doxalogos.
+
+dmodel(Worlds, Val, EpEqs, Plaus)
+  Worlds  list string: the possible worlds
+  Val     list (pair string string): pr(Prop, World)
+  EpEqs   list ieq:   ieq(Ag, W1, W2) — Ag cannot tell W1 from W2 (≈_Ag)
+  Plaus   list plaus: plaus(Ag, W1, W2) — W1 is at least as plausible as W2 (≤_Ag)
+```
+
+`from_ihl_state(M, S, Plaus, DM)` projects any state `S` of an `ihl_model`
+directly into a `dmodel` by attaching `Plaus`.
+
+Within each epistemic cell $[w]_{\approx_g}$, the reflexive–transitive closure
+`more_plaus` orders worlds from most plausible to least plausible;
+`best_worlds` selects the minimal (most plausible) worlds of a cell.
+
+### Formulas, satisfaction, and validation
+
+Formulas of kind `df` combine `dprop`, `dtop`, `dbot`, `dnot`, `dand`, `dor`,
+`dimp` with four modal operators:
+
+| Formula | Notation | Holds at world `w` when |
+|---|---|---|
+| `dknow(Ag, A)` | $K_{\mathit{Ag}} A$ | `A` holds at every world in `Ag`'s epistemic cell $[w]_{\approx}$ |
+| `dbel(Ag, A)` | $B_{\mathit{Ag}} A$ | `[w]_≈` has a non-empty set of most-plausible worlds and `A` holds at all of them |
+| `dcbel(Ag, Cond, A)` | $B_{\mathit{Ag}}^{\mathit{Cond}} A$ | `A` holds at the most-plausible `Cond`-worlds in $[w]_{\approx}$ |
+| `dsafe(Ag, A)` | $\Box_{\mathit{Ag}}^{\le} A$ | `A` holds at every world in $[w]_{\approx}$ at least as plausible as `w` |
+
+`dsat(M, W, F)` checks satisfaction at a world `W`, and `dvalid(M, F)` checks
+validity across all worlds of `M`.
+
+`dox_problems(M, Ps)` checks the structural laws of a plausibility model: every
+world named in `Plaus` exists in `Worlds`, `≤_Ag` is locally connected on each
+epistemic cell, and every cell has at least one most-plausible world. When
+`Ps = []`, `dbel` satisfies the full **KD45** axioms (**K**, **D**, **4**,
+**5**) together with $K_g \varphi \to B_g \varphi$, while allowing false
+beliefs ($B_g \varphi \land \neg\varphi$) whenever the actual world is not
+among the most plausible.
+
+### Dynamic belief revision
+
+Unlike monotonic world elimination, plausibility upgrades revise beliefs even
+when new information contradicts what an agent previously believed:
+
+| Predicate | Operator | Effect on `Ag`'s plausibility order |
+|---|---|---|
+| `conservative_upgrade(M, Ag, Phi, M1)` | $\uparrow_{\mathit{Ag}} \varphi$ | Only the most-plausible `Phi`-worlds in each cell jump strictly to the top (fallible testimony / persuasion) |
+| `radical_upgrade(M, Ag, Phi, M1)` | $\Uparrow_{\mathit{Ag}} \varphi$ | Every `Phi`-world becomes strictly more plausible than every `¬Phi`-world, keeping order within each group |
+| `public_announce(M, Phi, M1)` | $!\varphi$ | Eliminates all `¬Phi`-worlds (hard veridical update; turns `Phi` into knowledge) |
+
+### FIPA `inform` sincerity and `conversation` replay
+
+`doxalogos` consumes the same `list comm_step` produced by `conversation`
+(`comm_steps`). At an actual world `D`, `dox_speech_status(M, D, Sender, Prop, St)`
+classifies an assertion into four mutually exclusive categories:
+
+| `speech_status` | Condition at actual world `D` | Allowed by FIPA `inform`? |
+|---|---|---|
+| `truthful` | $B_{\mathrm{Sender}} P \land P$ | yes |
+| `mistaken` | $B_{\mathrm{Sender}} P \land \neg P$ | yes (honest mistake) |
+| `insincere` | $B_{\mathrm{Sender}} \neg P$ | no (lie / bad faith) |
+| `ungrounded` | $\neg B_{\mathrm{Sender}} P \land \neg B_{\mathrm{Sender}} \neg P$ | no (bluff) |
+
+- `dox_comm_run(M, D, Mode, Steps, MOut, Notes)` replays `Steps`, recording
+  each `speech_note(Lbl, Sender, Receiver, Prop, Status)` and upgrading the
+  receiver with `Mode` (`conservative` or `radical`).
+- `dox_comm_problems(M, D, Mode, Steps, Ps)` reports every `insincere` or
+  `ungrounded` step while permitting honest mistakes (`mistaken`).
+
+### From `agents` to plausibility
+
+To seed an agent's initial doxastic state from an `agent` block's graded
+beliefs `<p, certainty>` without corrupting veridical `Obs`, `plaus_from_agent`
+scores each world by summing `+C` for every proposition matching the world and
+`-C` otherwise, then orders worlds by `score(W1) >= score(W2)`:
+
+```prolog
+plaus_from_agent(JudgeAgent, Worlds, Val, AgPs),
+AgM = dmodel(Worlds, Val, Eqs, AgPs),
+dox_problems(AgM, []).
+```
+
+### An example: fallible belief, revision, and sincerity
+
+From `doxac/tests/doxalogos_test.doxa`, over three worlds (`w_cap`, `w_pur`,
+`w_esc`) where `w_cap` is the actual world:
+
+```prolog
+-- Judge initially ranks w_pur < w_cap < w_esc (false belief: ~captured).
+-- Witness ranks w_cap < w_pur (true belief: captured; knows pursued).
+-- Bob ranks w_esc < w_pur < w_cap (honestly mistaken: believes escaped).
+-- Eve ranks w_pur < w_esc < w_cap (believes ~captured; will lie).
+
+dsat(M, "w_cap", dbel("judge", dnot(dprop("captured")))),            -- yes (false belief)
+dsat(M, "w_cap", dbel("judge", dbel("witness", dprop("captured")))), -- yes (nested belief)
+dsat(M, "w_cap", dcbel("judge", dprop("captured"), dprop("pursued"))), -- yes (conditional)
+
+-- After conservative upgrade on hearing Witness, Judge revises without gaining K:
+conservative_upgrade(M, "judge", dprop("captured"), M1),
+dsat(M1, "w_cap", dbel("judge", dprop("captured"))),                 -- yes
+dsat(M1, "w_cap", dnot(dknow("judge", dprop("captured")))),          -- yes
+
+-- FIPA sincerity check allows Bob's honest mistake and flags only Eve's lie:
+Steps = [ comm_step("m1", "witness", "judge", "captured"),
+          comm_step("m2", "bob",     "judge", "escaped"),
+          comm_step("m3", "eve",     "judge", "captured") ],
+dox_comm_problems(M, "w_cap", conservative, Steps, Ps).
+-- Ps = ["m3: eve tells judge captured (insincere: believes the contrary)"]
+```
 
 ---
 
@@ -2988,3 +3133,91 @@ comm_ihl_model "before" Worlds [] Val Obs Steps [pr "actual" "w_malice"] M,
 - **The paper's results are not kept automatically.** If judges change
   their beliefs in conference, their decisions may differ from Atkinson &
   Bench-Capon's.
+
+---
+
+## Appendix C. Doxa compared with OCaml
+
+Doxa and OCaml look alike in their types and differ in how programs run.
+OCaml is a functional language: a program computes values, and may use
+mutable state and effects. Doxa is a logic language: a program states
+relations, and running it means proving a goal. Its logic comes from
+λProlog, its analysis of modes and determinism resembles Mercury, and its
+processes come from the π-calculus.
+
+### What they share
+
+- **Types in ML notation.** `type producer channel int -> int -> o.` uses
+  curried, right-associative arrows, as in OCaml. Type constructors take
+  parameters: `kind tree A : type -> type` corresponds to OCaml's `'a tree`.
+- **Algebraic data.** A kind with constructors,
+  `kind fact ::= p | q | r.`, does the work of an OCaml variant type,
+  `type fact = P | Q | R`.
+- **Abstractions.** `X\ body` is Doxa's `fun x -> body`, and predicates are
+  passed as arguments, like functions in OCaml.
+- **Compilation to native code.** `doxac` compiles through LLVM; OCaml has
+  its own native back end.
+- **Modules.** Doxa has `module`, `accumulate` and `import` (§4), which are much
+  simpler than OCaml's modules: there are no signatures and no functors.
+
+### Where they differ
+
+| | **OCaml** | **Doxa** |
+|---|---|---|
+| Paradigm | functions, evaluated to values | relations, proved by clauses, unification and backtracking |
+| Truth | `bool` is an ordinary value | `o` is the type of propositions; a name whose type ends in `-> o` is a predicate (§1) |
+| Abstractions | closures, which cannot be inspected | λ-terms are data: unification looks inside them (higher-order abstract syntax) |
+| Logical connectives | none | `pi`, `sigma`, `=>` (a local assumption) |
+| Modes and determinism | not applicable | inferred by the compiler; written by hand only in `foreign` declarations (`det`, `semidet`, …) |
+| Concurrency | a library: `Event` (synchronous channels in the style of Concurrent ML), domains, effects, Eio | part of the language: `C ! V`, `C ? X`, `P \| Q`, `(P) + (Q)`, `nu`, `bang`, `after N`, `spawn` (§2) |
+| Channels | typed | typed: a message of the wrong type is a compile-time error |
+| Scheduling | domains run in parallel, in an order that may change between runs | processes take turns and runs are repeatable; `--workers N` uses several cores, and the order of messages may then differ |
+| Libraries for agents | none | Atkinson's agents, `karo`, `bratman`, `cl`, `kelsen`, `hybrid`, `ihl`, `doxalogos` |
+| Maturity | decades of use; opam, GADTs, mutable state, exceptions | a research language with one compiler and its own runtime |
+
+### The same program in both
+
+The producer and consumer of §2 (`doxac/tests/procs.doxa`):
+
+```prolog
+producer(C, 0) :- C ! 0.
+producer(C, N) :- N > 0, C ! N, M is N - 1, producer(C, M).
+
+consumer(C, Acc) :- C ? X, (X = 0 -> printf("sum %d\n", [i(Acc)]) ; A is Acc + X, consumer(C, A)).
+
+main :- nu c\ (producer(c, 5) | consumer(c, 0)).     -- prints "sum 15"
+```
+
+In OCaml, with the `Event` module of the `threads` library:
+
+```ocaml
+let rec producer c n =
+  Event.sync (Event.send c n);
+  if n > 0 then producer c (n - 1)
+
+let rec consumer c acc =
+  match Event.sync (Event.receive c) with
+  | 0 -> Printf.printf "sum %d\n" acc
+  | x -> consumer c (acc + x)
+
+let () =                                              (* prints "sum 15" *)
+  let c = Event.new_channel () in
+  let t = Thread.create (producer c) 5 in
+  consumer c 0;
+  Thread.join t
+```
+
+The model of communication is the same: typed channels, and a send waits
+for its receive. The difference is where it lives. In OCaml it is a library
+added to a functional language, and the program creates and joins threads
+itself. In Doxa a process is a goal, so `nu`, `|`, `!` and `?` combine
+freely with logic: a guard can be a logical test, and a query can run
+inside a process.
+
+### When to choose which
+
+OCaml suits general-purpose programs that need speed, tools and libraries.
+Doxa suits programs about agents: what they believe and intend, what they
+are obliged to do, and what they tell each other. There it provides
+inference, agents as processes and their messages in one typed language,
+instead of a logic engine joined to a library for concurrency.
