@@ -176,19 +176,6 @@ The previous version of Doxa is archived in
        collecting several times while the data piles up;
      - parallel marking: a collection already stops every worker; they could
        share the marking instead of waiting.
-     Lessons from Rust, which has no collector at all and gets C speed from
-     ownership (2026-12-23):
-     - ownership allows change in place: with unique modes, as in Mercury (a
-       value passed in that nobody else sees may be changed), `set_array`,
-       `put_map` and a string builder could write into their argument instead of
-       copying a path of the tree;
-     - generic code made once for each type: `list int`, `array int` and
-       `array real` laid out flat, with machine numbers, as the native entries
-       already do for the numbers of a predicate;
-     - resources released by their owner: a socket closed when the process that
-       holds it ends (a supervisor, or the scheduler), not only by hand;
-     - errors as values: besides the operations that fail and leave `io_error`
-       (the last error of the process), forms that give `ok X | error E`.
      Lessons from Appel, *Modern Compiler Implementation in C* (chapters 13,
      15, 16.3, 18.4, 21.6; read 2026-12-23), most gain first:
      - allocation in about four instructions (§13.7): inline the fast path in
@@ -225,7 +212,7 @@ The previous version of Doxa is archived in
      bytes, text in UTF-8 by convention, checked at the boundaries (`to_utf8`, and
      `valid_utf8` to add). No immutable `bytes` type beside it, which would double
      the operations of strings, files, sockets, HTTP and CSV. A separate type is
-     worth it for a *mutable* buffer only (the first Rust lesson): appended to and
+     worth it for a *mutable* buffer only: appended to and
      changed in place while one process owns it.
 - **The debugger, next steps** (after 2026-12-23):
   - show a variable of the clause by its name (`p X`): the tracer knows the
