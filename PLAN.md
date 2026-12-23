@@ -121,7 +121,10 @@ The previous version of Doxa is archived in
         keep about 20 MB less. Of the 118 MB, about 50 are the cells of the
         strings and 54 the arrays of the rows (a cell for the array, two boxed
         numbers and a node per row): small numbers shared, or a compact form for
-        small arrays, is the next gain (`doxac/tests/bytes.doxa`);
+        small arrays, is the next gain (`doxac/tests/bytes.doxa`). *Done
+        (2026-12-23):* the numbers from -256 to 1023 are made once, outside the
+        heap, and shared (`doxa_int` in `doxac/runtime/term.cpp`): 118 to 102 MB
+        (mixed rows: 107 to 91 MB), a collection 18 to 15 ms;
      3. compact lists in the runtime: a list built at once (by a foreign
         function) is one block that `X :: Xs` takes apart like cells. Invisible
         to programs, but unification, matching, comparison, printing, the
@@ -132,9 +135,9 @@ The previous version of Doxa is archived in
      - slices with interior pointers: the collector keeps a block alive for a
        pointer into its middle: checked, and used by 2;
      - blocks without pointers are not scanned: done already (`H_DATA`);
-     - values that are not boxed: every `int` in a term is a cell of 32 bytes
-       now (an array of a row pays two); small numbers could be tagged in the
-       pointer, or shared and preallocated;
+     - values that are not boxed: every `int` in a term is a cell of 32 bytes;
+       small ones (-256 to 1023) are shared now. Tagging numbers in the pointer
+       would remove the rest, but every use of a term would have to test it;
      - arenas: the short-lived data of a parse or of a process in a region that
        is freed at once, the collector looking only at what is still referred to;
      - a hint before a bulk load: let the threshold grow ahead of it, instead of

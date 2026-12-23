@@ -60,7 +60,25 @@ static doxaTerm *varWithStamp(int64_t stamp) {
 
 extern "C" doxaTerm *doxa_var(void) { return varWithStamp(Stamp.load(std::memory_order_relaxed)); }
 
+// The numbers from SmallMin to SmallMax are made once, outside the heap, and
+// shared: a number is never changed after it is made (only compound terms and
+// variables are written to), and the collector leaves alone a pointer that is
+// not into the heap, as it does for atoms. The size and the shift of every
+// array, and most counters, then cost no cell.
+static constexpr int64_t SmallMin = -256, SmallMax = 1023;
+alignas(64) static doxaTerm SmallInts[SmallMax - SmallMin + 1];
+[[maybe_unused]] static const bool SmallIntsMade = [] {
+  for (int64_t v = SmallMin; v <= SmallMax; ++v) {
+    SmallInts[v - SmallMin].tag = T_INT;
+    SmallInts[v - SmallMin].i = v;
+  }
+  return true;
+}();
+
 extern "C" doxaTerm *doxa_int(int64_t v) {
+  if ((uint64_t)(v - SmallMin) <= (uint64_t)(SmallMax - SmallMin)) {
+    return &SmallInts[v - SmallMin];
+  }
   doxaTerm *t = newCell(T_INT, SmallCell, 0);
   t->i = v;
   return t;
