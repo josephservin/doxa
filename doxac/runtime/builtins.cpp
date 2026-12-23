@@ -39,13 +39,13 @@ static const char *S(doxaTerm *t) {
     doxa_fatal(t->tag == T_REF ? "instantiation error: a string is needed, but the argument is an unbound variable"
                             : "expected a string, found " + showTerm(t));
   }
-  return t->name;
+  return t->str;
 }
 
 // the length in bytes of a string (S checks that it is one)
 static size_t SL(doxaTerm *t) {
   S(t);
-  return (size_t)deref(t)->i;
+  return strLen(deref(t));
 }
 
 // a string's bytes and length, with one look at the term
@@ -54,7 +54,7 @@ static inline std::string_view SV(doxaTerm *t) {
   if (__builtin_expect(d->tag != T_STR, 0)) {
     S(t); // the error
   }
-  return std::string_view(d->name, (size_t)d->i);
+  return strView(d);
 }
 
 // all the bytes of a string, zero bytes too

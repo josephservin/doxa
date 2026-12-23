@@ -239,6 +239,8 @@ void trace(Marker &M, char *obj, uint32_t b) {
     mark(M, t->ref);
     return;
   case T_STR:
+    mark(M, t->str); // into the cell itself, or into the string of a slice
+    return;
   case T_CHAN:
   case T_HANDLE:
     mark(M, t->name);

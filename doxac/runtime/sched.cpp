@@ -403,8 +403,8 @@ static uint32_t keyOf(doxaTerm *t) {
   }
   case T_STR:
     h = 5381;
-    for (int64_t i = 0; i < 64 && i < t->i; ++i) {
-      h = h * 33 + (unsigned char)t->name[i];
+    for (size_t i = 0, n = strLen(t); i < 64 && i < n; ++i) {
+      h = h * 33 + (unsigned char)t->str[i];
     }
     break;
   case T_STRUCT: // the arguments of a type have constructors of one type

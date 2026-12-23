@@ -23,7 +23,7 @@ static doxaTerm *strTerm(doxaTerm *t, const char *who) {
 }
 static std::string_view view(doxaTerm *t, const char *who) {
   t = strTerm(t, who);
-  return std::string_view(t->name, (size_t)t->i);
+  return strView(t);
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +207,7 @@ static bool readCsv(doxaTerm **a, const char *who, Parsed &P, doxaTerm *&base, s
     std::string u = toUtf8(text, enc);
     base = doxa_string_n(u.data(), u.size());
   }
-  std::string_view t(base->name + off, (size_t)base->i - off);
+  std::string_view t = strView(base).substr(off);
   return parseCsv(delim, t, P);
 }
 

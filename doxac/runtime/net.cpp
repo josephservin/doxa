@@ -47,7 +47,7 @@ static std::string strArg(doxaTerm *t) {
   if (t->tag != T_STR) {
     doxa_fatal("instantiation error: a string is needed");
   }
-  return std::string(t->name, (size_t)t->i); // zero bytes too
+  return std::string(strView(t)); // zero bytes too
 }
 // A name for the system (a host, a file): it cannot hold a zero byte
 static bool zeroIn(const std::string &s) { return s.find('\0') != std::string::npos; }

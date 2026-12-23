@@ -130,7 +130,14 @@ The previous version of Doxa is archived in
         node (`doxac/runtime/data.cpp`; the sizes around 32 in
         `doxac/tests/data.doxa`): 102 to 86 MB (mixed: 91 to 75 MB), reading
         75 to 68 ms, a collection 17 to 13 ms. Of the 86 MB, about 50 are the
-        strings: a slice is a cell of 32 bytes for a pointer and a length;
+        strings: a slice is a cell of 32 bytes for a pointer and a length.
+        *Done (2026-12-23):* a string is a cell of 16 bytes (its length in
+        `arity`, a pointer to its bytes at offset 8; `strLen` in
+        `doxac/runtime/rt.h`), and a string that is made, not cut, has its bytes
+        right after the cell, in one allocation instead of two: 86 to 62 MB
+        (mixed: 75 to 55 MB), reading 68 to 55–63 ms; the lists of rows 171 to
+        147 MB. Strings of 2^31 bytes or more keep their length in `i` (a cell
+        of 24 bytes; not tested, for want of memory);
      3. compact lists in the runtime: a list built at once (by a foreign
         function) is one block that `X :: Xs` takes apart like cells. Invisible
         to programs, but unification, matching, comparison, printing, the

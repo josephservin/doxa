@@ -80,8 +80,8 @@ void encode(doxaTerm *t, std::string &out, int depth) {
       out += buf;
       return;
     case T_STR:
-      out += "s" + std::to_string(t->i) + ":";
-      out.append(t->name, (size_t)t->i);
+      out += "s" + std::to_string(strLen(t)) + ":";
+      out.append(strView(t));
       return;
     case T_STRUCT:
       if (t->ctor >= 0) {
@@ -307,7 +307,7 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
   }
   case J_STR: {
     doxaTerm *x = jsonArg(t, 0, T_STR);
-    jsonString(std::string_view(x->name, (size_t)x->i), out);
+    jsonString(strView(x), out);
     return;
   }
   default:
@@ -324,7 +324,7 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
     line(depth + 1);
     if (obj) {
       doxaTerm *k = jsonArg(xs[i], 0, T_STR);
-      jsonString(std::string_view(k->name, (size_t)k->i), out);
+      jsonString(strView(k), out);
       out += indent >= 0 ? ": " : ":";
       jsonWrite(jsonArg(xs[i], 1, -1), out, indent, depth + 1);
     } else {
@@ -551,7 +551,7 @@ extern "C" int32_t doxa_json_read(doxaTerm **a) {
     doxa_fatal("string_to_json: the text is not known");
   }
   // a copy that ends with a zero byte, for the reader (t may be a slice)
-  std::string text(t->name, (size_t)t->i);
+  std::string text(strView(t));
   JsonReader R{text.c_str(), text.c_str(), ""};
   doxaTerm *v = R.value(0);
   R.space();

@@ -100,10 +100,14 @@ def show(mem, address, depth=0):
     if t.tag == FLOAT:
         s = "%.15g" % struct.unpack("<d", mem.read(t.address + 16, 8))[0]
         return s if re.search(r"[.eEn]", s) else s + ".0"
-    if t.tag == STR:  # bytes and a length (value); a slice has no zero byte at its end
-        if not 0 <= t.value <= 1 << 40:
+    if t.tag == STR:  # a cell of 16 bytes: the length in arity, the bytes at offset 8
+        # (a string of 2^31 bytes or more: arity -1, the length in value); a
+        # slice has no zero byte at its end
+        size = t.arity if t.arity >= 0 else t.value
+        data_at = struct.unpack("<Q", mem.read(t.address + 8, 8))[0]
+        if not 0 <= size <= 1 << 40:
             raise Bad()
-        data = mem.read(t.name, min(t.value, MAX_STRING + 1)) if t.value else b""
+        data = mem.read(data_at, min(size, MAX_STRING + 1)) if size else b""
         return quote_string(data.decode("utf-8", "replace"))
     if t.tag == CHAN:
         return "<<channel %d>>" % t.value

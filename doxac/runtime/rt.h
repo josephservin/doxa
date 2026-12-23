@@ -9,6 +9,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 enum doxaTag : int32_t {
@@ -44,6 +45,7 @@ struct doxaTerm {
     };
     uint64_t serial; // T_REF: age, for the standard order and for printing
     Env *env;        // T_APP of arity 0 or -1
+    const char *str; // T_STR: the bytes (see strLen)
   };
   union {
     doxaTerm *ref;
@@ -63,9 +65,16 @@ struct doxaTerm {
   doxaProc cps;
   doxaDirect direct;
 };
-static_assert(offsetof(doxaTerm, ctor) == 8 && offsetof(doxaTerm, ref) == 16 && offsetof(doxaTerm, name) == 24 &&
+static_assert(offsetof(doxaTerm, ctor) == 8 && offsetof(doxaTerm, str) == 8 && offsetof(doxaTerm, ref) == 16 && offsetof(doxaTerm, name) == 24 &&
                   offsetof(doxaTerm, args) == 32 && offsetof(doxaTerm, cps) == 40 && T_HANDLE == 9,
               "debug/doxa_lldb.py reads terms with this layout");
+
+// A string is a cell of 16 bytes: its tag, its length in arity and a pointer
+// to its bytes, which follow the cell when it was made with them and lie in
+// another string when it is a slice. A string of 2^31 bytes or more has arity
+// -1 and its length in i, in a cell of 24 bytes. No zero byte follows a slice.
+static inline size_t strLen(const doxaTerm *t) { return t->arity >= 0 ? (size_t)t->arity : (size_t)t->i; }
+static inline std::string_view strView(const doxaTerm *t) { return std::string_view(t->str, strLen(t)); }
 
 doxaTerm *normApp(doxaTerm *t);
 

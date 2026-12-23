@@ -97,14 +97,28 @@ static const char *heapString(const char *s, size_t n) {
   return c;
 }
 
-// A string keeps its length in bytes in i, so that size, substring and the
-// other operations on positions take constant time. It holds no null byte.
+// A string keeps its length, so that size, substring and the other operations
+// on positions take constant time (the layout: strLen in rt.h). Its bytes
+// follow the cell, in one allocation, with a zero byte after them for C.
+static doxaTerm *stringCell(size_t n, size_t extra, size_t &head) {
+  bool large = n > (size_t)INT32_MAX;
+  head = large ? 24 : 16;
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, head + extra);
+  t->tag = T_STR;
+  t->arity = large ? -1 : (int32_t)n;
+  if (large) {
+    t->i = (int64_t)n;
+  }
+  return t;
+}
+
 extern "C" doxaTerm *doxa_string_n(const char *s, size_t n) {
-  // the copy is made first: while the cell is built it is on the stack
-  const char *c = heapString(s, n);
-  doxaTerm *t = newTerm(T_STR, SmallCell);
-  t->name = c;
-  t->i = (int64_t)n;
+  size_t head;
+  doxaTerm *t = stringCell(n, n + 1, head); // s stays alive: the caller holds it
+  char *c = (char *)t + head;
+  memcpy(c, s, n);
+  c[n] = 0;
+  t->str = c;
   return t;
 }
 
@@ -115,15 +129,16 @@ extern "C" doxaTerm *doxa_string(const char *s) { return doxa_string_n(s, strlen
 // the bytes of s alive for it, since a pointer into a block keeps the block.
 doxaTerm *stringSlice(doxaTerm *s, size_t from, size_t n) {
   s = deref(s);
-  if (from == 0 && n == (size_t)s->i) {
+  if (from == 0 && n == strLen(s)) {
     return s;
   }
   if (n == 0) {
     return doxa_string_n("", 0);
   }
-  doxaTerm *t = newTerm(T_STR, SmallCell);
-  t->name = s->name + from;
-  t->i = (int64_t)n;
+  size_t head;
+  const char *c = s->str + from;
+  doxaTerm *t = stringCell(n, 0, head);
+  t->str = c;
   return t;
 }
 
@@ -1006,7 +1021,7 @@ static int32_t unify(doxaTerm *a, doxaTerm *b) {
     case T_FLOAT:
       return a->f == b->f;
     case T_STR: // by length: a string may hold zero bytes
-      return a->i == b->i && !memcmp(a->name, b->name, (size_t)a->i);
+      return strView(a) == strView(b);
     case T_STRUCT:
       if (a->arity != b->arity || a->ctor != b->ctor || isConst(a) || strcmp(a->name, b->name)) {
         return 0;
@@ -1331,7 +1346,7 @@ int compareTerms(doxaTerm *a, doxaTerm *b) {
     case T_FLOAT:
       return cmp(a->f, b->f);
     case T_STR:
-      return cmp(std::string_view(a->name, (size_t)a->i).compare(std::string_view(b->name, (size_t)b->i)), 0);
+      return cmp(strView(a).compare(strView(b)), 0);
     case T_STRUCT:
       if (a->ctor != b->ctor) {
         return cmp(a->ctor, b->ctor);
@@ -1491,7 +1506,7 @@ std::string showTerm(doxaTerm *t, bool quoteStrings) {
   case T_FLOAT:
     return showFloat(t->f);
   case T_STR:
-    return quoteStrings ? quoteString(std::string_view(t->name, (size_t)t->i)) : std::string(t->name, (size_t)t->i);
+    return quoteStrings ? quoteString(strView(t)) : std::string(strView(t));
   case T_CLOSURE:
   case T_LAM: {
     if (!printable(t)) {

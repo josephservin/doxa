@@ -45,7 +45,7 @@ static uint32_t hashTerm(doxaTerm *t, uint32_t h = 2166136261u) {
       break;
     }
     case T_STR:
-      bytes(t->name, (size_t)t->i);
+      bytes(t->str, strLen(t));
       break;
     case T_STRUCT:
       bytes(t->name, strlen(t->name));
