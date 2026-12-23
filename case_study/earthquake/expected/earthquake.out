@@ -1,0 +1,101 @@
+=== Part 1. The paper's agent (Appendix A), one action a step
+  Eq. 19 on the paper's answer sets (Appendix B):
+  answer set 1: hospital                                      25  paper  25  ok
+  answer set 2: hospital and camp, n1 broken twice            33  paper  33  ok
+  answer set 3: hospital and camp                             43  paper  43  ok
+  the plans Doxa finds:
+    at most 4 actions, best: [get_medicine]
+  best plan of 4 actions: the hospital only (as answer set 1)  25  paper  25  ok
+    at most 5 actions, 3 best plans, the first: [detect_shock, evacuate, get_medicine, secure, build_shelter]
+  best plan of 5 actions: both goals, nothing broken (set 3)  43  paper  43  ok
+    goals it reaches                                           2  paper   2  ok
+    norms it breaks                                            0  paper   0  ok
+    both goals, the shelter built at once: breaks [n1 1 time]
+  the same goals with n1 broken (as answer set 2)             38  paper  33  (one breach, not two: see the notes)
+
+=== Part 2 and 3. The crews, the coordinator and the authority
+
+=== A calm mission: 6 steps
+  seismic   can detect_shock
+  lab       can detect_poison
+  medics    can get_medicine
+  engineers can evacuate, secure, build_shelter
+  utility   can stop_water
+  1. the coordinator plans
+        plan [detect_shock, get_medicine, evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  1. seismic   does detect_shock, and tells lab, medics, engineers, utility
+  2. medics    does get_medicine, and tells seismic, lab, engineers, utility
+  3. engineers does evacuate, and tells seismic, lab, medics, utility
+  4. engineers does secure, and tells seismic, lab, medics, utility
+  5. engineers does build_shelter, and tells seismic, lab, medics, utility
+  6. nothing more is worth doing
+        plan []: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  the mission's conduct: [detect_shock, get_medicine, evacuate, secure, build_shelter]
+        weighed [detect_shock, get_medicine, evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  what each crew believes at the end:
+    the mission changed populated, shock_detected, medicine_supplied, evacuated, area_secured, no_access, shelter_built
+    seismic   knows all of it
+    lab       knows all of it
+    medics    knows all of it
+    engineers knows all of it
+    utility   knows all of it
+  the authority finds due: []
+
+=== Poison in the water, then an aftershock: 7 steps
+  seismic   can detect_shock
+  lab       can detect_poison
+  medics    can get_medicine
+  engineers can evacuate, secure, build_shelter
+  utility   can stop_water
+  1. the coordinator plans
+        plan [detect_shock, get_medicine, evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  1. seismic   does detect_shock, and tells lab, medics, engineers, utility
+  2. lab       reports detect_poison, an event nobody ordered; the coordinator tells seismic, medics, engineers, utility
+  3. the coordinator plans
+        plan [get_medicine, stop_water, evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  3. medics    does get_medicine, and tells seismic, lab, engineers, utility
+  4. seismic   reports detect_shock, an event nobody ordered; the coordinator tells lab, medics, engineers, utility
+  5. the coordinator plans
+        plan [evacuate, secure, build_shelter]: utility 28, reaches [running_hospital, survivor_camp], breaks [n1, n2]
+  5. engineers does evacuate, and tells seismic, lab, medics, utility
+  6. engineers does secure, and tells seismic, lab, medics, utility
+  7. engineers does build_shelter, and tells seismic, lab, medics, utility
+  the mission's time is over
+  the mission's conduct: [detect_shock, detect_poison, get_medicine, detect_shock, evacuate, secure, build_shelter]
+        weighed [detect_shock, detect_poison, get_medicine, detect_shock, evacuate, secure, build_shelter]: utility 28, reaches [running_hospital, survivor_camp], breaks [n1, n2]
+  what each crew believes at the end:
+    the mission changed populated, shock_detected, poison_detected, medicine_supplied, evacuated, area_secured, no_access, shelter_built
+    seismic   knows all of it
+    lab       knows all of it
+    medics    knows all of it
+    engineers knows all of it
+    utility   knows all of it
+  the authority finds due: [fine (for n2), reprimand (for n1)]
+  the authority applies [fine, reprimand]; still to do: []
+
+=== The calm mission, but no crew is told anything: 6 steps
+  seismic   can detect_shock
+  lab       can detect_poison
+  medics    can get_medicine
+  engineers can evacuate, secure, build_shelter
+  utility   can stop_water
+  1. the coordinator plans
+        plan [detect_shock, get_medicine, evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  1. seismic   does detect_shock, and tells nobody
+  2. medics    does get_medicine, and tells nobody
+  3. engineers refuses evacuate: it does not believe it can
+  4. the coordinator plans
+        plan [evacuate, secure, build_shelter]: utility 43, reaches [running_hospital, survivor_camp], breaks []
+  4. engineers refuses evacuate: it does not believe it can
+  5. nothing more is worth doing
+        plan []: utility 25, reaches [running_hospital], breaks []
+  the mission's conduct: [detect_shock, get_medicine]
+        weighed [detect_shock, get_medicine]: utility 25, reaches [running_hospital], breaks []
+  what each crew believes at the end:
+    the mission changed shock_detected, medicine_supplied
+    seismic   does not know of medicine_supplied
+    lab       does not know of shock_detected, medicine_supplied
+    medics    does not know of shock_detected
+    engineers does not know of shock_detected, medicine_supplied
+    utility   does not know of shock_detected, medicine_supplied
+  the authority finds due: []

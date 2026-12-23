@@ -15,7 +15,7 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 ---
 
-*Test case of the Doxa language (PLAN.md, "Testing"). Sources: this folder, [case_study/](./).*
+*Test case of the Doxa language (PLAN.md, "Testing"). Sources: this folder, [case_study/pierson/](./).*
 
 The problem is the one posed by K. Atkinson and T. Bench-Capon, *Legal
 case-based reasoning as practical reasoning* (Artificial Intelligence and
@@ -318,7 +318,7 @@ model checker computes it faithfully.
 | Paper | Comparison | Result |
 |---|---|---|
 | Atkinson & Bench-Capon 2005 (the problem) | the decision of each agent at each level, the argument each relies on, who puts forward each argument of Figures 1–3 | all agree (§3.1) |
-| Atkinson, Bench-Capon & McBurney, *Attacks on a presumptive argument scheme* (the 17 objections and their pre-conditions) | [atkinson/pierson.doxa](../atkinson/pierson.doxa) generates the frameworks from the same agents with that paper's objections (21 arguments at Level 1 instead of the figure's 8). `run.sh` compares the final decisions | same four decisions |
+| Atkinson, Bench-Capon & McBurney, *Attacks on a presumptive argument scheme* (the 17 objections and their pre-conditions) | [atkinson/pierson.doxa](../../atkinson/pierson.doxa) generates the frameworks from the same agents with that paper's objections (21 arguments at Level 1 instead of the figure's 8). `run.sh` compares the final decisions | same four decisions |
 | Atkinson & Bench-Capon 2007 (AATS, scheme AS2) | does not treat *Pierson v. Post*; implemented in `atkinson/` (trains example) | – |
 
 The two Doxa programs build the frameworks differently: one from the paper's
@@ -328,7 +328,7 @@ same verdicts.
 ## 5. Verification
 
 ```
-$ case_study/run.sh
+$ case_study/pierson/run.sh
 ok    pierson_post     output identical to expected/pierson_post.out
 ok    paper            no comparison with the paper or expected answer reports DIFFERS
 ok    atkinson         the four Level 3 decisions equal those of atkinson/pierson.doxa
@@ -944,7 +944,7 @@ Yes. The language and its libraries already have every part needed:
   `comm_step` from Trollope to Livingston is derived from the message that
   Livingston received (library `conversation`).
 
-Its output (`../doxac/build/doxac conference.doxa --run`):
+Its output (`../../doxac/build/doxac conference.doxa --run`):
 
 ```
   livingston before: certainty of malice 0.0, intentions [intention "forDefendant" ["findDefendant"]]
@@ -985,7 +985,7 @@ indistinguishability $\approx$, carries communication.
 
 **The ways a formula moves between worlds.**
 
-| Mechanism | In Doxa (`../doxac/lib/ihl.doxa`) | What it means | In `pierson_post.doxa` |
+| Mechanism | In Doxa (`../../doxac/lib/ihl.doxa`) | What it means | In `pierson_post.doxa` |
 |---|---|---|---|
 | Action access $\prec$ (`[Ag:Act]`, `<Ag:Act>`) | `iedge(D, Ag, Act, E)`; followed by `acc_act` (line 109) and `ibox_act` (line 162) | Agent Ag, by doing Act, goes from world D to world E. Each edge carries its agent, so a judge follows only its own edges. | Each judge has only its own path, `tompkins@facts`, `tompkins@level1`, ... (`judge_path`, line 747). No edge joins one judge's worlds to another's. |
 | Epistemic indistinguishability $\approx_{s,\mathit{Ag}}$ ($K_{\mathit{Ag}}$) | `ieq(Ag, D, E)`; used by `ep_links` and `ep_same` (lines 114--124) and `iknow` (line 168) | Ag cannot tell world D from world E. $K_{\mathit{Ag}}\,\varphi$ holds when $\varphi$ holds in every world Ag cannot tell from this one, in this state and every later state. | Empty. Every state is `mkstate N Worlds nil Edges nil Val` (line 792). Each judge tells every world apart, so its knowledge is what holds in its own world. |

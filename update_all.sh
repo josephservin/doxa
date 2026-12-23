@@ -11,12 +11,13 @@
 # What it updates:
 #   1. the compiler          make -C doxac all
 #   2. the tests             doxac/tests/run.sh, make -C atkinson test,
-#                            case_study/run.sh, case_study/conference.doxa
+#                            case_study/pierson/run.sh, case_study/pierson/conference.doxa,
+#                            case_study/earthquake/run.sh
 #   3. the PDFs              pandoc + xelatex, one command per document (below)
 #
 # What it never touches:
 #   - expected outputs (to accept a new Pierson output on purpose, run
-#     `sh case_study/run.sh --update` yourself);
+#     `sh case_study/pierson/run.sh --update` yourself);
 #   - any .doxa program or .md source.
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -62,7 +63,8 @@ if [ $do_tests = 1 ]; then
   }
   suite "compiler and library" kc_tests  sh doxac/tests/run.sh
   suite "atkinson"             atkinson  make -C atkinson test
-  suite "pierson v. post"      case_study sh case_study/run.sh
+  suite "pierson v. post"      case_study sh case_study/pierson/run.sh
+  suite "earthquake"           earthquake sh case_study/earthquake/run.sh
 
   if [ -x "$HOME/.elan/bin/lake" ] || command -v lake > /dev/null; then
     logf="$LOG/proofs.log"
@@ -75,9 +77,9 @@ if [ $do_tests = 1 ]; then
   # the judges' conference: an exploratory program with no expected file;
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
-  mkdir -p case_study/build
-  if doxac/build/doxac case_study/conference.doxa -o case_study/build/conference > "$logf" 2>&1 \
-     && case_study/build/conference >> "$logf" 2>&1 \
+  mkdir -p case_study/pierson/build
+  if doxac/build/doxac case_study/pierson/conference.doxa -o case_study/pierson/build/conference > "$logf" 2>&1 \
+     && case_study/pierson/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
      && grep -q "at message 1: K_livingston malice = yes" "$logf"; then
     pass "conference.doxa (K_livingston malice: no -> yes)"
@@ -115,7 +117,8 @@ if [ $do_docs = 1 ]; then
     GFM="-f markdown+gfm_auto_identifiers"   # for documents with internal #anchor links
 
     pdf docs          Doxa-Technical-Report.md
-    pdf case_study    __pierson_post_case.md
+    pdf case_study/pierson __pierson_post_case.md
+    pdf case_study/earthquake __earthquake_case.md
     pdf doxac/docs       reference.md          $GFM
     pdf dokumentation doxalang.md              $GFM
     pdf .             doxagrammar.md        $GFM

@@ -662,11 +662,19 @@ worlds_along(K, W, [A | As], [W | Ws]) :- has_action(K, A, Act), after(W, Act, W
 
 -- weigh(O, K, Plan, Out): what the plan reaches, what it breaks, and its utility
 type weigh  lorder P -> agent P -> list string -> outcome -> o.
-weigh(O, K, Plan, outcome(Plan, Rs, Bs, U)) :-
-    reached(K, Plan, Rs),
+weigh(O, K, Plan, Out) :- weigh_after(O, conduct(K, []), Plan, Out).
+
+-- weigh_after(O, C, Plan, Out): the same for the plan that continues the conduct C:
+-- what the whole period reaches and breaks, the actions already done and Plan.
+-- What is past (the desires reached, the instances violated) is the same for every
+-- continuation; the norms the past has started still bind the continuation
+type weigh_after  lorder P -> conduct P -> list string -> outcome -> o.
+weigh_after(O, conduct(K, Done), Plan, outcome(Plan, Rs, Bs, U)) :-
+    append(Done, Plan, All),
+    reached(K, All, Rs),
     agent_name(K, Ag), world(K, W),
-    delicts(O, conduct(K, Plan), Ids),
-    map(N\ B\ sigma T\ (times_broken(O, Ag, W, Plan, N, T), B = pr(N, T)), Ids, Bs),
+    delicts(O, conduct(K, All), Ids),
+    map(N\ B\ sigma T\ (times_broken(O, Ag, W, All, N, T), B = pr(N, T)), Ids, Bs),
     foldl(D\ G0\ G\ sigma V\ (worth_of(K, D, V), G is G0 + V), Rs, 0, Gain),
     foldl(B\ L0\ L\ sigma N\ sigma T\ sigma C\ (B = pr(N, T), cost_of(O, N, C), L is L0 + C * T), Bs, 0, Loss),
     U is Gain - Loss.
@@ -680,26 +688,39 @@ course(K, W, N, [A | Plan]) :-
     after(W, action(A, Pre, Post), W1), course(K, W1, N - 1, Plan).
 
 -- plans(O, K, N, Os): the plans of at most N actions, weighed
-type plans  lorder P -> agent P -> int -> list outcome -> o.
-plans(O, K, N, Os) :-
-    world(K, W),
-    findall(X\ sigma P\ sigma Rs\ (course(K, W, N, P), weigh(O, K, P, X), X = outcome(_, Rs, _, _), not(Rs = [])),
+-- plans_after(O, C, N, Os): the plans of at most N more actions after the conduct
+-- C, weighed with it; a plan is one with which the period reaches a desire (the
+-- empty plan, to do nothing more, is one once a desire is reached)
+type plans        lorder P -> agent P -> int -> list outcome -> o.
+type plans_after  lorder P -> conduct P -> int -> list outcome -> o.
+plans(O, K, N, Os) :- plans_after(O, conduct(K, []), N, Os).
+plans_after(O, C, N, Os) :-
+    now_agent(C, K1), world(K1, W),
+    findall(X\ sigma P\ sigma Rs\ (course(K1, W, N, P), weigh_after(O, C, P, X), X = outcome(_, Rs, _, _), not(Rs = [])),
             Os).
 
 -- best_plans(O, K, N, Os): the plans of at most N actions with the greatest
--- utility, the shortest of them; none if no plan reaches a desire
-type best_plans  lorder P -> agent P -> int -> list outcome -> o.
-best_plans(O, K, N, Best) :-
-    plans(O, K, N, Os),
+-- utility, the shortest of them; none if no plan reaches a desire.
+-- best_plans_after(O, C, N, Os): the same for the plans that continue the conduct
+-- C: what the agent should do next, in the middle of its period
+type best_plans        lorder P -> agent P -> int -> list outcome -> o.
+type best_plans_after  lorder P -> conduct P -> int -> list outcome -> o.
+type best_of           list outcome -> list outcome -> o.
+best_plans(O, K, N, Best) :- best_plans_after(O, conduct(K, []), N, Best).
+best_plans_after(O, C, N, Best) :- plans_after(O, C, N, Os), best_of(Os, Best).
+best_of(Os, Best) :-
     foldl(X\ M0\ M\ sigma U\ (X = outcome(_, _, _, U), M = (if (U > M0) then U else M0)), Os, 0 - 1000000000, Max),
     filter(X\ X = outcome(_, _, _, Max), Os, Top),
     foldl(X\ M0\ M\ sigma P\ sigma L\ (X = outcome(P, _, _, _), length(P, L), M = (if (L < M0) then L else M0)),
           Top, 1000000000, Shortest),
     filter(X\ sigma P\ (X = outcome(P, _, _, _), length(P, Shortest)), Top, Best).
 
--- choose(O, K, N, Out): the plan the agent chooses: the first of the best
-type choose  lorder P -> agent P -> int -> outcome -> o.
+-- choose(O, K, N, Out): the plan the agent chooses: the first of the best.
+-- choose_after(O, C, N, Out): the same, after the conduct C
+type choose        lorder P -> agent P -> int -> outcome -> o.
+type choose_after  lorder P -> conduct P -> int -> outcome -> o.
 choose(O, K, N, Out) :- best_plans(O, K, N, [Out | _]).
+choose_after(O, C, N, Out) :- best_plans_after(O, C, N, [Out | _]).
 
 -- ---------------------------------------------------------------------------
 -- Combining legal orders, and the model K = <(N, <), {D, R^n_{a,g}, ν}>

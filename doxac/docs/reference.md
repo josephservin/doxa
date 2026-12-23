@@ -1254,7 +1254,7 @@ Notes:
 - Inside an agent block `intend` is a keyword; call the library predicate
   through a wrapper defined outside the block.
 
-Example ([case_study/conference.doxa](../../case_study/conference.doxa)):
+Example ([case_study/pierson/conference.doxa](../../case_study/pierson/conference.doxa)):
 
 ```prolog
 comm_ihl_model "before" ["w_malice", "w_innocent"] []
@@ -1289,6 +1289,7 @@ and its beliefs `W`:
 | `sanctions(O, Cs, O1, Ds)` | `O1` is `O` with the sanctions that the conducts `Cs` call for in force; `Ds` are `due(Sanction, Offender, Delict)`. A sanction not applied is a delict in its turn |
 | `weigh(O, K, Plan, Out)` | `Out = outcome(Plan, Reached, Broken, Utility)`: the active desires whose goal holds before or after one of the actions, the norms the plan breaks (`delicts`, with the period ending with the plan) paired with how many times (each broken instance of a norm with a deadline counts), and the worth of what it reaches less the cost of what it breaks (Shams et al., 2017, Eq. 19) |
 | `plans(O, K, N, Os)`, `best_plans(O, K, N, Os)` | the plans of at most `N` actions (whose preconditions hold when they are done) that reach a desire, weighed; those with the greatest utility, the shortest of them. A norm is not a barrier: the agent may break it when what it gains is worth more |
+| `weigh_after(O, C, Plan, Out)`, `plans_after(O, C, N, Os)`, `best_plans_after(O, C, N, Os)`, `choose_after(O, C, N, Out)` | the same for a plan that continues the conduct `C = conduct(K, Done)`: what to do next in the middle of the period. The plan is weighed with what is already done (`Done` and `Plan` together): the past is the same for every continuation, and the norms it has started still bind. Once a desire is reached, the empty plan (to do nothing more) is one of the plans |
 | `choose(O, K, N, Out)` | the first of `best_plans` |
 | `cost_of(O, N, C)`, `worth_of(K, D, V)` | what breaking the norm `N` costs; what reaching the desire `D` is worth to `K` |
 | `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
