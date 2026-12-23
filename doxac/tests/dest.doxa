@@ -1,0 +1,66 @@
+-- Destination passing ($dst in the code generator): outputs stored where they
+-- are wanted. Each case is checked against what it must give.
+module dest.
+accumulate lists.
+
+kind tree type.
+type leaf tree.
+type node tree -> int -> tree -> tree.
+
+-- front to back: the list cell has an empty tail, which the call fills
+type upto  int -> int -> list int -> o.
+upto I N L :- (I >= N -> L = nil ; J is I + 1, L = I :: M, upto J N M).
+
+-- the same, with a failure after the store when a number is 13
+type upto_no13  int -> int -> list int -> o.
+upto_no13 I N L :- (I >= N -> L = nil ; not (I = 13), J is I + 1, L = I :: M, upto_no13 J N M).
+
+-- the tail is seen before it is filled: it must be a variable then
+type peek  int -> list int -> o.
+peek N L :- (N = 0 -> L = nil ; L = N :: M, M = Same, K is N - 1, peek K Same).
+
+-- the term is used before its slot is filled
+type early  int -> list int -> o.
+early N L :- (N = 0 -> L = nil ; L = N :: M, length L _, K is N - 1, early K M).
+
+-- a term in the head at the output
+type pair_up  int -> list int -> o.
+pair_up N [N, M] :- M is N + 1.
+
+-- an output that a clause never sets
+type maybe  int -> list int -> o.
+maybe N L :- (N > 0 -> L = [N] ; true).
+
+-- two slots in one term, both filled by calls
+type build  int -> tree -> o.
+build D T :- (D = 0 -> T = leaf ; E is D - 1, T = node L D R, build E L, build E R).
+
+-- a number as output, beside a list
+type count_down  int -> list int -> int -> o.
+count_down N L S :- (N = 0 -> L = nil, S = 0 ; K is N - 1, L = N :: M, count_down K M S0, S is S0 + N).
+
+-- not the last call: the call fills the slot and the clause goes on
+type twice  int -> list int -> o.
+twice N L :- (N = 0 -> L = nil ; L = N :: M, K is N - 1, twice K M, length M _).
+
+-- only one branch gives a destination
+type branchy  int -> list int -> o.
+branchy N L :- (N = 0 -> L = nil ; R is N mod 2, R = 0 -> L = N :: M, K is N - 1, branchy K M ; K is N - 1, branchy K M0, L = M0).
+
+type say  A -> o.
+say X :- write X, nl.
+
+type size  tree -> int -> o.
+size leaf 0.
+size (node L _ R) N :- size L A, size R B, N is A + B + 1.
+
+main :-
+    upto 0 5 A, say A,
+    (upto_no13 0 20 _ -> say "wrong" ; say "13 fails"), upto_no13 0 10 B, say B,
+    peek 3 C, say C, early 3 D, say D,
+    pair_up 4 E, say E,
+    maybe 2 F, say F, (maybe 0 G, G = [7] -> say G ; say "?"),
+    build 3 T, size T Sz, say Sz,
+    count_down 4 H S, say (pr H S),
+    twice 3 I, say I, branchy 5 J, say J,
+    upto 0 20000 Big, garbage_collect, length Big N, last Big X, say (pr N X).

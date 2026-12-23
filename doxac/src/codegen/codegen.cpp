@@ -280,7 +280,12 @@ struct Native {
   std::vector<char> In;   // for each argument: its kind if it is passed as a number
   std::vector<char> Kind; // the kind of its type: 'I', 'F' or 'T'
   std::vector<int> Outs;  // the arguments that $n returns
-  Function *N = nullptr, *B = nullptr;
+  std::vector<bool> Out;  // the arguments that are outputs
+  // $n returns the numbers among its results; $b takes every argument as a
+  // term; $d takes for each output the address where to store it (destination
+  // passing): a list built front to back is then one cell for each element,
+  // with no variable for its tail. Only for procedures that build such terms.
+  Function *N = nullptr, *B = nullptr, *D = nullptr;
 };
 using NativeOf = std::function<Native *(const PredDecl *, int)>;
 
@@ -502,6 +507,14 @@ public:
     std::map<std::string, Known> V;
     int Binds = 0;     // goals on the way here that may have bound variables
     bool Dead = false; // control does not get here
+    // Destinations ($d): variables whose value is to be stored at an address
+    // (in DestSlots) instead of being made. A variable of the head that is an
+    // output of $d, or a slot left empty in a term that has just been built
+    // (HoleOf: the variable of that term). Until it is filled, nothing may see
+    // the term: any other use of either variable fills the slot with a new
+    // variable first (fillDest).
+    std::set<std::string> Dest;
+    std::map<std::string, std::string> HoleOf;
   };
   State St;
   std::map<std::string, char> Nums;         // the variables that are numbers, and their kind
@@ -512,6 +525,8 @@ public:
   std::map<BasicBlock *, std::pair<int, BasicBlock *>> Clean;
 
   // Of a native entry
+  bool DestEntry = false;     // $d
+  std::map<std::string, Value *> DestSlots; // of each destination: its address
   std::vector<TermP> Results; // the terms whose numbers it returns
   std::vector<char> ResultKinds;
   BasicBlock *Allocas = nullptr;
@@ -602,6 +617,7 @@ public:
     State St;
   };
   SavedIP enter(Function *F) {
+    fillDests(); // a destination's address is in the function that has it
     SavedIP S{Builder.saveIP(), Frame, Sub, Builder.getCurrentDebugLocation(), St};
     unsigned Line = S.Loc ? S.Loc.getLine() : 0;
     Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
@@ -902,7 +918,7 @@ public:
   bool isNum(const std::string &V) const { return Nums.count(V) > 0; }
   bool unused(const std::string &V) {
     const Known &K = St.V[V];
-    return !Dbg && !K.Term && !K.Num;
+    return !Dbg && !K.Term && !K.Num && !St.Dest.count(V);
   }
   bool unused(const TermP &T) { return T->K == Term::Var && unused(T->Name); }
   bool known(const TermP &T) { // its number is known here
@@ -914,6 +930,12 @@ public:
 
   // The term of a variable
   Value *term(const std::string &V) {
+    if (!St.Dest.empty()) {
+      if (St.Dest.count(V)) {
+        fillDest(V);
+      }
+      fillHolesOf(V);
+    }
     if (!Dbg && !St.V[V].Term) {
       Known &K = St.V[V];
       Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("doxa_var"));
@@ -932,6 +954,108 @@ public:
   void setTerm(const std::string &V, Value *T) {
     Builder.CreateStore(T, slotAddr(Slots.at(V)));
     St.V[V].Term = true;
+  }
+
+  // ---- destinations ($d) ----------------------------------------------------------
+
+  // Where the address of the destination of V is kept
+  Value *destSlot(const std::string &V) {
+    Value *&S = DestSlots[V];
+    if (!S) {
+      BasicBlock *E = Allocas ? Allocas : &Builder.GetInsertBlock()->getParent()->getEntryBlock();
+      S = IRBuilder<>(E, E->begin()).CreateAlloca(ptrTy(), nullptr, "dest." + V);
+    }
+    return S;
+  }
+  Value *destAddr(const std::string &V) { return Builder.CreateLoad(ptrTy(), destSlot(V)); }
+  void setDest(const std::string &V, Value *Addr, const std::string &Of = "") {
+    Builder.CreateStore(Addr, destSlot(V));
+    St.Dest.insert(V);
+    if (!Of.empty()) {
+      St.HoleOf[V] = Of;
+    }
+  }
+  // V is no longer a destination: its value has been stored there
+  void destDone(const std::string &V) {
+    St.Dest.erase(V);
+    St.HoleOf.erase(V);
+  }
+
+  // Store into the destination of V what is known of it: its number, or a new
+  // variable, which is its term from now on
+  void fillDest(const std::string &V) {
+    Known K = St.V[V];
+    Value *Addr = destAddr(V);
+    Value *T = K.Num ? makeNum(loadNum(V), Nums.at(V)) : Builder.CreateCall(rt("doxa_var"));
+    Builder.CreateStore(T, Addr);
+    destDone(V);
+    setTerm(V, T);
+  }
+  // Before the term of V is seen: the slots left empty in it
+  void fillHolesOf(const std::string &V) {
+    std::vector<std::string> Hs;
+    for (auto &H : St.HoleOf) {
+      if (H.second == V && St.Dest.count(H.first)) {
+        Hs.push_back(H.first);
+      }
+    }
+    for (auto &H : Hs) {
+      fillDest(H);
+    }
+  }
+  void fillDests(const std::set<std::string> &Except = {}) {
+    std::vector<std::string> Ds(St.Dest.begin(), St.Dest.end());
+    for (auto &V : Ds) {
+      if (!Except.count(V)) {
+        fillDest(V);
+      }
+    }
+  }
+
+  // X = Y where X is a destination: build Y and store it there. A variable that
+  // is an argument of Y and has not been used becomes an empty slot of it, and
+  // a destination itself, which a later goal may fill.
+  bool destUnify(const TermP &X, const TermP &Y) {
+    if (X->K != Term::Var || !St.Dest.count(X->Name)) {
+      return false;
+    }
+    Counts In;
+    countTerm(Y, In);
+    if (In.count(X->Name) || (Y->K == Term::Var && !St.V[Y->Name].Term && !St.V[Y->Name].Num)) {
+      return false; // X = f(X), or X = Y with nothing known of Y: as usual
+    }
+    Value *T;
+    std::vector<std::pair<unsigned, std::string>> Holes;
+    bool Ctor = Y->K == Term::Functor && !Y->Args.empty() && Y->R != Term::RClosure && Y->R != Term::RFunc &&
+                Y->R != Term::RApply && Y->R != Term::RLambda;
+    if (Ctor) {
+      std::vector<Value *> Args;
+      for (unsigned I = 0; I < Y->Args.size(); ++I) {
+        const TermP &A = Y->Args[I];
+        if (A->K == Term::Var && unused(A) && In[A->Name] == 1) {
+          Holes.push_back({I, A->Name});
+          Args.push_back(ConstantPointerNull::get(ptrTy()));
+        } else {
+          Args.push_back(build(A));
+        }
+      }
+      std::string Name = Y->Ct ? Y->Ct->Name : Y->Name;
+      int Tag = Y->Ct ? Y->Ct->Index : 0;
+      T = Builder.CreateCall(rt("doxa_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
+    } else {
+      T = build(Y);
+    }
+    Builder.CreateStore(T, destAddr(X->Name));
+    destDone(X->Name);
+    setTerm(X->Name, T);
+    if (!Holes.empty()) {
+      // the arguments of a term follow its cell; their address is in the cell
+      Value *ArgsP = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, 32));
+      for (auto &H : Holes) {
+        setDest(H.second, Builder.CreateConstInBoundsGEP1_64(ptrTy(), ArgsP, H.first), X->Name);
+      }
+    }
+    return true;
   }
 
   // The fields of doxaTerm that are read here: see the layout in runtime/rt.h
@@ -1179,6 +1303,35 @@ public:
     for (Arm &A : Arms) {
       R.Binds = std::max(R.Binds, A.S.Binds);
     }
+    // A destination that every arm still has, of the same term, stays one;
+    // where the arms differ, those that have it fill it
+    std::set<std::string> AnyDest;
+    for (Arm &A : Arms) {
+      AnyDest.insert(A.S.Dest.begin(), A.S.Dest.end());
+    }
+    for (auto &V : AnyDest) {
+      bool All = true;
+      for (Arm &A : Arms) {
+        auto H = A.S.HoleOf.find(V), H0 = Arms[0].S.HoleOf.find(V);
+        All &= A.S.Dest.count(V) && (H == A.S.HoleOf.end() ? "" : H->second) ==
+                                        (H0 == Arms[0].S.HoleOf.end() ? "" : H0->second);
+      }
+      if (All) {
+        R.Dest.insert(V);
+        if (Arms[0].S.HoleOf.count(V)) {
+          R.HoleOf[V] = Arms[0].S.HoleOf.at(V);
+        }
+        continue;
+      }
+      for (Arm &A : Arms) {
+        if (A.S.Dest.count(V)) {
+          Builder.SetInsertPoint(A.B);
+          St = A.S;
+          fillDest(V);
+          A.S = St;
+        }
+      }
+    }
     for (auto &N : Slots) {
       if (Dbg) {
         break;
@@ -1265,7 +1418,7 @@ public:
       if (!N.In[I] || known(A)) {
         continue;
       }
-      Value *T = loadPtrSlot(Slots.at(A->Name));
+      Value *T = term(A->Name); // its slot, unless it is a destination
       BasicBlock *From = Builder.GetInsertBlock(), *Deref = newBlock("in.deref"), *Yes = newBlock("in.num");
       Builder.CreateCondBr(hasTag(T, N.In[I]), Yes, Deref);
       Builder.SetInsertPoint(Deref);
@@ -1358,9 +1511,82 @@ public:
     return true;
   }
 
+  // $d can be called if each output of G is a destination, or a variable that
+  // nothing has used and that occurs once in G
+  bool destOutputs(const GoalP &G, const Native &N, bool OnlyDest) {
+    if (!N.D) {
+      return false;
+    }
+    Counts C;
+    for (auto &A : G->Args) {
+      countTerm(A, C);
+    }
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      const TermP &A = G->Args[I];
+      if (!N.Out[I]) {
+        continue;
+      }
+      if (A->K != Term::Var || C[A->Name] > 1) {
+        return false;
+      }
+      if (!St.Dest.count(A->Name) && (OnlyDest || !unused(A))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // The arguments of $d: inputs as for $b, and for each output an address
+  std::vector<Value *> destArgs(const GoalP &G, const Native &N, std::vector<std::pair<std::string, Value *>> &Outs) {
+    std::vector<Value *> Vs;
+    for (size_t I = 0; I < G->Args.size(); ++I) {
+      const TermP &A = G->Args[I];
+      if (N.Out[I]) {
+        Value *Addr;
+        if (St.Dest.count(A->Name)) {
+          Addr = destAddr(A->Name);
+        } else {
+          BasicBlock *E = Allocas ? Allocas : &Builder.GetInsertBlock()->getParent()->getEntryBlock();
+          Addr = IRBuilder<>(E, E->begin()).CreateAlloca(ptrTy(), nullptr, "out." + A->Name);
+        }
+        Vs.push_back(Addr);
+        Outs.push_back({A->Name, Addr});
+      } else {
+        Vs.push_back(N.In[I] ? num(A, N.In[I]) : build(A));
+      }
+    }
+    return Vs;
+  }
+
+  // G through $d: it stores its results where they are wanted
+  bool destCall(const GoalP &G, const Native &N, BasicBlock *Fail) {
+    if (canReturn(G, N) || !destOutputs(G, N, false)) {
+      return false;
+    }
+    std::vector<std::pair<std::string, Value *>> Outs;
+    std::vector<Value *> Vs = destArgs(G, N, Outs);
+    ++St.Binds;
+    CallInst *C = Builder.CreateCall(N.D, Vs);
+    C->setCallingConv(CallingConv::Tail);
+    BasicBlock *Ok = newBlock("called"), *Not = newBlock("call.not"), *Pending = newBlock("call.pending");
+    Builder.CreateCondBr(Builder.CreateICmpEQ(C, i32c(1)), Ok, Not);
+    Builder.SetInsertPoint(Not);
+    Builder.CreateCondBr(Builder.CreateICmpEQ(C, i32c(2)), Pending, failTo(Fail));
+    Builder.SetInsertPoint(Pending);
+    branchOn(Builder.CreateCall(rt("doxa_run_pending")), Fail);
+    Builder.CreateBr(Ok);
+    Builder.SetInsertPoint(Ok);
+    for (auto &O : Outs) {
+      Value *T = Builder.CreateLoad(ptrTy(), O.second);
+      destDone(O.first);
+      setTerm(O.first, T);
+    }
+    return true;
+  }
+
   // Call N, finish what it may have left to do, and take its results
   void callNative(const GoalP &G, const Native &N, BasicBlock *Fail) {
-    if (foreignCall(G, N, Fail)) {
+    if (foreignCall(G, N, Fail) || destCall(G, N, Fail)) {
       return;
     }
     bool Return = canReturn(G, N);
@@ -1481,6 +1707,7 @@ public:
   }
 
   void nativeReturn() {
+    fillDests();
     std::vector<Value *> Rs;
     for (size_t I = 0; I < Results.size(); ++I) {
       if (ResultKinds[I] == 'T') {
@@ -1508,6 +1735,26 @@ public:
     auto Same = [&](const TermP &A, const TermP &B) {
       return A->K == Term::Var && B->K == Term::Var && A->Name == B->Name;
     };
+    if (N && Results.empty() && destOutputs(G, *N, true)) {
+      // its results go where ours go: a jump to its $d
+      std::vector<std::pair<std::string, Value *>> Outs;
+      std::vector<Value *> Vs = destArgs(G, *N, Outs);
+      std::set<std::string> Passed;
+      for (auto &O : Outs) {
+        Passed.insert(O.first);
+      }
+      fillDests(Passed);
+      CallInst *C = Builder.CreateCall(N->D, Vs);
+      C->setCallingConv(CallingConv::Tail);
+      C->setTailCallKind(CallInst::TCK_MustTail);
+      Builder.CreateRet(C);
+      if (NotNumbers) {
+        Builder.SetInsertPoint(NotNumbers);
+        St = Before;
+        leaveCall(G, nullptr);
+      }
+      return;
+    }
     bool Return = N && !Results.empty() && canReturn(G, *N);
     bool Jump = N && (Results.empty() || (Return && Results.size() == N->Outs.size()));
     for (size_t I = 0; Jump && I < Results.size(); ++I) {
@@ -1535,6 +1782,8 @@ public:
 
   // N: an entry that returns the numbers among its arguments
   void leaveCall(const GoalP &G, Native *N) {
+    Value *Tail = recordTail(G); // its arguments fill the destinations among them
+    fillDests();
     std::vector<Value *> Rs;
     for (size_t I = 0; I < Results.size(); ++I) {
       const TermP &R = Results[I];
@@ -1553,7 +1802,7 @@ public:
       Value *Bits = Builder.CreatePtrToInt(build(R), i64Ty());
       Rs.push_back(Builder.CreateBitCast(Bits, numTy(ResultKinds[I])));
     }
-    retNative(Builder.CreateTrunc(recordTail(G), i32Ty()), Rs);
+    retNative(Builder.CreateTrunc(Tail, i32Ty()), Rs);
   }
 
   // ---- goals -------------------------------------------------------------------
@@ -1586,6 +1835,9 @@ public:
       }
       return;
     case Goal::Unify: {
+      if (!Dbg && !St.Dest.empty() && (destUnify(G->A, G->B) || destUnify(G->B, G->A))) {
+        return;
+      }
       if (!Dbg) {
         for (int Side = 0; Side < 2; ++Side) {
           const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
@@ -2094,14 +2346,32 @@ public:
 
   // Compile the clause at this point, as a part of a native entry. Args: what
   // it was given for each argument, null for those that it returns (Results)
-  void nativeClause(const Clause &C, const GoalP &Body, const std::vector<Value *> &Args, const Native &N,
+  void nativeClause(const Clause &C, const GoalP &Body, const std::vector<Value *> &Args0, const Native &N,
                     BasicBlock *Entry, BasicBlock *Fail) {
     layout(C, Body);
     Allocas = Entry;
     Frame = IRBuilder<>(Entry, Entry->begin()).CreateAlloca(FrameTy, nullptr, "frame");
     std::vector<bool> Done(C.Head.size());
+    std::vector<Value *> As = Args0;
+    for (size_t I = 0; DestEntry && I < C.Head.size(); ++I) {
+      const TermP &H = C.Head[I];
+      if (!N.Out[I]) {
+        continue;
+      }
+      if (unused(H)) {
+        setDest(H->Name, Args0[I]); // the argument is where to store it
+        Done[I] = true;
+      } else { // a term in the head: a new variable is the result, as in $b
+        As[I] = Builder.CreateCall(rt("doxa_var"));
+        Builder.CreateStore(As[I], Args0[I]);
+      }
+    }
+    const std::vector<Value *> &Args = As;
     for (size_t I = 0; I < C.Head.size(); ++I) {
       const TermP &H = C.Head[I];
+      if (Done[I]) {
+        continue;
+      }
       if (!Args[I]) {
         Results.push_back(H);
         ResultKinds.push_back(N.Kind[I]);
@@ -2405,6 +2675,7 @@ public:
           if (!Terms) {
             N.Kind.push_back(K ? K : 'T');
             N.In.push_back(PM.Args[I].In ? K : 0);
+            N.Out.push_back(!PM.Args[I].In);
           }
           if ((K == 0) == Terms && !PM.Args[I].In && N.Outs.size() < 2) { // as many as fit in registers everywhere
             N.Outs.push_back((int)I);
@@ -2434,6 +2705,62 @@ public:
     };
     N.N = N.Outs.empty() ? nullptr : Make(true);
     N.B = Make(false);
+    N.D = nullptr;
+    if (buildsForCall(P, M)) { // the type of $b, with an address for each output
+      N.D = Function::Create(N.B->getFunctionType(), Function::InternalLinkage, procName(&P, M) + "$dst", TheModule.get());
+      N.D->setCallingConv(CallingConv::Tail);
+    }
+  }
+
+  // Does a clause give an output a term with an argument that a call computes,
+  // as in L = X :: M, p ... M? Then $d is worth it.
+  static bool buildsForCall(const PredDecl &P, int M) {
+    if (!P.Foreign.empty() || (size_t)M >= P.ModeBodies.size()) {
+      return false;
+    }
+    const ProcMode &PM = P.Modes[(size_t)M];
+    const std::vector<GoalP> &Bodies = P.ModeBodies[(size_t)M];
+    for (size_t C = 0; C < Bodies.size(); ++C) {
+      std::set<std::string> Outs, Called;
+      for (size_t I = 0; I < P.arity(); ++I) {
+        const TermP &H = P.Clauses[C]->Head[I];
+        if (!PM.Args[I].In && H->K == Term::Var) {
+          Outs.insert(H->Name);
+        }
+      }
+      std::vector<const Goal *> Unifies;
+      std::function<void(const GoalP &)> Walk = [&](const GoalP &G) {
+        if (!G) {
+          return;
+        }
+        if (G->K == Goal::Call) {
+          for (auto &A : G->Args) {
+            if (A->K == Term::Var) {
+              Called.insert(A->Name);
+            }
+          }
+        } else if (G->K == Goal::Unify) {
+          Unifies.push_back(G.get());
+        }
+        for (auto &S : G->Sub) {
+          Walk(S);
+        }
+      };
+      Walk(Bodies[C]);
+      for (const Goal *U : Unifies) {
+        for (int Side = 0; Side < 2; ++Side) {
+          const TermP &X = Side ? U->B : U->A, &Y = Side ? U->A : U->B;
+          if (X->K == Term::Var && Outs.count(X->Name) && Y->K == Term::Functor) {
+            for (auto &A : Y->Args) {
+              if (A->K == Term::Var && Called.count(A->Name)) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+    }
+    return false;
   }
 
   // A foreign native predicate (PredDecl::ForeignNative) gets native entries
@@ -2453,6 +2780,7 @@ public:
       char K = numKind(P.ArgTypes[I]);
       N.Kind.push_back(K ? K : 'T');
       N.In.push_back(PM.Args[I].In ? K : 0);
+      N.Out.push_back(!PM.Args[I].In);
       if (!PM.Args[I].In) {
         N.Outs.push_back((int)I);
       }
@@ -2524,8 +2852,8 @@ public:
   }
 
   // The body of $n (Return) or $b; returns the results that it may not know
-  std::set<size_t> defineNative(const PredDecl &P, int M, const Native &N, bool Return) {
-    Function *F = Return ? N.N : N.B;
+  std::set<size_t> defineNative(const PredDecl &P, int M, const Native &N, bool Return, bool Dest = false) {
+    Function *F = Dest ? N.D : Return ? N.N : N.B;
     BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F);
     BasicBlock *Poll = BasicBlock::Create(TheContext, "poll", F), *Go = BasicBlock::Create(TheContext, "clauses", F);
     Builder.SetInsertPoint(Entry);
@@ -2591,6 +2919,7 @@ public:
       }
       ClauseGen G(P, P.Modes[M], procName(&P, M));
       setFunctions(G);
+      G.DestEntry = Dest;
       BasicBlock *Fail = G.failBlock("fail");
       G.nativeClause(*P.Clauses[I], Bodies[I], As, N, Entry, Fail);
       Missing.insert(G.MissingIx.begin(), G.MissingIx.end());
@@ -2653,14 +2982,14 @@ public:
       }
       Again = true;
       for (auto &E : Natives) {
-        for (Function *F : {E.second.N, E.second.B}) {
+        for (Function *F : {E.second.N, E.second.B, E.second.D}) {
           if (F) {
             F->dropAllReferences();
           }
         }
       }
       for (auto &E : Natives) {
-        for (Function *F : {E.second.N, E.second.B}) {
+        for (Function *F : {E.second.N, E.second.B, E.second.D}) {
           if (F) {
             F->eraseFromParent();
           }
@@ -2675,6 +3004,9 @@ public:
     }
     for (auto &E : Natives) {
       defineNative(*E.first.first, E.first.second, E.second, false);
+      if (E.second.D) {
+        defineNative(*E.first.first, E.first.second, E.second, false, true);
+      }
     }
   }
 

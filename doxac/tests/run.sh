@@ -48,7 +48,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8

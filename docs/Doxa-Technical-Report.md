@@ -666,6 +666,7 @@ clause, the compiler keeps such values as machine numbers for as long as it can:
 ```
 {i32, numbers..} @proc$n(args..)  -- ground numbers in registers; returns the others
 i32 @proc$b(args..)               -- the same, but the other numbers are terms
+i32 @proc$dst(args..)             -- as $b, but each output is the address where to store it
 ```
 
 - Which results `$n` can return is a greatest fixpoint: all are assumed to be
@@ -696,6 +697,22 @@ body, is compiled for both of its uses:
 - If the clauses have different constructors for one argument, and this is bound
   at the call, a native entry jumps to the right clause, and to failure if that
   clause fails.
+- *Destination passing* (`$dst`). A procedure that gives an output a term with
+  an argument that a call computes, as `L = X :: M, upto J N M`, also gets an
+  entry that takes for each output the address where to store it. `L = X :: M`
+  then builds the cell with an empty slot for `M`, stores the cell at the
+  address of `L`, and the last call jumps to `$dst` with the address of the
+  slot. A list built front to back is one cell for each element: no variable for
+  its tail, no unification, nothing on the trail. Until the slot is filled,
+  nothing else may see the term: any other use of `L` or `M` (a goal that reads
+  them, a branch that does not fill the slot, a function of its own) first
+  fills it with a new variable, which is what `$b` would have had. A clause that
+  fails after a store leaves the address to the next clause, or the whole call
+  fails and nobody sees what was stored; this is why only procedures with at
+  most one solution have it. A caller whose output is a variable not yet used
+  calls `$dst` with the address of a local slot. A loop of 5 million elements:
+  382 to 159 ms, 512 to 256 MB; the CSV reader in Doxa (`doxac/tests/csv_doxa.doxa`): 150 to 125 ms for
+  plain fields, 145 to 85 ms for mixed ones.
 
 Together with the inference of results (§5.4), this lets ordinary list programs
 run without choice points: `append` builds a list of any length in constant

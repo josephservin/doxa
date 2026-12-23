@@ -97,7 +97,15 @@ The previous version of Doxa is archived in
      1.4–5 times after it, 2026-12-23):
      - building a list front to back (`Rows = Row :: More, recurse ... More`)
        makes a variable for each tail, binds it and trails it: give the call the
-       address of the hole instead (destination passing), so a cons is one cell;
+       address of the hole instead (destination passing), so a cons is one cell.
+       *Done (2026-12-23):* the entry `$dst` of procedures with at most one
+       solution (`doxac/src/codegen/codegen.cpp`; `doxac/tests/dest.doxa`;
+       report §5.5): 5 million elements 382 to 159 ms and 512 to 256 MB; the CSV
+       reader in Doxa 150 to 125 ms (plain) and 145 to 85 ms (mixed); quoted
+       fields gain little, since they gather pieces in reverse and join them
+       (item 4, a string builder). Not yet: procedures with several solutions
+       (a store would have to be undone on backtracking), and clause bodies
+       that are not native entries;
      - the collector's marking is half of the time: every collection marks all
        that the parse has built so far. A young generation, or not counting the
        bound variables of item 5's first point, would cut it;
