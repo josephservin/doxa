@@ -71,7 +71,7 @@ extern "C" {
 alignas(64) doxaTerm doxa_small_ints[SmallMax - SmallMin + 1];
 }
 static doxaTerm *const SmallInts = doxa_small_ints;
-static_assert(sizeof(doxaTerm) == 56 && T_INT == 1 && T_STRUCT == 4, "codegen.cpp builds cells with this layout");
+static_assert(sizeof(doxaTerm) == 56 && T_INT == 1 && T_STR == 3 && T_STRUCT == 4, "codegen.cpp builds cells with this layout");
 [[maybe_unused]] static const bool SmallIntsMade = [] {
   for (int64_t v = SmallMin; v <= SmallMax; ++v) {
     SmallInts[v - SmallMin].tag = T_INT;

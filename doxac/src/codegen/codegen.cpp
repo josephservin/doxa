@@ -2840,6 +2840,65 @@ public:
   // where a number is a machine number and every other value a term. $n
   // returns the results, $b unifies them with its arguments. Both are inlined,
   // so a call is a call of f_n, with no term made for a number.
+  // The string primitives that loops call most, inline: a string cell (tag
+  // T_STR, its length in arity, its bytes at offset 8) is read here, and
+  // anything else (a bound variable, not a string, a string of 2^31 bytes or
+  // more) goes to the runtime function C. A function of its own, which LLVM
+  // inlines, with the signature of C; nullptr for the other primitives.
+  Function *inlineForeign(const std::string &Name, FunctionCallee C) {
+    bool Byte = Name == "doxa_str_byte", Length = Name == "doxa_str_length";
+    if (!Byte && !Length) {
+      return nullptr;
+    }
+    Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "doxa.inline." + Name,
+                                   TheModule.get());
+    F->addFnAttr(Attribute::AlwaysInline);
+    BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F);
+    BasicBlock *Deref = BasicBlock::Create(TheContext, "deref", F), *Check = BasicBlock::Create(TheContext, "check", F);
+    BasicBlock *Fast = BasicBlock::Create(TheContext, "fast", F), *Slow = BasicBlock::Create(TheContext, "slow", F);
+    IRBuilder<> B(Entry);
+    B.CreateBr(Deref);
+    // through bound variables (T_REF, ref at offset 16, itself when unbound)
+    B.SetInsertPoint(Deref);
+    PHINode *S = B.CreatePHI(ptrTy(), 2);
+    S->addIncoming(F->getArg(0), Entry);
+    Value *Tag = B.CreateLoad(B.getInt32Ty(), S);
+    BasicBlock *Var = BasicBlock::Create(TheContext, "var", F);
+    B.CreateCondBr(B.CreateICmpEQ(Tag, B.getInt32(0)), Var, Check);
+    B.SetInsertPoint(Var);
+    Value *Ref = B.CreateLoad(ptrTy(), B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), S, 16));
+    S->addIncoming(Ref, Var);
+    B.CreateCondBr(B.CreateICmpEQ(Ref, S), Slow, Deref);
+    B.SetInsertPoint(Check);
+    Value *Len = B.CreateLoad(B.getInt32Ty(), B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), S, 4));
+    B.CreateCondBr(B.CreateAnd(B.CreateICmpEQ(Tag, B.getInt32(3)), B.CreateICmpSGE(Len, B.getInt32(0))), Fast,
+                   Slow);
+    B.SetInsertPoint(Fast);
+    Value *N = B.CreateZExt(Len, B.getInt64Ty());
+    if (Length) {
+      B.CreateStore(N, F->getArg(1));
+      B.CreateRet(B.getInt32(1));
+    } else {
+      BasicBlock *In = BasicBlock::Create(TheContext, "in", F), *Out = BasicBlock::Create(TheContext, "out", F);
+      Value *I = F->getArg(1);
+      B.CreateCondBr(B.CreateICmpULT(I, N), In, Out);
+      B.SetInsertPoint(In);
+      Value *Bytes = B.CreateLoad(ptrTy(), B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), S, 8));
+      Value *Byte = B.CreateLoad(B.getInt8Ty(), B.CreateGEP(B.getInt8Ty(), Bytes, I));
+      B.CreateStore(B.CreateZExt(Byte, B.getInt64Ty()), F->getArg(2));
+      B.CreateRet(B.getInt32(1));
+      B.SetInsertPoint(Out);
+      B.CreateRet(B.getInt32(0));
+    }
+    B.SetInsertPoint(Slow);
+    std::vector<Value *> Args;
+    for (auto &A : F->args()) {
+      Args.push_back(&A);
+    }
+    B.CreateRet(B.CreateCall(C, Args));
+    return F;
+  }
+
   void foreignNative(PredDecl &P) {
     if (Dbg || !P.ForeignNative) {
       return;
@@ -2858,6 +2917,9 @@ public:
       Cs.push_back(PM.Args[I].In ? numTy(N.Kind[I]) : (llvm::Type *)ptrTy());
     }
     FunctionCallee C = TheModule->getOrInsertFunction(P.Foreign + "_n", FunctionType::get(i32Ty(), Cs, false));
+    if (Function *Fast = inlineForeign(P.Foreign, C)) {
+      C = Fast;
+    }
     declareNative(P, PM.Index, N);
     for (Function *F : {N.N, N.B}) {
       if (!F) {

@@ -713,6 +713,15 @@ body, is compiled for both of its uses:
   calls `$dst` with the address of a local slot. A loop of 5 million elements:
   382 to 159 ms, 512 to 256 MB; the CSV reader in Doxa (`doxac/tests/csv_doxa.doxa`): 150 to 125 ms for
   plain fields, 145 to 85 ms for mixed ones.
+- *Inline string primitives.* `byte_at` and `size` are `foreign native`, and
+  their wrapper calls, instead of the runtime function, a function of the
+  module that LLVM inlines: it follows bound variables, takes a string cell
+  (its tag, its length in `arity`, its bytes at offset 8, a slice included)
+  and reads it; a term of any other kind, or a string of 2^31 bytes or more,
+  goes to the runtime function, which reports the error. A loop over the bytes
+  of 189 MB: 284 to 191 ms (the same loop in C: 97 ms). The first version did
+  not follow bound variables, and so took the call for nearly every byte: the
+  string of a loop is usually a variable bound to it.
 - *Inline allocation* (after Appel, *Modern Compiler Implementation*, §13.7).
   A structure is built in the generated code: one call of `doxa_alloc_cell`
   for its memory, whose fast path is about twenty instructions (a slot of the

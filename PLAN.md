@@ -69,8 +69,13 @@ The previous version of Doxa is archived in
   the one in C++: run it with the argument `bench`). Most important first:
   1. *Done (2026-12-23):* faster calls to small foreign functions: `foreign
      native` (reference §4); a `byte_at` loop went from 78 to 2.4 ns a byte.
-     Remaining: inline `byte_at`, `size` and `string_index_from` as a load with
-     a bounds check, with no call.
+     *Done (2026-12-23):* `byte_at` and `size` inline: the compiled code follows
+     bound variables, checks the tag and the length, and loads the byte; the
+     rest goes to the runtime (report §5.5). A loop over 189 MB: 1.5 to 1.0 ns a
+     byte (C: 0.5). The CSV reader in Doxa: plain 118 to 101 ms, mixed 80 to
+     69 ms (C++: about 87 and 53). Remaining: `string_index_from`; and the
+     checks still run for each byte, since the poll call in the loop keeps LLVM
+     from moving them out of it (a check of the string once before the loop).
   2. *Done (2026-12-23):* no backtracking state for if-then-else in deterministic
      loops. The compiler already dropped the mark of a condition that binds
      nothing; two things kept it: a foreign native call counted as binding, and
@@ -192,7 +197,8 @@ The previous version of Doxa is archived in
        compiled code), and one check for several cells;
      - bounds checks that LLVM can remove (§18.4): `byte_at` and `size` inline
        as a load and an unsigned compare (item 1 above), so that LLVM sees the
-       loop;
+       loop. *Done (2026-12-23)* (item 1); the bounds check stays, as the poll
+       check in each loop keeps LLVM from proving it away;
      - escape analysis (§15.6): continuation environments and closures that
        do not outlive their function on the stack, not in the heap; and a check
        that closures keep no more alive than they use (§13, Appel 1992);
