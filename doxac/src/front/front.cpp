@@ -1617,7 +1617,10 @@ public:
   //   Target: a formula (ought-to-be), or Who does Action (ought-to-do), with
   //   Who a name, a list of names, or anyone, and Action a name, or a formula of
   //   names in parentheses: (a ; b), (a, b), (not a). With upon, the norm is a
-  //   sanction: it applies once one of the norms named has been broken
+  //   sanction: it applies once one of the norms named has been broken.
+  //   Who does A within N after C: a norm with a deadline, with an instance each
+  //   time C is done (without after: from the beginning of the period; without
+  //   within: to its end)
   bool normItem(NormSet &S, const TermP &Item) {
     int L = Item->Line;
     if (Item->is("basic", 1)) {
@@ -1700,8 +1703,27 @@ public:
     int L = N.Line;
     std::vector<TermP> Addr;
     TermP Target;
-    if (N.Target->is("does", 2)) {
-      TermP Who = N.Target->Args[0];
+    // Who does A [within N] [after C]: the deadline and the action that starts it
+    TermP Does = N.Target, Trigger, Within;
+    if (Does->is("after", 2)) {
+      Trigger = Does->Args[1];
+      Does = Does->Args[0];
+      if (Trigger->is("within", 2)) { // written: does A after C within N
+        Within = Trigger->Args[1];
+        Trigger = Trigger->Args[0];
+      }
+    }
+    if (Does->is("within", 2)) {
+      Within = Does->Args[1];
+      Does = Does->Args[0];
+    }
+    bool Timed = Trigger || Within;
+    if (Timed && !Does->is("does", 2)) {
+      error(L, "within and after are about actions: 'Who does Action within N after Action'");
+      Timed = false;
+    }
+    if (Does->is("does", 2)) {
+      TermP Who = Does->Args[0];
       if (Who->is("::", 2) || Who->isAtom()) {
         if (!(Who->isAtom() && (Who->Name == "anyone" || Who->Name == "nil"))) {
           TermP Cur = Who;
@@ -1716,9 +1738,29 @@ public:
       } else {
         error(L, "the addressees of a norm are a name, a list of names, or anyone: " + Who->str());
       }
-      TermP Act = N.Target->Args[1];
-      Target = Act->isAtom() ? Term::app("to_do", {str(nameOf(Act), L)}, L)
-                             : Term::app("to_act", {actFormula(Act)}, L);
+      TermP Act = Does->Args[1];
+      if (Timed) {
+        long long Dl = 0;
+        if (Within) {
+          if (Within->K == Term::Int && Within->I > 0) {
+            Dl = Within->I;
+          } else {
+            error(L, "within takes a number of actions greater than 0: " + Within->str());
+          }
+        }
+        if (!Act->isAtom() || (Trigger && !Trigger->isAtom())) {
+          error(L, "a norm with within or after is about one action, after one action, not " +
+                       (!Act->isAtom() ? Act : Trigger)->str());
+        } else if (N.Modality == "permitted") {
+          error(L, "a permission has no deadline: within and after go with obliges and forbids");
+        }
+        Target = Term::app("timed", {str(Trigger && Trigger->isAtom() ? nameOf(Trigger) : "", L),
+                                     str(Act->isAtom() ? nameOf(Act) : "", L), Term::integer(Dl, L)},
+                           L);
+      } else {
+        Target = Act->isAtom() ? Term::app("to_do", {str(nameOf(Act), L)}, L)
+                               : Term::app("to_act", {actFormula(Act)}, L);
+      }
     } else {
       Target = Term::app("to_be", {Conv.term(formula(N.Target))}, L);
     }

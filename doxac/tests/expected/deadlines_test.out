@@ -1,0 +1,71 @@
+1. Nothing done yet: only the deposit is in force
+after []:
+    deposit  obliged   pay        from 0 until 3     pending
+  lawful next                    [enter, give_notice, leave, pay, play_drums, warn]
+  broken for good                []
+  still to do                    [deposit]
+
+2. Notice given: warn within 2
+after [give_notice]:
+    notice   obliged   warn       from 1 until 3     pending
+    deposit  obliged   pay        from 0 until 3     pending
+  lawful next                    [enter, give_notice, leave, pay, play_drums, warn]
+  broken for good                []
+  still to do                    [deposit, notice]
+... the last chance: only warning complies
+after [give_notice, pay]:
+    notice   obliged   warn       from 1 until 3     pending
+    deposit  obliged   pay        from 0 until 3     complied
+  lawful next                    [warn]
+  broken for good                []
+  still to do                    [notice]
+... warned in time; no drums right after
+after [give_notice, pay, warn]:
+    notice   obliged   warn       from 1 until 3     complied
+    deposit  obliged   pay        from 0 until 3     complied
+    calm     forbidden play_drums from 3 until 4     pending
+  lawful next                    [enter, give_notice, leave, pay, warn]
+  broken for good                []
+  still to do                    []
+... drums once the time of calm is over
+after [give_notice, pay, warn, enter, play_drums]:
+    notice   obliged   warn       from 1 until 3     complied
+    deposit  obliged   pay        from 0 until 3     complied
+    calm     forbidden play_drums from 3 until 4     complied
+  lawful next                    [enter, give_notice, leave, pay, play_drums, warn]
+  broken for good                []
+  still to do                    []
+
+3. Too late: the notice and the deposit are broken for good
+after [give_notice, enter, play_drums, warn]:
+    notice   obliged   warn       from 1 until 3     violated
+    deposit  obliged   pay        from 0 until 3     violated
+    calm     forbidden play_drums from 4 until 5     pending
+  lawful next                    [enter, give_notice, leave, pay, warn]
+  broken for good                [deposit, notice]
+  still to do                    []
+
+4. Two notices are two instances
+after [pay, give_notice, warn, give_notice, enter, enter]:
+    notice   obliged   warn       from 2 until 4     complied
+    notice   obliged   warn       from 4 until 6     violated
+    deposit  obliged   pay        from 0 until 3     complied
+    calm     forbidden play_drums from 3 until 4     complied
+  lawful next                    [enter, give_notice, leave, pay, play_drums, warn]
+  broken for good                [notice]
+  still to do                    []
+
+5. Drums right after a warning, and coming back after leaving
+after [pay, warn, play_drums, leave, enter]:
+    deposit  obliged   pay        from 0 until 3     complied
+    calm     forbidden play_drums from 2 until 3     violated
+    gone     forbidden enter      from 4 to the end  violated
+  lawful next                    [enter, give_notice, leave, pay, play_drums, warn]
+  broken for good                [calm, gone]
+  still to do                    []
+
+6. The sanction
+  delicts                        [notice]
+  due                            [fine for tenant (notice)]
+  the court may                  [fine]
+  the court must still           [fine]

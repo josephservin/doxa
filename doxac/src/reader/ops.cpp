@@ -39,6 +39,7 @@ static const std::map<std::string, OpDef> AgentInfix = {
     {"post", {1170, xfx}}, {"steps", {1170, xfx}},   {"under", {1165, xfx}},
     {"upon", {1162, xfx}}, {"pre", {1160, xfx}},  {"when", {1160, xfx}},
     {"obliges", {1110, xfx}}, {"permits", {1110, xfx}}, {"forbids", {1110, xfx}},
+    {"after", {1105, xfx}}, {"within", {1100, xfx}}, // norm n obliges who does a within 2 after c
     {"promotes", {700, xfx}}, {"demotes", {700, xfx}}, {"does", {700, xfx}}, {"by", {650, xfx}},
 };
 

@@ -1,0 +1,88 @@
+-- Norms with a deadline (module kelsen), after Shams, De Vos, Padget &
+-- Vasconcelos (2017): an instance of the norm each time its action is done, and
+-- for each instance whether it is complied with, violated or still pending; what
+-- the agent may do next, what it has broken, what it must still do, and the
+-- sanction that a broken deadline calls for.
+module deadlines_test.
+accumulate lists, kelsen.
+
+kind fact ::= rented | warned.
+
+system lease : fact {
+    basic contract.
+    -- once the tenant gives notice, it ought to warn the neighbours within 2 actions
+    norm notice   obliges tenant does warn within 2 after give_notice under contract.
+    -- the first rent is due within 3 actions of the beginning of the period
+    norm deposit  obliges tenant does pay within 3 under contract.
+    -- right after a warning, no drums
+    norm calm     forbids tenant does play_drums within 1 after warn under contract.
+    -- once the tenant has left, it may not come back in for the rest of the period
+    norm gone     forbids tenant does enter after leave under contract.
+    -- a broken notice costs a fine, which the court must impose
+    norm fine     obliges court does fine upon notice under contract.
+}
+
+template person : fact {
+    believe rented.
+    action give_notice.
+    action warn post warned.
+    action pay.
+    action play_drums.
+    action leave post not rented.
+    action enter.
+    obeys lease.
+}
+agent tenant : fact uses person { }
+agent court : fact { action fine. obeys lease. }
+
+type show  string -> list string -> o.
+show(Q, Xs) :- printf("  %-30s [%s]\n", [s(Q), s(join(", ", Xs))]).
+
+type show_instance  instance -> o.
+show_instance(instance(N, M, A, From, Until, S)) :-
+    (if (Until = due_at(U)) then D = "until " ^ int_to_string(U) else D = "to the end"),
+    printf("    %-8s %-9s %-10s from %d %-11s %s\n",
+           [s(N), s(term_to_string(M)), s(A), i(From), s(D), s(term_to_string(S))]).
+
+type after_conduct  lorder fact -> agent fact -> list string -> o.
+after_conduct(O, K, Done) :-
+    agent_name(K, Ag), world(K, W), C = conduct(K, Done),
+    printf("after [%s]:\n", [s(join(", ", Done))]),
+    instances(O, Ag, W, Done, Is), all(show_instance, Is),
+    lawful_after(O, C, L), show("lawful next", L),
+    broken(O, Ag, W, Done, B), show("broken for good", B),
+    outstanding(O, Ag, W, Done, U), show("still to do", U).
+
+type main o.
+main :-
+    tenant(T), court(Co), lease(O),
+
+    print("1. Nothing done yet: only the deposit is in force\n"),
+    after_conduct(O, T, []),
+
+    print("\n2. Notice given: warn within 2\n"),
+    after_conduct(O, T, ["give_notice"]),
+    print("... the last chance: only warning complies\n"),
+    after_conduct(O, T, ["give_notice", "pay"]),
+    print("... warned in time; no drums right after\n"),
+    after_conduct(O, T, ["give_notice", "pay", "warn"]),
+    print("... drums once the time of calm is over\n"),
+    after_conduct(O, T, ["give_notice", "pay", "warn", "enter", "play_drums"]),
+
+    print("\n3. Too late: the notice and the deposit are broken for good\n"),
+    after_conduct(O, T, ["give_notice", "enter", "play_drums", "warn"]),
+
+    print("\n4. Two notices are two instances\n"),
+    after_conduct(O, T, ["pay", "give_notice", "warn", "give_notice", "enter", "enter"]),
+
+    print("\n5. Drums right after a warning, and coming back after leaving\n"),
+    after_conduct(O, T, ["pay", "warn", "play_drums", "leave", "enter"]),
+
+    print("\n6. The sanction\n"),
+    Late = conduct(T, ["give_notice", "pay", "enter", "warn"]),
+    delicts(O, Late, Ds), show("delicts", Ds),
+    sanctions(O, [Late], O1, Dues),
+    map(D\ X\ sigma I\ sigma Ag\ sigma N\ (D = due(I, Ag, N), X = I ^ " for " ^ Ag ^ " (" ^ N ^ ")"), Dues, Xs),
+    show("due", Xs),
+    lawful_after(O1, conduct(Co, []), L1), show("the court may", L1),
+    outstanding(O1, "court", [], [], U1), show("the court must still", U1).

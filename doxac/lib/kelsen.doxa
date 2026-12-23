@@ -26,7 +26,9 @@
 --               ought-to-do), a formula of actions (to_act: "a or b", "not a")
 --               or a state of affairs (to_be, ought-to-be); the norm applies
 --               when Condition holds. A sanction, upon(Delicts, Target), applies
---               only once one of the norms Delicts has been broken
+--               only once one of the norms Delicts has been broken. A norm with a
+--               deadline, timed(Trigger, Action, N), is about Action in the N
+--               actions after each Trigger
 --   Precedence  pr(Higher, Lower)
 --   Links       pr(Authorising, Authorised): the norm Authorised derives its
 --               validity from Authorising (Kelsen's hierarchy of norms)
@@ -44,7 +46,8 @@ accumulate agents, lists, ihl.
 
 kind deontic ::= obliged | permitted | forbidden.
 kind target P ::= to_do string | to_act (formula string) | to_be (formula P)
-                 | upon (list string) (target P).   -- a sanction: see Sanctions
+                 | upon (list string) (target P)    -- a sanction: see Sanctions
+                 | timed string string int.         -- with a deadline: see Norms with a deadline
 kind norm P ::= norm string string (list string) deontic (target P) (formula P).
 kind lorder P ::= lorder (list (norm P)) (list (pair string string)) (list (pair string string))
                          (list (pair string string)).
@@ -385,7 +388,8 @@ breaches(O, Ag, W, Done, Ids) :-
                   (act_ban_on(O, Ag, W, ban(I, G, Es)), literals_in([G | Es], As),
                    map(A\ B\ B = belief(A, (if (memb(A, Done)) then 1.0 else -1.0)), As, C),
                    infringed(C, ban(I, G, Es))),
-              Ids).
+              Ids0),
+    timed_breaches(O, Ag, W, Done, Ids1), append(Ids0, Ids1, Ids2), solutions(I\ member(I, Ids2), Ids).
 
 -- ---------------------------------------------------------------------------
 -- Norms and the agent's actions (R^n_{a,g})
@@ -464,6 +468,14 @@ stands_against_after(O, N, C, A) :-
     has_action(K1, A, Act), after(W, Act, W1),
     B = ban(N, _, _), ban_on(O, Ag, W0, B), infringed(W1, B), not(infringed(W, B)).
 
+-- A norm with a deadline stands against the next action A: A is forbidden in the
+-- time of a pending instance, or the time of a pending obligation ends with this
+-- action and A is not the one it obliges to
+stands_against_after(O, N, conduct(K, Done), A) :-
+    agent_name(K, Ag), world(K, W0), length(Done, L), T is L + 1,
+    instances(O, Ag, W0, Done, Is), member(instance(N, M, B, _, Until, pending), Is),
+    (M = forbidden, A = B, (Until = to_the_end ; Until = due_at(U), T =< U) ; M = obliged, Until = due_at(T), not(A = B)).
+
 -- complies_after(O, C, A): after the conduct C, the agent may do A
 type complies_after  lorder P -> conduct P -> string -> o.
 complies_after(O, C, A) :- not(sigma N\ stands_against_after(O, N, C, A)).
@@ -474,6 +486,72 @@ lawful_after(O, C, As) :-
     C = conduct(K, _), actions(K, Xs),
     solutions(A\ sigma Pre\ sigma Post\ (member(action(A, Pre, Post), Xs), complies_after(O, C, A)), As).
 
+-- ---------------------------------------------------------------------------
+-- Norms with a deadline
+--
+-- After Shams, De Vos, Padget & Vasconcelos (2017), Definitions 5 and 11-14. The norm
+--   norm notice obliges tenant does warn within 2 after give_notice.
+-- has the target timed("give_notice", "warn", 2): each time the tenant gives
+-- notice, it ought to warn within the next 2 actions. Each time is an instance of
+-- the norm. The time of an action is its place in the conduct (1, 2, ...). An
+-- instance made at time T (0 for the beginning of the period, when the norm has
+-- no `after`) is about the times T+1 to T+N (to the end of the period, when it
+-- has no `within`).
+--   An obligation is complied with when the action is done in that time, and
+--   violated when the time is over without it.
+--   A prohibition is violated when the action is done in that time, and complied
+--   with when the time is over without it.
+-- Until then the instance is pending. Which norms apply is judged at the
+-- beginning of the period, as for the other norms; permissions do not make
+-- exceptions to these norms.
+
+kind deadline ::= due_at int | to_the_end.
+kind standing ::= complied | violated | pending.
+-- instance(Norm, Modality, Action, From, Until, Status)
+kind instance ::= instance string deontic string int deadline standing.
+
+-- instances(O, Ag, W, Done, Is): the instances of the norms with a deadline that
+-- apply to Ag in the beliefs W, after the actions Done, in order of time
+type instances  lorder P -> string -> list (belief P) -> list string -> list instance -> o.
+type triggered  string -> list string -> int -> o.
+type status_of  deontic -> string -> list string -> int -> deadline -> standing -> o.
+type done_from  string -> list string -> int -> int -> int -> o.
+instances(O, Ag, W, Done, Is) :-
+    norms_of(O, Ns),
+    if (not(some(X\ sigma T\ (X = norm(_, _, _, _, T, _), T = timed(_, _, _)), Ns))) then Is = []
+    else findall(I\ sigma X\ sigma Id\ sigma M\ sigma C\ sigma A\ sigma N\ sigma From\ sigma Until\ sigma S\
+                    (member(X, Ns), X = norm(Id, _, _, M, timed(C, A, N), _), prevailing(O, Ag, W, X),
+                     (C = "", From = 0 ; not(C = ""), triggered(C, Done, From)),
+                     (if (N = 0) then Until = to_the_end else (U is From + N, Until = due_at(U))),
+                     status_of(M, A, Done, From, Until, S),
+                     I = instance(Id, M, A, From, Until, S)),
+                 Is).
+-- triggered(C, Done, T): C is the action at time T of Done
+triggered(C, Done, T) :- nth(T, Done, C).
+status_of(M, A, Done, From, Until, S) :-
+    length(Done, L),
+    (if (Until = due_at(U0)) then U = U0 else U = L),
+    (if (done_from(A, Done, 1, From, U)) then
+        (if (M = obliged) then S = complied else S = violated)
+     else if (Until = due_at(U1), L >= U1) then
+        (if (M = obliged) then S = violated else S = complied)
+     else S = pending).
+-- done_from(A, Done, T, From, Until): A is in Done (whose first action is at time T)
+-- at a time after From and not after Until
+done_from(A, [B | Bs], T, From, Until) :-
+    T =< Until, (T > From, B = A ; T1 is T + 1, done_from(A, Bs, T1, From, Until)).
+
+-- timed_broken: the norms with an instance that is violated for good;
+-- timed_breaches: those that would be broken if the period ended now (a pending
+-- obligation as well)
+type timed_broken, timed_breaches  lorder P -> string -> list (belief P) -> list string -> list string -> o.
+timed_broken(O, Ag, W, Done, Ids) :-
+    instances(O, Ag, W, Done, Is), solutions(I\ member(instance(I, _, _, _, _, violated), Is), Ids).
+timed_breaches(O, Ag, W, Done, Ids) :-
+    instances(O, Ag, W, Done, Is),
+    solutions(I\ sigma M\ sigma S\ (member(instance(I, M, _, _, _, S), Is), (S = violated ; S = pending, M = obliged)),
+              Ids).
+
 -- broken(O, Ag, W, Done, Ids): the norms about actions that the actions Done
 -- already break, whatever Ag does in the rest of the period.
 -- outstanding(O, Ag, W, Done, Ids): those it would break if the period ended now,
@@ -481,7 +559,8 @@ lawful_after(O, C, As) :-
 type broken, outstanding  lorder P -> string -> list (belief P) -> list string -> list string -> o.
 broken(O, Ag, W, Done, Ids) :-
     done_formulas(Done, Fs),
-    solutions(I\ sigma B\ (act_ban_on(O, Ag, W, B), B = ban(I, _, _), entails(Fs, [banned_state(B)])), Ids).
+    solutions(I\ sigma B\ (act_ban_on(O, Ag, W, B), B = ban(I, _, _), entails(Fs, [banned_state(B)])), Ids0),
+    timed_broken(O, Ag, W, Done, Ids1), append(Ids0, Ids1, Ids2), solutions(I\ member(I, Ids2), Ids).
 outstanding(O, Ag, W, Done, Ids) :-
     breaches(O, Ag, W, Done, Bs), broken(O, Ag, W, Done, Ks), filter(I\ not(memb(I, Ks)), Bs, Ids).
 
