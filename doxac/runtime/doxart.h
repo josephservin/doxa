@@ -136,6 +136,9 @@ int32_t doxa_trace_foreign(doxaTraceInfo *info, doxaDirect proc, doxaTerm **args
 /* a procedure with at most one solution begins; doxa_run reports its end */
 void doxa_trace_enter(doxaTraceInfo *info, doxaTerm **args);
 
+/* uncleared memory for a cell of n bytes, which compiled code fills in whole */
+void *doxa_alloc_cell(int64_t n);
+
 /* the i-th argument of a structure */
 doxaTerm *doxa_arg(doxaTerm *t, int32_t i);
 

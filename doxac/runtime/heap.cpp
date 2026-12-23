@@ -69,6 +69,10 @@ size_t MinThreshold = (size_t)32 << 20;
 bool Minor = false;
 size_t MajorAt = 0;  // live bytes at which the next collection marks everything
 size_t LiveAtMajor = 0;
+// After a minor collection in which most of the young survived, the next
+// Backoff collections are major ones: minor ones would save nothing. It grows
+// while that goes on, and is reset by a minor collection that frees most.
+size_t Backoff = 0, SkipMinor = 0;
 const size_t CardSize = (size_t)1 << DOXA_CARD_BITS;
 
 uint32_t ClassSize[SizeClasses];
@@ -388,6 +392,23 @@ void heapMarkOld(Marker &M, const void *p) {
 
 // What old objects may point to: the H_PTRS objects, which the runtime changes
 // in many places, and the objects in the cards that compiled code marked
+// Is any of the objects first to last (inclusive) of B marked?
+static inline bool anyMarked(const Block &B, uint32_t first, uint32_t last) {
+  for (uint32_t w = first / 64; w <= last / 64; ++w) {
+    uint64_t bits = B.marks[w];
+    if (w == first / 64) {
+      bits &= ~(uint64_t)0 << (first % 64);
+    }
+    if (w == last / 64 && last % 64 != 63) {
+      bits &= ((uint64_t)1 << (last % 64 + 1)) - 1;
+    }
+    if (bits) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void heapRemembered(Marker &M) {
   if (!Minor) {
     return;
@@ -423,7 +444,11 @@ void heapRemembered(Marker &M) {
     if (B.state == B_SMALL && B.kind == H_CELL) {
       size_t in = off & (BlockSize - 1);
       uint32_t first = (uint32_t)(in / B.size), last = (uint32_t)((in + CardSize - 1) / B.size);
-      for (uint32_t ix = first; ix <= last && ix < B.count; ++ix) {
+      last = std::min(last, B.count - 1);
+      if (!anyMarked(B, first, last)) {
+        continue; // only young objects: they are traced if they are reached
+      }
+      for (uint32_t ix = first; ix <= last; ++ix) {
         traceOld(M, b, ix);
       }
     } else if (B.state == B_LARGE || B.state == B_CONT) {
@@ -443,7 +468,10 @@ bool heapBeginMark(size_t roots, bool shared) {
   SharedMarking = shared;
   // Under stress, most collections are minor, to find what the barriers miss
   Minor = !GcFull && Stats.collections > 0 &&
-          (GcStress ? Stats.collections % 8 != 0 : Stats.live < MajorAt);
+          (GcStress ? Stats.collections % 8 != 0 : Stats.live < MajorAt && SkipMinor == 0);
+  if (!Minor && SkipMinor) {
+    --SkipMinor;
+  }
   if (Minor) {
     ++Stats.minor;
     return true;
@@ -547,12 +575,17 @@ void heapSweep(size_t scanned) {
   Stats.live = live;
   Stats.peak = std::max<uint64_t>(Stats.peak, live);
   if (Minor) {
-    // as often as after a major one, as if the old data were all live
-    Threshold = std::max(MinThreshold, LiveAtMajor + scanned);
+    // As much young data as there was live at the last major collection, or
+    // more while the old data is still far from the next one
+    Threshold = std::max(MinThreshold, std::max(LiveAtMajor, MajorAt - std::min(live, MajorAt)) + scanned);
     // Most of the young survived: they were all traced, and minor collections
-    // save nothing until it changes. The next one marks everything.
+    // save nothing until it changes: the next ones (Backoff) mark everything.
     if (promoted > SinceGc.load() / 2) {
-      MajorAt = 0;
+      Backoff = std::min<size_t>(2 * Backoff + 1, 64);
+      SkipMinor = Backoff;
+      Threshold = std::max(MinThreshold, live + scanned); // as before a major one
+    } else {
+      Backoff = 0;
     }
   } else {
     LiveAtMajor = live;
@@ -603,9 +636,19 @@ void heapInit(int workers) {
   }
 }
 
-void *heapAlloc(HeapKind kind, size_t n) {
+// Defined here, with a constant initial value, so that reading it is a plain
+// access to thread-local memory, not a call of a C++ wrapper
+static thread_local Worker *ThisWorker = nullptr;
+void heapSetWorker(Worker *W) { ThisWorker = W; }
+
+// The fast path: a free slot of the block that this worker allocates from.
+// ThisWorker is read once, here, before anything can switch to another
+// process; after the slow path it is read again (currentWorker).
+// The slow path: the budget ran out, a large object, or the block is full.
+// The budget has been counted already.
+__attribute__((noinline)) static void *allocSlow(HeapKind kind, size_t n) {
   Worker *W = currentWorker();
-  if (--W->budget < 0) {
+  if (W->budget < 0) {
     budgetExhausted();
     W = currentWorker();
   }
@@ -641,3 +684,25 @@ void *heapAlloc(HeapKind kind, size_t n) {
     }
   }
 }
+
+__attribute__((always_inline)) static inline void *allocate(HeapKind kind, size_t n) {
+  Worker *W = ThisWorker;
+  if (--W->budget >= 0 && n <= MaxSmall) {
+    AllocCache &c = W->cache[kind][ClassOf[(n + 15) / 16]];
+    if (c.bits) {
+      int i = __builtin_ctzll(c.bits);
+      c.bits &= c.bits - 1;
+      void *p = c.block + ((size_t)c.word * 64 + i) * c.size;
+      if (kind == H_PTRS) {
+        memset(p, 0, c.size);
+      }
+      return p;
+    }
+  }
+  return allocSlow(kind, n);
+}
+
+void *heapAlloc(HeapKind kind, size_t n) { return allocate(kind, n); }
+
+// For compiled code, which fills in every field of the cell
+extern "C" void *doxa_alloc_cell(int64_t n) { return allocate(H_CELL, (size_t)n); }

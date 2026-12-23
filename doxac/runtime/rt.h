@@ -235,6 +235,7 @@ public:
 };
 
 Worker *currentWorker();
+void heapSetWorker(Worker *W);          // the worker of this thread, for the fast path of allocation
 uint64_t nextBarrier();
 void budgetExhausted();                  // the allocation budget ran out
 void gcSafepoint(bool want);             // collect, or wait for a collection; a

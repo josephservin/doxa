@@ -66,7 +66,12 @@ extern "C" doxaTerm *doxa_var(void) { return varWithStamp(Stamp.load(std::memory
 // not into the heap, as it does for atoms. The size and the shift of every
 // array, and most counters, then cost no cell.
 static constexpr int64_t SmallMin = -256, SmallMax = 1023;
-alignas(64) static doxaTerm SmallInts[SmallMax - SmallMin + 1];
+// Compiled code takes them from here too (doxa_small_ints), without a call
+extern "C" {
+alignas(64) doxaTerm doxa_small_ints[SmallMax - SmallMin + 1];
+}
+static doxaTerm *const SmallInts = doxa_small_ints;
+static_assert(sizeof(doxaTerm) == 56 && T_INT == 1 && T_STRUCT == 4, "codegen.cpp builds cells with this layout");
 [[maybe_unused]] static const bool SmallIntsMade = [] {
   for (int64_t v = SmallMin; v <= SmallMax; ++v) {
     SmallInts[v - SmallMin].tag = T_INT;

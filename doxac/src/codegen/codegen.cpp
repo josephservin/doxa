@@ -71,7 +71,7 @@ Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 // Runtime functions: 'p' ptr, 'l' i64, 'i' i32, 'd' double, 'v' void
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
-      {"doxa_var", "p"},          {"doxa_int", "pl"},           {"doxa_float", "pd"},
+      {"doxa_var", "p"}, {"doxa_alloc_cell", "pl"}, {"doxa_int", "pl"},           {"doxa_float", "pd"},
       {"doxa_string", "pp"},      {"doxa_string_n", "ppl"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
       {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
       {"doxa_undo", "vl"},        {"doxa_settled", "il"},       {"doxa_needed", "vp"},
@@ -782,12 +782,32 @@ public:
     return A;
   }
 
+  // A structure with arguments, built here: one call for its memory, and the
+  // fields stored in place (the layout of doxaTerm; doxa_struct does the same)
+  Value *makeStruct(const std::string &Name, int Tag, const std::vector<Value *> &Args) {
+    const uint64_t Head = 40; // offsetof(doxaTerm, cps): a structure has no code
+    uint64_t N = Args.size();
+    Value *T = Builder.CreateCall(rt("doxa_alloc_cell"), {Builder.getInt64(Head + 8 * N)});
+    auto at = [&](uint64_t Off) { return Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, Off); };
+    Builder.CreateStore(i32c(4), T);             // tag: T_STRUCT
+    Builder.CreateStore(i32c((int)N), at(4));    // arity
+    Builder.CreateStore(i32c(Tag), at(8));       // ctor
+    Builder.CreateStore(i32c(0), at(12));        // ncap
+    Builder.CreateStore(Builder.getInt64(0), at(16)); // i: the level, not yet known
+    Builder.CreateStore(cstr(Name), at(24));     // name
+    Builder.CreateStore(at(Head), at(32));       // args, right behind the cell
+    for (uint64_t I = 0; I < N; ++I) {
+      Builder.CreateStore(Args[I], at(Head + 8 * I));
+    }
+    return T;
+  }
+
   Value *build(const TermP &T) {
     switch (T->K) {
     case Term::Var:
       return term(T->Name);
     case Term::Int:
-      return Builder.CreateCall(rt("doxa_int"), {i64c(T->I)});
+      return makeNum(i64c(T->I), 'I');
     case Term::Float:
       return Builder.CreateCall(rt("doxa_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
     case Term::String:
@@ -816,7 +836,7 @@ public:
     if (Args.empty()) {
       return Builder.CreateCall(rt("doxa_atom"), {cstr(Name), i32c(Tag)});
     }
-    return Builder.CreateCall(rt("doxa_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
+    return makeStruct(Name, Tag, Args);
   }
 
   BasicBlock *newBlock(const char *Name) {
@@ -958,7 +978,45 @@ public:
     return loadPtrSlot(Slots.at(V));
   }
 
-  Value *makeNum(Value *X, char K) { return Builder.CreateCall(rt(K == 'I' ? "doxa_int" : "doxa_float"), {X}); }
+  // A number as a term. The integers from -256 to 1023 are shared cells of the
+  // runtime (doxa_small_ints, 56 bytes each), taken without a call.
+  Value *makeNum(Value *X, char K) {
+    if (K != 'I') {
+      return Builder.CreateCall(rt("doxa_float"), {X});
+    }
+    if (auto *C = dyn_cast<ConstantInt>(X)) {
+      int64_t V = C->getSExtValue();
+      if (V >= -256 && V <= 1023) {
+        return smallInt(Builder.getInt64((uint64_t)(V + 256)));
+      }
+      return Builder.CreateCall(rt("doxa_int"), {X});
+    }
+    return Builder.CreateCall(boxInt(), {X});
+  }
+  // doxa.box_int: doxa_int, with the shared cells taken inline. A function of
+  // its own, inlined by LLVM, so that no caller's block is split here.
+  Function *boxInt() {
+    if (Function *F = TheModule->getFunction("doxa.box_int")) {
+      return F;
+    }
+    Function *F = Function::Create(FunctionType::get(ptrTy(), {Builder.getInt64Ty()}, false),
+                                   Function::InternalLinkage, "doxa.box_int", TheModule.get());
+    F->addFnAttr(Attribute::AlwaysInline);
+    IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
+    BasicBlock *Small = BasicBlock::Create(TheContext, "small", F), *Big = BasicBlock::Create(TheContext, "big", F);
+    Value *Ix = B.CreateAdd(F->getArg(0), B.getInt64(256));
+    B.CreateCondBr(B.CreateICmpULE(Ix, B.getInt64(1279)), Small, Big);
+    B.SetInsertPoint(Small);
+    Value *Table = TheModule->getOrInsertGlobal("doxa_small_ints", B.getInt8Ty());
+    B.CreateRet(B.CreateGEP(B.getInt8Ty(), Table, B.CreateMul(Ix, B.getInt64(56))));
+    B.SetInsertPoint(Big);
+    B.CreateRet(B.CreateCall(rt("doxa_int"), {F->getArg(0)}));
+    return F;
+  }
+  Value *smallInt(Value *Ix) {
+    Value *Table = TheModule->getOrInsertGlobal("doxa_small_ints", Builder.getInt8Ty());
+    return Builder.CreateGEP(Builder.getInt8Ty(), Table, Builder.CreateMul(Ix, Builder.getInt64(56)));
+  }
   Value *loadNum(const std::string &V) { return Builder.CreateLoad(numTy(Nums.at(V)), slotAddr(NumSlots.at(V))); }
   void setNum(const std::string &V, Value *X) {
     Builder.CreateStore(X, slotAddr(NumSlots.at(V)));
@@ -1054,7 +1112,7 @@ public:
       }
       std::string Name = Y->Ct ? Y->Ct->Name : Y->Name;
       int Tag = Y->Ct ? Y->Ct->Index : 0;
-      T = Builder.CreateCall(rt("doxa_struct"), {cstr(Name), i32c(Tag), i32c((int)Args.size()), array(Args)});
+      T = makeStruct(Name, Tag, Args);
     } else {
       T = build(Y);
     }

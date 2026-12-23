@@ -189,6 +189,38 @@ The previous version of Doxa is archived in
        holds it ends (a supervisor, or the scheduler), not only by hand;
      - errors as values: besides the operations that fail and leave `io_error`
        (the last error of the process), forms that give `ok X | error E`.
+     Lessons from Appel, *Modern Compiler Implementation in C* (chapters 13,
+     15, 16.3, 18.4, 21.6; read 2026-12-23), most gain first:
+     - allocation in about four instructions (§13.7): inline the fast path in
+       compiled code, with the allocation state at hand instead of a
+       thread-local lookup, and one check for the cells built together. A cons
+       was `doxa_struct`, `newTerm`, `heapAlloc`, `currentWorker()`, a size
+       class lookup and a bitmap scan. *Done (2026-12-23):* structures built in
+       the generated code with one call of `doxa_alloc_cell` (a fast path of
+       about twenty instructions), small integers without a call (report
+       §5.5); 5 million list cells 150 to 128 ms. Minor collections also skip
+       dirty cards that hold only young objects, and back off when most of the
+       young survive: the churn benchmark 165 to 120 ms. Not yet: the
+       thread-local lookup of the worker is still a call on macOS (pass it in
+       compiled code), and one check for several cells;
+     - bounds checks that LLVM can remove (§18.4): `byte_at` and `size` inline
+       as a load and an unsigned compare (item 1 above), so that LLVM sees the
+       loop;
+     - escape analysis (§15.6): continuation environments and closures that
+       do not outlive their function on the stack, not in the heap; and a check
+       that closures keep no more alive than they use (§13, Appel 1992);
+     - higher-order calls specialized when the closure is known (§15.4, §16.3
+       expansion): `map`, `foldl`, `filter` become loops;
+     - boxing (§16.3): coercions at the boundary, as the native entries do for
+       numbers, extended to fields and array elements of a known numeric type,
+       rather than tags in every pointer;
+     - a copying young generation (§13.3–13.4, §21.6): bump allocation, cost in
+       proportion to what survives, survivors laid out depth first for the
+       cache, a nursery the size of the second-level cache, promotion after 2–3
+       collections. It needs exact roots: LLVM's stack maps (statepoints), or
+       first pinning the blocks that the stacks point to ("mostly copying").
+       The present young generation moves nothing, promotes at once, and still
+       sweeps the whole heap.
      **Text and bytes, decided (2026-12-23):** one type `string`, as in Go: any
      bytes, text in UTF-8 by convention, checked at the boundaries (`to_utf8`, and
      `valid_utf8` to add). No immutable `bytes` type beside it, which would double

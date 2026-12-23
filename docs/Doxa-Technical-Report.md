@@ -713,6 +713,15 @@ body, is compiled for both of its uses:
   calls `$dst` with the address of a local slot. A loop of 5 million elements:
   382 to 159 ms, 512 to 256 MB; the CSV reader in Doxa (`doxac/tests/csv_doxa.doxa`): 150 to 125 ms for
   plain fields, 145 to 85 ms for mixed ones.
+- *Inline allocation* (after Appel, *Modern Compiler Implementation*, §13.7).
+  A structure is built in the generated code: one call of `doxa_alloc_cell`
+  for its memory, whose fast path is about twenty instructions (a slot of the
+  worker's block, the slow path in a function of its own), and every field
+  stored in place. An integer from -256 to 1023 is taken from the shared cells
+  without a call (`doxa.box_int`, which LLVM inlines). Before, a list cell
+  went through `doxa_struct`, `heapAlloc` and `currentWorker()`. With full
+  collections: 5 million list cells 150 to 128 ms; the CSV reader in Doxa,
+  quoted fields, 330 to 310 ms.
 
 Together with the inference of results (§5.4), this lets ordinary list programs
 run without choice points: `append` builds a list of any length in constant
@@ -1006,9 +1015,12 @@ point to young ones. Three kinds of store make such pointers:
   cards.
 
 A minor collection first traces these, while all that is marked is still old,
-and then the roots. A *major* collection clears the marks and marks everything:
-when the old data has doubled since the last one, or when most of the young
-objects survived a minor one, since then a minor collection saves nothing.
+and then the roots. Most dirty cards hold only young objects (lists built
+through their holes): one test of the mark bits of a card skips them. A *major*
+collection clears the marks and marks everything when the old data has doubled
+since the last one. When most of the young objects survived a minor collection,
+it saved nothing: the next 1, 3, 7, ... collections are major ones, with the
+budget of a major one, until a minor collection frees most of what it looks at.
 `--gc-full` turns minor collections off, and `--gc-stress` makes 7 of 8 of its
 collections minor, which tests the remembered set.
 
@@ -1019,15 +1031,15 @@ result while it reads the next.
 
 | Program | full collections | generations |
 |---|---|---|
-| Churn: total | 400 | 165 |
-| Churn: collecting (22 collections) | 272 | 41 |
-| CSV in Doxa, plain / quoted / mixed | 124 / 335 / 84 | 110 / 283 / 127 |
-| CSV in Doxa: collecting | 1,020 | 1,066 |
-| CSV in Doxa: memory at most | 690 MB | 965 MB |
+| Churn: total | 361 | 120 |
+| Churn: collecting (22 collections) | 265 | 27 |
+| 5 million list cells kept: total | 128 | 122–129 |
+| CSV in Doxa: collecting | 980 | 900 |
+| CSV in Doxa: memory at most | 690 MB | 1,040 MB |
 
-When most data lives on, as in the CSV benchmark, generations save nothing,
-and the garbage among the old data waits for a major collection, which costs
-memory.
+(These include the inline allocation of §5.5.) When most data lives on, as in
+the CSV benchmark, generations save little, and the garbage among the old data
+waits for a major collection, which costs memory.
 
 ### 6.3 Preemption and parallelism
 

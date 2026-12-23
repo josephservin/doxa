@@ -1595,6 +1595,7 @@ static void installOverflowHandler();
 
 static void workerLoop(Machine *M) {
   Here = M;
+  heapSetWorker(M);
   installOverflowHandler();
   if (Profiling) {
     profileThread();
