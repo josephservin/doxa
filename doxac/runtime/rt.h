@@ -17,7 +17,7 @@ enum doxaTag : int32_t {
   T_INT,
   T_FLOAT,
   T_STR,
-  T_STRUCT,  // a constructor applied to arguments; a constant of pi has ctor -1
+  T_STRUCT,  // a constructor applied to arguments; a constant of pi has cid -1
   T_CLOSURE, // compiled code with captured arguments
   T_CHAN,
   T_LAM,     // an abstraction found by unification: args = parameters, body
@@ -25,14 +25,33 @@ enum doxaTag : int32_t {
              // value once F is bound, itself before that. Arity 0 or -1: the
              // term body with the substitution env (term.cpp, "Abstractions
              // as data")
-  T_HANDLE   // an object of the runtime (name points to it): ctor = its kind
+  T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
 enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER };
 
 struct Channel;
 struct Env;
 
-// Cells are allocated only as long as their tag needs (see term.cpp).
+// Constructors: each pair of a name and an index (its place in its type, for
+// the standard order) has a number, the same in the compiled program and the
+// runtime. The compiler numbers those of the program from 0, and the program
+// gives their names and indexes at its start (doxa_ctors); the runtime numbers
+// the others when it first meets them (ctorId). Two structures are equal only
+// if their numbers are.
+constexpr int32_t DoxaMaxCtors = 1 << 20;
+extern const char *doxaCtorName[DoxaMaxCtors];
+extern int32_t doxaCtorIndex[DoxaMaxCtors];
+int32_t ctorId(const char *name, int32_t index); // its number, made if new
+doxaTerm *atomOf(int32_t cid);                          // the shared cell
+doxaTerm *structOf(int32_t cid, int32_t arity, doxaTerm **args);
+// The number of a constructor that the runtime makes, found once
+#define DOXA_CTOR(name, index) ([] { static const int32_t Id = ctorId(name, index); return Id; }())
+
+// Cells are allocated only as long as their tag needs (see term.cpp). A
+// structure with arguments is a header of 16 bytes (tag, arity, the number of
+// its constructor, its level: see levelOf in term.cpp) and then its arguments:
+// a list cell is 32 bytes. A structure without arguments (an atom, a constant
+// of pi) has the whole cell, with its stamp in i and its name in cname.
 struct doxaTerm {
   int32_t tag;
   int32_t arity; // struct: number of arguments; closure: total arity of the
@@ -40,8 +59,12 @@ struct doxaTerm {
                  // if a delayed equation waits for it
   union {
     struct {
-      int32_t ctor; // struct: constructor index (standard order)
-      int32_t ncap; // closure: number of captured arguments
+      int32_t cid; // struct: the number of its constructor, -1 for a constant
+                   // of pi; handle: its kind
+      union {
+        int32_t ncap;   // closure: number of captured arguments
+        int32_t slevel; // struct with arguments: see levelOf in term.cpp
+      };
     };
     uint64_t serial; // T_REF: age, for the standard order and for printing
     Env *env;        // T_APP of arity 0 or -1
@@ -49,24 +72,32 @@ struct doxaTerm {
   };
   union {
     doxaTerm *ref;
-    int64_t i; // T_INT; a channel's number; the stamp of a pi constant; a
-               // compound struct and T_LAM: see levelOf in term.cpp
+    int64_t i; // T_INT; a channel's number; the stamp of a pi constant;
+               // T_LAM: see levelOf in term.cpp
     double f;
     int64_t kind; // closure: see doxa_closure
   };
   union {
-    const char *name; // struct functor, string contents
+    const char *cname; // struct without arguments: its name; handle: the object
     int64_t stamp;    // T_REF: the constants of pi it may contain are those
                       // with a stamp <= this
     Channel *chan;
     doxaTerm *body;   // T_APP of arity 0 or -1
   };
-  doxaTerm **args; // the arguments, stored behind the cell itself
+  doxaTerm **xargs; // not a struct: the arguments, stored behind the cell
   doxaProc cps;
   doxaDirect direct;
+
+  // The arguments: behind the header of a structure, else where xargs says
+  doxaTerm **args() { return tag == T_STRUCT ? (doxaTerm **)((char *)this + 16) : xargs; }
+  doxaTerm *const *args() const { return tag == T_STRUCT ? (doxaTerm *const *)((const char *)this + 16) : xargs; }
+  // The index of a structure's constructor in its type; a handle's kind
+  int32_t ctor() const { return tag == T_STRUCT && cid >= 0 ? doxaCtorIndex[cid] : cid; }
+  // The name of a structure's constructor; a handle's object
+  const char *name() const { return tag == T_STRUCT && cid >= 0 ? doxaCtorName[cid] : cname; }
 };
-static_assert(offsetof(doxaTerm, ctor) == 8 && offsetof(doxaTerm, str) == 8 && offsetof(doxaTerm, ref) == 16 && offsetof(doxaTerm, name) == 24 &&
-                  offsetof(doxaTerm, args) == 32 && offsetof(doxaTerm, cps) == 40 && T_HANDLE == 9,
+static_assert(offsetof(doxaTerm, cid) == 8 && offsetof(doxaTerm, slevel) == 12 && offsetof(doxaTerm, str) == 8 && offsetof(doxaTerm, ref) == 16 && offsetof(doxaTerm, cname) == 24 &&
+                  offsetof(doxaTerm, xargs) == 32 && offsetof(doxaTerm, cps) == 40 && T_HANDLE == 9,
               "debug/doxa_lldb.py reads terms with this layout");
 
 // A string is a cell of 16 bytes: its tag, its length in arity and a pointer
@@ -99,7 +130,7 @@ static inline doxaTerm *deref(doxaTerm *t) {
 static inline bool isPending(const doxaTerm *t) { return t->tag == T_APP && t->arity <= 0 && t->ref == t; }
 
 // A constant introduced by pi (or by comparing two abstractions)
-static inline bool isConst(const doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -1 && t->arity == 0; }
+static inline bool isConst(const doxaTerm *t) { return t->tag == T_STRUCT && t->cid == -1 && t->arity == 0; }
 static inline bool isFunVal(const doxaTerm *t) { return t->tag == T_LAM || (t->tag == T_CLOSURE && t->kind); }
 
 // An error of the running process: the process ends with it. In the main

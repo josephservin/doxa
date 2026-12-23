@@ -56,11 +56,11 @@ static int32_t zeroFail(const char *who, const std::string &s) {
 }
 static Conn *connArg(doxaTerm *t, HandleKind kind) {
   t = deref(t);
-  if (t->tag != T_HANDLE || t->ctor != kind) {
+  if (t->tag != T_HANDLE || t->ctor() != kind) {
     doxa_fatal(kind == HD_SOCKET ? "instantiation error: a socket is needed"
                               : "instantiation error: a listener is needed");
   }
-  return (Conn *)t->name;
+  return (Conn *)t->name();
 }
 
 static Conn *newConn(int fd) {
@@ -506,7 +506,7 @@ static doxaTerm *openTls(const std::string &ca, const std::string &host, int64_t
     return nullptr;
   }
   doxaTerm *S = newSocket(fd, HD_SOCKET, tls);
-  Conn *C = (Conn *)S->name;
+  Conn *C = (Conn *)S->name();
   for (;;) { // nobody else has the connection
     TlsWant want = tlsHandshake(tls, error);
     if (want == TlsWant::Nothing) {
@@ -559,7 +559,7 @@ extern "C" int32_t doxa_net_receive(doxaTerm **a) {
 
 extern "C" int32_t doxa_net_close(doxaTerm **a) {
   doxaTerm *t = deref(a[0]);
-  closeConn(connArg(t, t->tag == T_HANDLE && t->ctor == HD_LISTENER ? HD_LISTENER : HD_SOCKET));
+  closeConn(connArg(t, t->tag == T_HANDLE && t->ctor() == HD_LISTENER ? HD_LISTENER : HD_SOCKET));
   return 1;
 }
 
@@ -864,7 +864,7 @@ extern "C" int32_t doxa_http(doxaTerm **a) {
     if (h->tag != T_STRUCT || h->arity != 2) {
       doxa_fatal("http: a header is not a pair");
     }
-    std::string n = strArg(h->args[0]), v = strArg(h->args[1]);
+    std::string n = strArg(h->args()[0]), v = strArg(h->args()[1]);
     if (!isToken(n) || v.find_first_of(std::string("\r\n\0", 3)) != std::string::npos) {
       return ioFail("http: not a header: " + n);
     }
@@ -908,7 +908,7 @@ extern "C" int32_t doxa_http(doxaTerm **a) {
     if (!S) {
       return ioFail("http: " + url + ": " + error);
     }
-    Conn *C = (Conn *)S->name;
+    Conn *C = (Conn *)S->name();
     R = HttpReply();
     bool ok = httpExchange(C, method, req, R);
     closeConn(C);
@@ -954,7 +954,7 @@ extern "C" int32_t doxa_http(doxaTerm **a) {
     doxaTerm *p[2];
     p[0] = stringTerm(h.first);
     p[1] = stringTerm(h.second);
-    xs.push_back(doxa_struct("pr", 0, 2, p));
+    xs.push_back(structOf(DOXA_CTOR("pr", 0), 2, p));
   }
   doxaTerm *list = doxa_list(xs);
   doxaTerm *bodyTerm = stringTerm(R.body);

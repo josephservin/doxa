@@ -409,11 +409,11 @@ static uint32_t keyOf(doxaTerm *t) {
     }
     break;
   case T_STRUCT: // the arguments of a type have constructors of one type
-    h = isConst(t) ? ~(uint64_t)t->i : (uint64_t)t->ctor;
+    h = isConst(t) ? ~(uint64_t)t->i : (uint64_t)t->ctor();
     break;
   case T_CHAN:
   case T_HANDLE:
-    h = (uint64_t)(uintptr_t)t->name;
+    h = (uint64_t)(uintptr_t)t->name();
     break;
   default: // a variable, an application, a function or predicate
     return 0;
@@ -1410,7 +1410,7 @@ static void sendLetter(doxaTerm *chan, doxaTerm *msg);
     doxaTerm *t;
     if (o == Outcome::Failed) {
       doxaTerm *m = doxa_string(reason.c_str());
-      t = doxa_struct("failed", 1, 1, &m);
+      t = structOf(DOXA_CTOR("failed", 1), 1, &m);
     } else {
       t = doxa_atom(o == Outcome::Finished ? "finished" : "cancelled", o == Outcome::Finished ? 0 : 2);
     }
@@ -1491,21 +1491,21 @@ static void finishProc(Proc *P) {
 [[noreturn]] void stopProcess() { endProcess(Outcome::Finished, "", false); }
 
 doxaTerm *newHandle(HandleKind kind, int64_t id, void *object) {
-  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, args));
-  memset(t, 0, offsetof(doxaTerm, args));
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, xargs));
+  memset(t, 0, offsetof(doxaTerm, xargs));
   t->tag = T_HANDLE;
-  t->ctor = kind;
+  t->cid = kind;
   t->i = id;
-  t->name = (const char *)object;
+  t->cname = (const char *)object;
   return t;
 }
 
 static ProcInfo *infoOf(doxaTerm *t) {
   t = deref(t);
-  if (t->tag != T_HANDLE || t->ctor != HD_PROCESS) {
+  if (t->tag != T_HANDLE || t->ctor() != HD_PROCESS) {
     doxa_fatal("not a process: " + showTerm(t));
   }
-  return (ProcInfo *)t->name;
+  return (ProcInfo *)t->name();
 }
 
 void watchProcess(doxaTerm *process, doxaTerm *chan) {
@@ -1678,8 +1678,8 @@ doxaTerm *newChannel(int64_t capacity) {
   static std::atomic<int64_t> Counter{0};
   Channel *C = (Channel *)doxa_alloc(sizeof(Channel)); // all zero: open, empty
   C->capacity = capacity;
-  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, args));
-  memset(t, 0, offsetof(doxaTerm, args));
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, offsetof(doxaTerm, xargs));
+  memset(t, 0, offsetof(doxaTerm, xargs));
   t->tag = T_CHAN;
   t->chan = C;
   t->i = ++Counter;

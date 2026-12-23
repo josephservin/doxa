@@ -48,12 +48,12 @@ static uint32_t hashTerm(doxaTerm *t, uint32_t h = 2166136261u) {
       bytes(t->str, strLen(t));
       break;
     case T_STRUCT:
-      bytes(t->name, strlen(t->name));
+      bytes(t->name(), strlen(t->name()));
       if (t->arity) {
         for (int i = 0; i + 1 < t->arity; ++i) {
-          h = hashTerm(t->args[i], h);
+          h = hashTerm(t->args()[i], h);
         }
-        t = t->args[t->arity - 1];
+        t = t->args()[t->arity - 1];
         continue;
       }
       break;
@@ -69,7 +69,7 @@ static uint32_t hashTerm(doxaTerm *t, uint32_t h = 2166136261u) {
   }
 }
 
-static doxaTerm *emptyMap() { return doxa_atom("$map", 0); }
+static doxaTerm *emptyMap() { return atomOf(DOXA_CTOR("$map", 0)); }
 static bool isEmpty(doxaTerm *m) { return m->arity == 0; }
 static doxaTerm *mapArg(doxaTerm *t) {
   t = deref(t);
@@ -78,13 +78,13 @@ static doxaTerm *mapArg(doxaTerm *t) {
   }
   return t;
 }
-static int64_t metaOf(doxaTerm *m) { return m->args[M_META]->i; }
+static int64_t metaOf(doxaTerm *m) { return m->args()[M_META]->i; }
 static int64_t sizeOf(doxaTerm *m) { return isEmpty(m) ? 0 : metaOf(m) & 0xffffffff; }
 static int64_t hashOf(doxaTerm *m) { return metaOf(m) >> 32; }
 
 static doxaTerm *mapNode(int64_t hash, doxaTerm *key, doxaTerm *val, doxaTerm *l, doxaTerm *r) {
   doxaTerm *a[M_ARGS] = {doxa_int(hash << 32 | (sizeOf(l) + sizeOf(r) + 1)), key, val, l, r};
-  return doxa_struct("$map", 1, M_ARGS, a);
+  return structOf(DOXA_CTOR("$map", 1), M_ARGS, a);
 }
 
 // Does the node (h1, k1) stand above (h2, k2)?
@@ -98,7 +98,7 @@ static void splitMap(doxaTerm *m, doxaTerm *key, doxaTerm *&l, doxaTerm *&r) {
     l = r = m;
     return;
   }
-  doxaTerm *x, *y, **a = m->args;
+  doxaTerm *x, *y, **a = m->args();
   int c = compareTerms(key, a[M_KEY]);
   if (c < 0) {
     splitMap(a[M_LEFT], key, x, y);
@@ -118,7 +118,7 @@ static doxaTerm *joinMaps(doxaTerm *l, doxaTerm *r) { // all keys of l < those o
   if (isEmpty(l) || isEmpty(r)) {
     return isEmpty(l) ? r : l;
   }
-  doxaTerm **a = l->args, **b = r->args;
+  doxaTerm **a = l->args(), **b = r->args();
   if (above(hashOf(l), a[M_KEY], hashOf(r), b[M_KEY])) {
     return mapNode(hashOf(l), a[M_KEY], a[M_VAL], a[M_LEFT], joinMaps(a[M_RIGHT], r));
   }
@@ -129,7 +129,7 @@ static doxaTerm *putMap(doxaTerm *m, int64_t hash, doxaTerm *key, doxaTerm *val)
   if (isEmpty(m)) {
     return mapNode(hash, key, val, m, m);
   }
-  doxaTerm **a = m->args;
+  doxaTerm **a = m->args();
   int c = compareTerms(key, a[M_KEY]);
   if (c == 0) {
     return mapNode(hash, key, val, a[M_LEFT], a[M_RIGHT]);
@@ -147,17 +147,17 @@ static doxaTerm *putMap(doxaTerm *m, int64_t hash, doxaTerm *key, doxaTerm *val)
 
 static doxaTerm *findMap(doxaTerm *m, doxaTerm *key) {
   while (!isEmpty(m)) {
-    int c = compareTerms(key, m->args[M_KEY]);
+    int c = compareTerms(key, m->args()[M_KEY]);
     if (c == 0) {
       return m;
     }
-    m = m->args[c < 0 ? M_LEFT : M_RIGHT];
+    m = m->args()[c < 0 ? M_LEFT : M_RIGHT];
   }
   return nullptr;
 }
 
 static doxaTerm *removeMap(doxaTerm *m, doxaTerm *key) {
-  doxaTerm **a = m->args;
+  doxaTerm **a = m->args();
   int c = compareTerms(key, a[M_KEY]);
   if (c == 0) {
     return joinMaps(a[M_LEFT], a[M_RIGHT]);
@@ -167,20 +167,20 @@ static doxaTerm *removeMap(doxaTerm *m, doxaTerm *key) {
 }
 
 static void listMap(doxaTerm *m, const std::function<void(doxaTerm *, doxaTerm *)> &f) {
-  for (; !isEmpty(m); m = m->args[M_RIGHT]) {
-    listMap(m->args[M_LEFT], f);
-    f(m->args[M_KEY], m->args[M_VAL]);
+  for (; !isEmpty(m); m = m->args()[M_RIGHT]) {
+    listMap(m->args()[M_LEFT], f);
+    f(m->args()[M_KEY], m->args()[M_VAL]);
   }
 }
 
-bool isMap(doxaTerm *t) { return t->tag == T_STRUCT && t->arity == M_ARGS && t->ctor == 1 && !strcmp(t->name, "$map"); }
+bool isMap(doxaTerm *t) { return t->tag == T_STRUCT && t->arity == M_ARGS && t->cid == DOXA_CTOR("$map", 1); }
 // An array of at most 32 elements is one cell $sarray(x0, ..., xn-1), the
 // empty one the constant $sarray; a larger one is $array(size, shift, root).
 // Every operation gives the small form up to 32 elements, so equal arrays have
 // equal terms.
-static bool isSmallArray(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == 0 && !strcmp(t->name, "$sarray"); }
+static bool isSmallArray(doxaTerm *t) { return t->tag == T_STRUCT && t->cid == DOXA_CTOR("$sarray", 0); }
 bool isArray(doxaTerm *t) {
-  return isSmallArray(t) || (t->tag == T_STRUCT && t->arity == 3 && t->ctor == 0 && !strcmp(t->name, "$array"));
+  return isSmallArray(t) || (t->tag == T_STRUCT && t->arity == 3 && t->cid == DOXA_CTOR("$array", 0));
 }
 
 #define DOXA_FN extern "C" int32_t
@@ -192,7 +192,7 @@ DOXA_FN doxa_map_put(doxaTerm **a) {
 }
 DOXA_FN doxa_map_get(doxaTerm **a) {
   doxaTerm *n = findMap(mapArg(a[1]), deref(a[0]));
-  return n && doxa_unify(a[2], n->args[M_VAL]);
+  return n && doxa_unify(a[2], n->args()[M_VAL]);
 }
 DOXA_FN doxa_map_remove(doxaTerm **a) {
   doxaTerm *m = mapArg(a[1]), *key = deref(a[0]);
@@ -203,7 +203,7 @@ DOXA_FN doxa_map_to_list(doxaTerm **a) {
   doxaVec xs;
   listMap(mapArg(a[0]), [&](doxaTerm *k, doxaTerm *v) {
     doxaTerm *p[2] = {k, v};
-    xs.push_back(doxa_struct("pr", 0, 2, p));
+    xs.push_back(structOf(DOXA_CTOR("pr", 0), 2, p));
   });
   return doxa_unify(a[1], doxa_list(xs));
 }
@@ -225,12 +225,12 @@ static const int Bits = 5, Width = 1 << Bits;
 
 static doxaTerm *arrayOf(doxaTerm *size, int64_t shift, doxaTerm *root) {
   doxaTerm *a[3] = {size, doxa_int(shift), root};
-  return doxa_struct("$array", 0, 3, a);
+  return structOf(DOXA_CTOR("$array", 0), 3, a);
 }
 
-static doxaTerm *arrayNode(doxaTerm **xs, size_t n) { return doxa_struct("$node", 0, (int32_t)n, xs); }
+static doxaTerm *arrayNode(doxaTerm **xs, size_t n) { return structOf(DOXA_CTOR("$node", 0), (int32_t)n, xs); }
 
-static doxaTerm *smallArray(doxaTerm **xs, size_t n) { return doxa_struct("$sarray", 0, (int32_t)n, xs); }
+static doxaTerm *smallArray(doxaTerm **xs, size_t n) { return structOf(DOXA_CTOR("$sarray", 0), (int32_t)n, xs); }
 
 static doxaTerm *arrayFrom(doxaVec level) {
   if (level.size() <= (size_t)Width) {
@@ -244,7 +244,7 @@ static doxaTerm *arrayFrom(doxaVec level) {
       up.push_back(arrayNode(&level[i], std::min<size_t>(Width, level.size() - i)));
     }
     if (up.size() <= 1) {
-      return arrayOf(size, shift, up.empty() ? doxa_atom("$node", 0) : up[0]);
+      return arrayOf(size, shift, up.empty() ? atomOf(DOXA_CTOR("$node", 0)) : up[0]);
     }
     level = up;
   }
@@ -258,14 +258,14 @@ static doxaTerm *arrayArg(doxaTerm *t) {
   return t;
 }
 // The small form is told apart by its name: "$sarray" against "$array"
-static bool small(doxaTerm *A) { return A->name[1] == 's'; }
-static int64_t arraySize(doxaTerm *A) { return small(A) ? A->arity : A->args[0]->i; }
+static bool small(doxaTerm *A) { return A->cid == DOXA_CTOR("$sarray", 0); }
+static int64_t arraySize(doxaTerm *A) { return small(A) ? A->arity : A->args()[0]->i; }
 
 // n: the node at height shift, perhaps missing, with element i set to x
 static doxaTerm *arrayPut(doxaTerm *n, int64_t shift, int64_t i, doxaTerm *x) {
   doxaVec xs;
   if (n) {
-    xs.assign(n->args, n->args + n->arity);
+    xs.assign(n->args(), n->args() + n->arity);
   }
   size_t k = (size_t)(i >> shift) & (Width - 1);
   doxaTerm *y = shift ? arrayPut(k < xs.size() ? xs[k] : nullptr, shift - Bits, i, x) : x;
@@ -301,11 +301,11 @@ DOXA_FN doxa_array_get(doxaTerm **a) {
     return 0;
   }
   if (small(A)) {
-    return doxa_unify(a[2], A->args[i]);
+    return doxa_unify(a[2], A->args()[i]);
   }
-  doxaTerm *n = A->args[2];
-  for (int64_t shift = A->args[1]->i; shift >= 0; shift -= Bits) {
-    n = n->args[(i >> shift) & (Width - 1)];
+  doxaTerm *n = A->args()[2];
+  for (int64_t shift = A->args()[1]->i; shift >= 0; shift -= Bits) {
+    n = n->args()[(i >> shift) & (Width - 1)];
   }
   return doxa_unify(a[2], n);
 }
@@ -316,22 +316,22 @@ DOXA_FN doxa_array_set(doxaTerm **a) {
     return 0;
   }
   if (small(A)) {
-    doxaVec xs(A->args, A->args + A->arity);
+    doxaVec xs(A->args(), A->args() + A->arity);
     xs[i] = deref(a[1]);
     return doxa_unify(a[3], smallArray(xs.data(), xs.size()));
   }
-  int64_t shift = A->args[1]->i;
-  return doxa_unify(a[3], arrayOf(A->args[0], shift, arrayPut(A->args[2], shift, i, deref(a[1]))));
+  int64_t shift = A->args()[1]->i;
+  return doxa_unify(a[3], arrayOf(A->args()[0], shift, arrayPut(A->args()[2], shift, i, deref(a[1]))));
 }
 DOXA_FN doxa_array_push(doxaTerm **a) {
   doxaTerm *A = arrayArg(a[1]);
   if (small(A)) { // at 32 elements, the 33rd makes it a tree
-    doxaVec xs(A->args, A->args + A->arity);
+    doxaVec xs(A->args(), A->args() + A->arity);
     xs.push_back(deref(a[0]));
     return doxa_unify(a[2], arrayFrom(std::move(xs)));
   }
-  doxaTerm *root = A->args[2];
-  int64_t n = arraySize(A), shift = A->args[1]->i;
+  doxaTerm *root = A->args()[2];
+  int64_t n = arraySize(A), shift = A->args()[1]->i;
   if (n == (int64_t)Width << shift) { // full: one more level
     root = arrayNode(&root, 1);
     shift += Bits;
@@ -340,19 +340,19 @@ DOXA_FN doxa_array_push(doxaTerm **a) {
 }
 void arrayItems(doxaTerm *A, doxaVec &xs) {
   if (small(A)) {
-    xs.insert(xs.end(), A->args, A->args + A->arity);
+    xs.insert(xs.end(), A->args(), A->args() + A->arity);
     return;
   }
   std::function<void(doxaTerm *, int64_t)> go = [&](doxaTerm *n, int64_t shift) {
     for (int i = 0; i < n->arity; ++i) {
       if (shift) {
-        go(n->args[i], shift - Bits);
+        go(n->args()[i], shift - Bits);
       } else {
-        xs.push_back(n->args[i]);
+        xs.push_back(n->args()[i]);
       }
     }
   };
-  go(A->args[2], A->args[1]->i);
+  go(A->args()[2], A->args()[1]->i);
 }
 DOXA_FN doxa_array_to_list(doxaTerm **a) {
   doxaVec xs;

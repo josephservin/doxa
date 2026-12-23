@@ -304,8 +304,8 @@ static std::string format(const std::string &fmtText, doxaTerm *args) {
     }
     doxaTerm *x = xs[next++];
     char buf[512];
-    const char *ctor = x->tag == T_STRUCT ? x->name : "";
-    doxaTerm *v = x->tag == T_STRUCT && x->arity == 1 ? deref(x->args[0]) : x;
+    const char *ctor = x->tag == T_STRUCT ? x->name() : "";
+    doxaTerm *v = x->tag == T_STRUCT && x->arity == 1 ? deref(x->args()[0]) : x;
     switch (conv) {
     case 's':
       if (strcmp(ctor, "s")) {

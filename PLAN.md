@@ -175,6 +175,23 @@ The previous version of Doxa is archived in
         function) is one block that `X :: Xs` takes apart like cells. Invisible
         to programs, but unification, matching, comparison, printing, the
         collector and the codec must all know it.
+     4. *Done (2026-12-23):* compact structures. A structure with arguments was a
+        cell of 40 bytes (tag, arity, constructor index, a level, the name, a
+        pointer to the arguments) and its arguments: a list cell 56 bytes,
+        64 in the heap, 80% of what the collector marked in a parsed CSV. Now
+        it is a header of 16 bytes (tag, arity, the number of its constructor,
+        its level in 32 bits) and its arguments: a list cell is 32 bytes. Each
+        pair of a name and an index has a number: the compiler numbers those of
+        the program and `main` gives the runtime their names (`doxa_ctors`),
+        the runtime numbers the others when it meets them; unification and
+        clause selection compare numbers. Atoms are cells of the module
+        (`doxac/runtime/rt.h`, report §6). The CSV benchmark as a whole: 2.13 to
+        1.80 s, collecting 785 to 587 ms, at most 461 to 325 MB; quoted fields
+        in Doxa 220 to 170 ms; the quoted parse 2.9 to 2.4 s. A list of N
+        elements built front to back is 30–40% faster for most N, as one
+        collection fewer is needed; where the thresholds fall alike (5, 20 and
+        40 million) it is 15–30% slower, since a collection at the same number
+        of bytes marks more cells;
      Lessons from D, whose collector is like ours (mark and sweep, not moving,
      not generational) and whose programs still come close to C, by allocating
      less (2026-12-23):

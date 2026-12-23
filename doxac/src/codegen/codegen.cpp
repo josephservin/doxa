@@ -68,11 +68,27 @@ IntegerType *i32Ty() { return llvm::Type::getInt32Ty(TheContext); }
 Constant *i64c(int64_t V) { return ConstantInt::get(i64Ty(), V); }
 Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 
+// Constructors: the number of each pair of a name and an index, from 0 in the
+// order met; the program gives the runtime their names and indexes at its
+// start (doxa_ctors; runtime/rt.h)
+std::map<std::pair<std::string, int>, int> CtorNums;
+std::vector<std::pair<std::string, int>> CtorList;
+int ctorNum(const std::string &Name, int Index) {
+  auto It = CtorNums.find({Name, Index});
+  if (It != CtorNums.end()) {
+    return It->second;
+  }
+  int N = (int)CtorList.size();
+  CtorNums[{Name, Index}] = N;
+  CtorList.push_back({Name, Index});
+  return N;
+}
+
 // Runtime functions: 'p' ptr, 'l' i64, 'i' i32, 'd' double, 'v' void
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
       {"doxa_var", "p"}, {"doxa_alloc_cell", "pl"}, {"doxa_int", "pl"},           {"doxa_float", "pd"},
-      {"doxa_string", "pp"},      {"doxa_string_n", "ppl"},      {"doxa_atom", "ppi"},         {"doxa_struct", "ppiip"},
+      {"doxa_string", "pp"},      {"doxa_string_n", "ppl"},      {"doxa_ctors", "vppi"},
       {"doxa_closure", "pppiipi"}, {"doxa_unify", "ipp"},        {"doxa_mark", "l"},
       {"doxa_undo", "vl"},        {"doxa_settled", "il"},       {"doxa_needed", "vp"},
       {"doxa_barrier", "l"},        {"doxa_ret_barrier", "lp"},
@@ -802,22 +818,39 @@ public:
 
   // A structure with arguments, built here: one call for its memory, and the
   // fields stored in place (the layout of doxaTerm; doxa_struct does the same)
+  // A structure with arguments: a header of 16 bytes (tag, arity, the number of
+  // its constructor, its level) and then the arguments (runtime/rt.h)
   Value *makeStruct(const std::string &Name, int Tag, const std::vector<Value *> &Args) {
-    const uint64_t Head = 40; // offsetof(doxaTerm, cps): a structure has no code
+    const uint64_t Head = 16;
     uint64_t N = Args.size();
     Value *T = Builder.CreateCall(rt("doxa_alloc_cell"), {Builder.getInt64(Head + 8 * N)});
     auto at = [&](uint64_t Off) { return Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, Off); };
-    Builder.CreateStore(i32c(4), T);             // tag: T_STRUCT
-    Builder.CreateStore(i32c((int)N), at(4));    // arity
-    Builder.CreateStore(i32c(Tag), at(8));       // ctor
-    Builder.CreateStore(i32c(0), at(12));        // ncap
-    Builder.CreateStore(Builder.getInt64(0), at(16)); // i: the level, not yet known
-    Builder.CreateStore(cstr(Name), at(24));     // name
-    Builder.CreateStore(at(Head), at(32));       // args, right behind the cell
+    Builder.CreateStore(Builder.getInt64(4 | N << 32), T);                    // tag T_STRUCT, arity
+    Builder.CreateStore(Builder.getInt64((uint32_t)ctorNum(Name, Tag)), at(8)); // its number, level 0
     for (uint64_t I = 0; I < N; ++I) {
       Builder.CreateStore(Args[I], at(Head + 8 * I));
     }
     return T;
+  }
+
+  // A constructor without arguments: a cell of the module (as a string literal)
+  std::map<int, Constant *> AtomCells;
+  Constant *atomCell(const std::string &Name, int Tag) {
+    int Num = ctorNum(Name, Tag);
+    Constant *&C = AtomCells[Num];
+    if (!C) {
+      llvm::Type *I32 = i32Ty(), *I64 = i64Ty(), *P = ptrTy();
+      // tag, arity, cid, slevel, i, cname, xargs, cps, direct (doxaTerm: 56 bytes)
+      StructType *T = StructType::get(TheContext, {I32, I32, I32, I32, I64, P, P, P, P});
+      Constant *Null = ConstantPointerNull::get(PointerType::get(TheContext, 0));
+      Constant *Init = ConstantStruct::get(
+          T, {i32c(4), i32c(0), i32c(Num), i32c(0), i64c(0), cstr(Name), Null, Null, Null});
+      // written to like the runtime's own atoms, so not constant
+      auto *G = new GlobalVariable(*TheModule, T, false, GlobalValue::PrivateLinkage, Init, "atom." + Name);
+      G->setAlignment(Align(16));
+      C = G;
+    }
+    return C;
   }
 
   Value *build(const TermP &T) {
@@ -855,7 +888,7 @@ public:
     std::string Name = T->Ct ? T->Ct->Name : T->Name;
     int Tag = T->Ct ? T->Ct->Index : 0;
     if (Args.empty()) {
-      return Builder.CreateCall(rt("doxa_atom"), {cstr(Name), i32c(Tag)});
+      return atomCell(Name, Tag);
     }
     return makeStruct(Name, Tag, Args);
   }
@@ -1141,8 +1174,8 @@ public:
     destDone(X->Name);
     setTerm(X->Name, T);
     if (!Holes.empty()) {
-      // the arguments of a term follow its cell; their address is in the cell
-      Value *ArgsP = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, 32));
+      // the arguments of a structure follow its header of 16 bytes
+      Value *ArgsP = Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, 16);
       for (auto &H : Holes) {
         setDest(H.second, Builder.CreateConstInBoundsGEP1_64(ptrTy(), ArgsP, H.first), X->Name);
       }
@@ -1258,9 +1291,9 @@ public:
       State Before = St;
       std::vector<Arm> Arms;
       auto D = split(X, Struct, Other);
-      branchIf(Builder.CreateICmpEQ(field(D.first, i32Ty(), 8), i32c(T->Ct->Index)), Fail);
+      branchIf(Builder.CreateICmpEQ(field(D.first, i32Ty(), 8), i32c(ctorNum(T->Ct->Name, T->Ct->Index))), Fail);
       if (!T->Args.empty()) {
-        Value *Args = field(D.first, ptrTy(), 32);
+        Value *Args = Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), D.first, 16);
         std::vector<std::pair<Value *, TermP>> Parts;
         for (size_t I = 0; I < T->Args.size(); ++I) {
           const TermP &A = T->Args[I];
@@ -3066,7 +3099,8 @@ public:
       Value *Ctor = Builder.CreateLoad(i32Ty(), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T.first, 8));
       SwitchInst *Sw = Builder.CreateSwitch(Ctor, None, (unsigned)Count);
       for (size_t I = 0; I < Count; ++I) {
-        Sw->addCase(ConstantInt::get(i32Ty(), P.Clauses[I]->Head[Index]->Ct->Index), Starts[I]);
+        const auto *Ct = P.Clauses[I]->Head[Index]->Ct;
+        Sw->addCase(ConstantInt::get(i32Ty(), ctorNum(Ct->Name, Ct->Index)), Starts[I]);
       }
       Builder.SetInsertPoint(Other);
       Builder.CreateStore(Builder.getFalse(), Selected);
@@ -3332,6 +3366,21 @@ bool generateProgram(Program &P, bool Debug) {
     Dbg = std::make_unique<DebugInfo>(*TheModule, P.Main->File);
   }
   bool Ok = Generator(P).run();
+  if (Function *CMain = TheModule->getFunction("main")) {
+    // the constructors of the program, before anything else (runtime/rt.h)
+    std::vector<Constant *> Names, Indexes;
+    for (auto &C : CtorList) {
+      Names.push_back(cstr(C.first));
+      Indexes.push_back(i32c(C.second));
+    }
+    ArrayType *NT = ArrayType::get(ptrTy(), Names.size()), *IT = ArrayType::get(i32Ty(), Indexes.size());
+    auto *NG = new GlobalVariable(*TheModule, NT, true, GlobalValue::PrivateLinkage, ConstantArray::get(NT, Names),
+                                  "ctor.names");
+    auto *IG = new GlobalVariable(*TheModule, IT, true, GlobalValue::PrivateLinkage, ConstantArray::get(IT, Indexes),
+                                  "ctor.indexes");
+    IRBuilder<> B(&CMain->getEntryBlock(), CMain->getEntryBlock().begin());
+    B.CreateCall(rt("doxa_ctors"), {NG, IG, i32c((int)CtorList.size())});
+  }
   if (Dbg) {
     for (Function &F : *TheModule) {
       F.addFnAttr("frame-pointer", "all"); // the debugger follows them

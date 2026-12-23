@@ -882,7 +882,14 @@ exactly what it prints otherwise.
 
 - **Terms** are heap cells:
   - variables, integers, reals, strings and atoms;
-  - structures;
+  - structures: a header of 16 bytes (tag, arity, the number of the
+    constructor, a cached level for §6.1) and the arguments, so a list cell is
+    32 bytes. Each pair of a constructor name and its index in its type has a
+    number; the compiler numbers the program's constructors and the program
+    registers their names at its start; the runtime numbers the others when it
+    meets them. Unification and clause selection compare numbers; names are
+    looked up only to print. A constructor without arguments is a cell of the
+    module;
   - closures (a code pointer, a direct entry, an arity and captured terms);
   - abstractions found by unification, and applications of unbound functions
     (§6.1).

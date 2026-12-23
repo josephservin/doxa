@@ -22,6 +22,7 @@ namespace {
 struct CtorDesc {
   std::string name;
   std::vector<size_t> args;
+  int32_t id = -1; // its number (ctorId)
 };
 struct TypeDesc {
   char kind;
@@ -52,6 +53,7 @@ const Schema &schemaOf(const char *s) {
             C.args.push_back(strtoul(p + 1, &p, 10));
           }
           ++p;
+          C.id = ctorId(C.name.c_str(), (int32_t)i);
           T.ctors.push_back(C);
         }
       }
@@ -84,21 +86,21 @@ void encode(doxaTerm *t, std::string &out, int depth) {
       out.append(strView(t));
       return;
     case T_STRUCT:
-      if (t->ctor >= 0) {
+      if (t->ctor() >= 0) {
         break;
       }
       // fall through
     default:
       doxa_fatal("a term to be sent must be ground data, found " + showTerm(t));
     }
-    out += "c" + std::to_string(strlen(t->name)) + ":" + t->name + std::to_string(t->arity) + ";";
+    out += "c" + std::to_string(strlen(t->name())) + ":" + t->name() + std::to_string(t->arity) + ";";
     if (!t->arity) {
       return;
     }
     for (int i = 0; i + 1 < t->arity; ++i) {
-      encode(t->args[i], out, depth + 1);
+      encode(t->args()[i], out, depth + 1);
     }
-    t = t->args[t->arity - 1];
+    t = t->args()[t->arity - 1];
   }
 }
 
@@ -197,21 +199,21 @@ struct Decoder {
         return bad("unexpected constructor " + name + "/" + std::to_string(arity));
       }
       const CtorDesc &C = T.ctors[k];
-      doxaTerm *none = doxa_atom("none", 0);
+      doxaTerm *none = atomOf(DOXA_CTOR("none", 0));
       doxaVec args(arity, none);
-      doxaTerm *t = doxa_struct(C.name.c_str(), (int32_t)k, (int32_t)arity, args.data());
+      doxaTerm *t = structOf(C.id, (int32_t)arity, args.data());
       *where = t;
       doxa_remember(where);
       if (!arity) {
         return true;
       }
       for (size_t i = 0; i + 1 < arity; ++i) {
-        if (!term(C.args[i], &t->args[i], depth + 1)) {
+        if (!term(C.args[i], &t->args()[i], depth + 1)) {
           return false;
         }
       }
       type = C.args[arity - 1]; // the last argument without recursion
-      where = &t->args[arity - 1];
+      where = &t->args()[arity - 1];
     }
   }
 };
@@ -267,7 +269,7 @@ static doxaTerm *jsonArg(doxaTerm *t, int i, int tag) {
   if (t->tag != T_STRUCT || t->arity <= i) {
     doxa_fatal("json: the value is not ground");
   }
-  t = deref(t->args[i]);
+  t = deref(t->args()[i]);
   if (tag >= 0 && t->tag != tag) {
     doxa_fatal("json: the value is not ground");
   }
@@ -285,7 +287,7 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
       out += "\n" + std::string((size_t)(indent * d), ' ');
     }
   };
-  switch (t->ctor) {
+  switch (t->ctor()) {
   case J_NULL: out += "null"; return;
   case J_TRUE: out += "true"; return;
   case J_FALSE: out += "false"; return;
@@ -317,10 +319,10 @@ static void jsonWrite(doxaTerm *t, std::string &out, int indent, int depth) {
     break;
   }
   doxaVec xs;
-  if (!listToVector(t->args[0], xs)) {
+  if (!listToVector(t->args()[0], xs)) {
     doxa_fatal("json: the value is not ground");
   }
-  bool obj = t->ctor == J_OBJ;
+  bool obj = t->ctor() == J_OBJ;
   out += obj ? '{' : '[';
   for (size_t i = 0; i < xs.size(); ++i) {
     out += i ? "," : "";
@@ -472,13 +474,13 @@ struct JsonReader {
     }
     space();
     if (word("null")) {
-      return doxa_atom("jnull", J_NULL);
+      return atomOf(DOXA_CTOR("jnull", J_NULL));
     }
     if (word("true")) {
-      return doxa_atom("jtrue", J_TRUE);
+      return atomOf(DOXA_CTOR("jtrue", J_TRUE));
     }
     if (word("false")) {
-      return doxa_atom("jfalse", J_FALSE);
+      return atomOf(DOXA_CTOR("jfalse", J_FALSE));
     }
     if (*p == '"') {
       std::string o;
@@ -486,7 +488,7 @@ struct JsonReader {
         return nullptr;
       }
       doxaTerm *v = stringTerm(o);
-      return doxa_struct("jstr", J_STR, 1, &v);
+      return structOf(DOXA_CTOR("jstr", J_STR), 1, &v);
     }
     if (*p != '[' && *p != '{') {
       return number();
@@ -518,7 +520,7 @@ struct JsonReader {
       if (!a[1]) {
         return nullptr;
       }
-      xs.push_back(obj ? doxa_struct("pr", 0, 2, a) : a[1]);
+      xs.push_back(obj ? structOf(DOXA_CTOR("pr", 0), 2, a) : a[1]);
       space();
       if (*p == ',') {
         ++p;

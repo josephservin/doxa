@@ -268,7 +268,7 @@ void trace(Marker &M, char *obj, uint32_t b) {
     return;
   case T_CHAN:
   case T_HANDLE:
-    mark(M, t->name);
+    mark(M, t->cname);
     return;
   case T_APP:
     mark(M, t->ref);
@@ -279,7 +279,10 @@ void trace(Marker &M, char *obj, uint32_t b) {
     }
     break;
   case T_STRUCT:
-    mark(M, t->name);
+    if (t->arity <= 0) { // the name of a constant of pi is in the heap
+      mark(M, t->cname);
+      return;
+    }
     break;
   case T_CLOSURE:
   case T_LAM:
@@ -288,10 +291,10 @@ void trace(Marker &M, char *obj, uint32_t b) {
     return;
   }
   int64_t n = t->tag == T_CLOSURE ? t->ncap : t->tag == T_LAM ? (int64_t)t->arity + 1 : t->arity;
-  char *a = (char *)t->args;
+  char *a = (char *)t->args();
   if (n > 0 && a >= obj && a + n * (int64_t)sizeof(void *) <= obj + size) {
     for (int64_t i = 0; i < n; ++i) {
-      mark(M, t->args[i]);
+      mark(M, t->args()[i]);
     }
   }
 }

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string_view>
 #include <map>
+#include <unordered_map>
 #include <mutex>
 #include <unistd.h>
 
@@ -20,7 +21,7 @@
 // to terms whose constants are not newer: the scope condition of pi.
 static std::atomic<int64_t> Stamp{0};
 
-static const size_t SmallCell = offsetof(doxaTerm, args);
+static const size_t SmallCell = offsetof(doxaTerm, xargs);
 static const size_t StructCell = offsetof(doxaTerm, cps);
 
 // Inlined, so that size is a constant and clearing the cell is a few stores
@@ -29,7 +30,7 @@ __attribute__((always_inline)) static inline doxaTerm *newCell(int32_t tag, size
   memset(t, 0, size);
   t->tag = tag;
   if (size > SmallCell) {
-    t->args = (doxaTerm **)((char *)t + size);
+    t->xargs = (doxaTerm **)((char *)t + size);
   }
   return t;
 }
@@ -37,10 +38,10 @@ __attribute__((always_inline)) static inline doxaTerm *newCell(int32_t tag, size
 // The caller stores the arguments before it allocates again
 static void copyArgs(doxaTerm *t, doxaTerm **args, int32_t n) {
   switch (n) { // most terms are small: no call of memcpy
-  case 3: t->args[2] = args[2]; [[fallthrough]];
-  case 2: t->args[1] = args[1]; [[fallthrough]];
-  case 1: t->args[0] = args[0]; break;
-  default: memcpy(t->args, args, sizeof(doxaTerm *) * n);
+  case 3: t->args()[2] = args[2]; [[fallthrough]];
+  case 2: t->args()[1] = args[1]; [[fallthrough]];
+  case 1: t->args()[0] = args[0]; break;
+  default: memcpy(t->args(), args, sizeof(doxaTerm *) * n);
   }
 }
 
@@ -152,33 +153,97 @@ doxaTerm *stringTerm(const std::string &s) {
   return doxa_string_n(s.data(), s.size());
 }
 
+// ---------------------------------------------------------------------------
+// Constructors (rt.h): their numbers, names and indexes
+
+const char *doxaCtorName[DoxaMaxCtors];
+int32_t doxaCtorIndex[DoxaMaxCtors];
+static std::mutex CtorMu;
+static std::unordered_map<std::string, int32_t> CtorIds; // "index:name"
+static int32_t NumCtors = 0;
+// The shared cell of each constructor without arguments; never collected
+static std::atomic<doxaTerm *> AtomCells[DoxaMaxCtors];
+
+static std::string ctorKey(const char *name, int32_t index) { return std::to_string(index) + ":" + name; }
+
+// With CtorMu held
+static int32_t addCtor(const char *name, int32_t index) {
+  if (NumCtors == DoxaMaxCtors) {
+    dieWith("too many constructors");
+  }
+  int32_t id = NumCtors++;
+  doxaCtorName[id] = name;
+  doxaCtorIndex[id] = index;
+  CtorIds.emplace(ctorKey(name, index), id);
+  return id;
+}
+
+int32_t ctorId(const char *name, int32_t index) {
+  std::lock_guard<std::mutex> L(CtorMu);
+  auto It = CtorIds.find(ctorKey(name, index));
+  return It != CtorIds.end() ? It->second : addCtor(strdup(name), index);
+}
+
+// The constructors of the program, numbered by the compiler: before anything
+// else is numbered (from the program's main, before doxa_main)
+extern "C" void doxa_ctors(const char *const *names, const int32_t *indexes, int32_t n) {
+  std::lock_guard<std::mutex> L(CtorMu);
+  if (NumCtors != 0) {
+    dieWith("the constructors of the program come too late");
+  }
+  for (int32_t i = 0; i < n; ++i) {
+    if (addCtor(names[i], indexes[i]) != i) {
+      dieWith("a constructor of the program appears twice");
+    }
+  }
+}
+
+doxaTerm *atomOf(int32_t cid) {
+  doxaTerm *a = AtomCells[cid].load(std::memory_order_acquire);
+  if (!a) {
+    doxaTerm *n = (doxaTerm *)calloc(1, sizeof(doxaTerm));
+    n->tag = T_STRUCT;
+    n->cid = cid;
+    n->cname = doxaCtorName[cid];
+    if (AtomCells[cid].compare_exchange_strong(a, n, std::memory_order_acq_rel)) {
+      a = n;
+    } else {
+      free(n);
+    }
+  }
+  return a;
+}
+
+extern "C" doxaTerm *doxa_atom_id(int32_t cid) { return atomOf(cid); }
+
 extern "C" doxaTerm *doxa_atom(const char *name, int32_t tag) {
-  // Constants are shared and never collected. Names are static strings, so
-  // a small cache by address avoids most look-ups.
+  // Names are static strings, so a small cache by address avoids most look-ups
   AtomSlot &C = currentWorker()->atoms[(((uintptr_t)name >> 2) ^ (uintptr_t)tag * 31) & 1023];
   if (C.name == name && C.tag == tag) {
     return C.atom;
   }
-  static std::mutex Mu;
-  static std::map<std::pair<std::string, int32_t>, doxaTerm *> Atoms;
-  std::lock_guard<std::mutex> L(Mu);
-  doxaTerm *&a = Atoms[{name, tag}];
-  if (!a) {
-    a = (doxaTerm *)calloc(1, sizeof(doxaTerm));
-    a->tag = T_STRUCT;
-    a->name = strdup(name);
-    a->ctor = tag;
-  }
+  doxaTerm *a = atomOf(ctorId(name, tag));
   C = {name, tag, a};
   return a;
 }
+
+// A structure with arguments: the caller stores them before it allocates again
+static inline doxaTerm *newStruct(int32_t cid, int32_t arity) {
+  doxaTerm *t = (doxaTerm *)heapAlloc(H_CELL, 16 + sizeof(doxaTerm *) * (size_t)arity);
+  t->tag = T_STRUCT;
+  t->arity = arity;
+  t->cid = cid;
+  t->slevel = 0;
+  return t;
+}
+
 
 // A constant equal only to itself
 static doxaTerm *newConst(const char *name, int64_t stamp) {
   const char *c = heapString(name, strlen(name));
   doxaTerm *t = newTerm(T_STRUCT, StructCell);
-  t->name = c;
-  t->ctor = -1;
+  t->cname = c;
+  t->cid = -1;
   t->i = stamp;
   return t;
 }
@@ -191,16 +256,19 @@ extern "C" doxaTerm *doxa_fresh(void) {
   return newConst(buf, ++Stamp);
 }
 
-extern "C" doxaTerm *doxa_struct(const char *name, int32_t tag, int32_t arity, doxaTerm **args) {
+doxaTerm *structOf(int32_t cid, int32_t arity, doxaTerm **args) {
   if (arity == 0) {
-    return doxa_atom(name, tag);
+    return atomOf(cid);
   }
-  doxaTerm *t = newCell(T_STRUCT, StructCell, arity);
-  t->name = name;
-  t->ctor = tag;
-  t->arity = arity;
+  doxaTerm *t = newStruct(cid, arity);
   copyArgs(t, args, arity);
   return t;
+}
+
+extern "C" doxaTerm *doxa_struct_id(int32_t cid, int32_t arity, doxaTerm **args) { return structOf(cid, arity, args); }
+
+extern "C" doxaTerm *doxa_struct(const char *name, int32_t tag, int32_t arity, doxaTerm **args) {
+  return arity == 0 ? doxa_atom(name, tag) : structOf(ctorId(name, tag), arity, args);
 }
 
 extern "C" doxaTerm *doxa_closure(doxaProc cps, doxaDirect direct, int32_t arity, int32_t ncap, doxaTerm **cap,
@@ -212,7 +280,7 @@ extern "C" doxaTerm *doxa_closure(doxaProc cps, doxaDirect direct, int32_t arity
   t->ncap = ncap;
   t->kind = kind;
   if (ncap) {
-    memcpy(t->args, cap, sizeof(doxaTerm *) * ncap);
+    memcpy(t->args(), cap, sizeof(doxaTerm *) * ncap);
   }
   return t;
 }
@@ -222,32 +290,32 @@ static doxaTerm *newApp(doxaTerm *f, int32_t n, doxaTerm **args) {
   doxaTerm *t = newTerm(T_APP, StructCell, n + 1);
   t->ref = t;
   t->arity = n + 1;
-  t->args[0] = f;
-  memcpy(t->args + 1, args, sizeof(doxaTerm *) * n);
+  t->args()[0] = f;
+  memcpy(t->args() + 1, args, sizeof(doxaTerm *) * n);
   return t;
 }
 
 doxaTerm *doxa_list(const doxaVec &elems) {
-  doxaTerm *l = doxa_atom("nil", 0);
+  doxaTerm *l = atomOf(DOXA_CTOR("nil", 0));
   for (size_t i = elems.size(); i-- > 0;) {
     doxaTerm *a[2] = {elems[i], l};
-    l = doxa_struct("::", 1, 2, a);
+    l = structOf(DOXA_CTOR("::", 1), 2, a);
   }
   return l;
 }
 
 bool listToVector(doxaTerm *l, doxaVec &out) {
-  for (l = deref(l);; l = deref(l->args[1])) {
+  for (l = deref(l);; l = deref(l->args()[1])) {
     if (l->tag != T_STRUCT) {
       return false;
     }
-    if (l->arity == 0 && !strcmp(l->name, "nil")) {
+    if (l->arity == 0 && l->cid == DOXA_CTOR("nil", 0)) {
       return true;
     }
-    if (l->arity != 2 || strcmp(l->name, "::")) {
+    if (l->arity != 2 || l->cid != DOXA_CTOR("::", 1)) {
       return false;
     }
-    out.push_back(deref(l->args[0]));
+    out.push_back(deref(l->args()[0]));
   }
 }
 
@@ -275,7 +343,11 @@ extern "C" void doxa_undo(int64_t mark) {
   while (!tr.empty() && tr.back().pos >= mark) {
     doxaTerm *v = tr.back().var;
     tr.pop_back();
-    v->ref = v;
+    if (v->tag == T_STRUCT) { // a level that held while bindings did
+      v->slevel = 0;
+    } else {
+      v->ref = v;
+    }
   }
   T.fresh = std::min(T.fresh, tr.size());
   while (T.delayed && T.delayed->pos >= mark) {
@@ -292,7 +364,7 @@ extern "C" doxaTerm *doxa_arg(doxaTerm *t, int32_t i) {
   if (t->tag != T_STRUCT || i >= t->arity) {
     doxa_fatal("bad type class dictionary");
   }
-  return t->args[i];
+  return t->args()[i];
 }
 
 extern "C" void doxa_det_failed(const char *proc) {
@@ -309,7 +381,7 @@ static doxaTerm **closureArgs(doxaTerm *c, doxaTerm **args, int32_t n) {
   }
   doxaTerm **all = (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * (c->arity ? c->arity : 1));
   for (int32_t i = 0; i < c->ncap; ++i) {
-    all[i] = c->args[i];
+    all[i] = c->args()[i];
   }
   for (int32_t i = 0; i < n; ++i) {
     all[c->ncap + i] = args[i];
@@ -352,11 +424,18 @@ extern "C" int32_t doxa_call_once(doxaTerm *c, doxaTerm **args, int32_t n) {
 
 // The newest thing in a compound term or T_LAM: the level of a constant with stamp s
 // is 2s, that of an unbound variable 2s + 1. Solver finds it out, and the cell keeps it
-// in i, where structures without arguments have their stamp: (level + 1) * 2, + 1 if it
-// holds only while the present bindings do. Then it is on the trail, and doxa_undo
-// makes ref the cell itself. -1: not known. Binding a variable cannot raise a level,
-// since the value is not newer than the variable.
-static inline int64_t levelOf(const doxaTerm *t) { return t->i == 0 || t->ref == t ? -1 : (t->i >> 1) - 1; }
+// as a word: (level + 1) * 2, + 1 if it holds only while the present bindings
+// do. Then it is on the trail, and doxa_undo forgets it. A structure keeps the
+// word in slevel, if it fits in 32 bits (else it is not kept); a T_LAM in i,
+// forgotten by making ref the cell itself. 0: not known. Binding a variable
+// cannot raise a level, since the value is not newer than the variable.
+static inline int64_t levelWord(const doxaTerm *t) {
+  return t->tag == T_STRUCT ? t->slevel : t->ref == t ? 0 : t->i;
+}
+static inline int64_t levelOf(const doxaTerm *t) {
+  int64_t w = levelWord(t);
+  return w == 0 ? -1 : (w >> 1) - 1;
+}
 
 // A substitution is done as far as needed. It copies the top of a term; what is
 // below becomes a pending cell, T_APP with arity 0, which deref evaluates like
@@ -488,11 +567,11 @@ static doxaTerm *subst(doxaTerm *t, Env *e, int depth) {
       return t;
     }
     for (int32_t i = 0; i < t->arity; ++i) {
-      if (lookup(e, t->args[i])) {
+      if (lookup(e, t->args()[i])) {
         // another copy of the abstraction binds it itself
         Env *kept = nullptr;
         for (Env *b = e; b; b = b->next) {
-          if (b->from != t->args[i] && !lookup(kept, b->from)) {
+          if (b->from != t->args()[i] && !lookup(kept, b->from)) {
             kept = newEnv(b->from, b->to, kept);
           }
         }
@@ -517,15 +596,15 @@ static doxaTerm *subst(doxaTerm *t, Env *e, int depth) {
   doxaTerm **a = k <= 8 ? few : (doxaTerm **)doxa_alloc(sizeof(doxaTerm *) * k);
   bool changed = false;
   for (int32_t i = 0; i < k; ++i) {
-    a[i] = subst(t->args[i], e, depth - 1);
-    changed |= a[i] != t->args[i] && a[i] != derefPending(t->args[i]);
+    a[i] = subst(t->args()[i], e, depth - 1);
+    changed |= a[i] != t->args()[i] && a[i] != derefPending(t->args()[i]);
   }
   if (!changed) {
     return t;
   }
   switch (t->tag) {
   case T_STRUCT:
-    return doxa_struct(t->name, t->ctor, t->arity, a);
+    return structOf(t->cid, t->arity, a);
   case T_CLOSURE:
     return doxa_closure(t->cps, t->direct, t->arity, t->ncap, a, (int32_t)t->kind);
   case T_LAM: {
@@ -549,9 +628,9 @@ static doxaTerm *newLam(int32_t n, doxaTerm **consts, doxaTerm *t) {
   doxaTerm *l = newTerm(T_LAM, StructCell, n + 1);
   l->arity = n;
   for (int32_t i = 0; i < n; ++i) {
-    l->args[i] = ps[i];
+    l->args()[i] = ps[i];
   }
-  l->args[n] = body;
+  l->args()[n] = body;
   return l;
 }
 
@@ -567,9 +646,9 @@ static doxaTerm *applyVal(doxaTerm *f, doxaTerm **args, int32_t n) {
     return newApp(f, n, args);
   }
   if (f->tag == T_APP) {
-    doxaVec a(f->args + 1, f->args + f->arity);
+    doxaVec a(f->args() + 1, f->args() + f->arity);
     a.insert(a.end(), args, args + n);
-    return newApp(f->args[0], (int32_t)a.size(), a.data());
+    return newApp(f->args()[0], (int32_t)a.size(), a.data());
   }
   if (!isFunVal(f)) {
     doxa_fatal("application of a value that is not a function: " + showTerm(f));
@@ -578,17 +657,17 @@ static doxaTerm *applyVal(doxaTerm *f, doxaTerm **args, int32_t n) {
   doxaTerm *r;
   if (f->tag == T_LAM) {
     int32_t k = std::min(n, m);
-    r = subst(f->args[m], envOf(k, f->args, args), CopyDepth);
+    r = subst(f->args()[m], envOf(k, f->args(), args), CopyDepth);
     if (n < m) {
       doxaTerm *l = newTerm(T_LAM, StructCell, m - n + 1);
       l->arity = m - n;
-      memcpy(l->args, f->args + n, sizeof(doxaTerm *) * (m - n));
-      l->args[m - n] = r;
+      memcpy(l->args(), f->args() + n, sizeof(doxaTerm *) * (m - n));
+      l->args()[m - n] = r;
       return l;
     }
   } else {
     if (n < m) {
-      doxaVec a(f->args, f->args + f->ncap);
+      doxaVec a(f->args(), f->args() + f->ncap);
       a.insert(a.end(), args, args + n);
       return doxa_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), (int32_t)f->kind);
     }
@@ -602,8 +681,8 @@ static doxaTerm *applyVal(doxaTerm *f, doxaTerm **args, int32_t n) {
 }
 
 // The value of a function where it is undefined: equal to nothing
-static doxaTerm *undefined() { return doxa_atom("$undefined", -2); }
-static bool isUndefined(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor == -2; }
+static doxaTerm *undefined() { return atomOf(DOXA_CTOR("$undefined", -2)); }
+static bool isUndefined(doxaTerm *t) { return t->tag == T_STRUCT && t->ctor() == -2; }
 
 // An application met by deref: evaluate it if its function is known now. The
 // value is kept in the cell, and on the trail, like a binding.
@@ -613,12 +692,12 @@ doxaTerm *normApp(doxaTerm *t) {
     bindRaw(t, r);
     return r;
   }
-  doxaTerm *f = deref(t->args[0]);
+  doxaTerm *f = deref(t->args()[0]);
   if (f->tag == T_REF) {
     return t;
   }
   NoPreempt N;
-  doxaTerm *r = applyVal(f, t->args + 1, t->arity - 1);
+  doxaTerm *r = applyVal(f, t->args() + 1, t->arity - 1);
   r = r ? r : undefined();
   if (r != t) {
     bindRaw(t, r);
@@ -704,10 +783,17 @@ struct Solver {
   void keep(doxaTerm *t, const Seen &seen) {
     bool sure = seen.bound <= std::max(seen.level, 2 * stamp); // also after backtracking
     int64_t word = ((sure ? std::max(seen.level, seen.bound) : seen.level) + 1) * 2 + !sure;
-    if (t->i == word) {
+    if (levelWord(t) == word) {
       return;
     }
-    t->i = word;
+    if (t->tag != T_STRUCT) {
+      t->i = word;
+    } else if (word <= INT32_MAX) {
+      t->slevel = (int32_t)word;
+    } else {
+      t->slevel = 0; // not known: always safe, and nothing to undo
+      return;
+    }
     if (!sure) {
       currentTrail().push(t);
     }
@@ -728,7 +814,7 @@ struct Solver {
     for (doxaTerm *t = start; length; --length) {
       t = deref(t);
       keep(t, seen);
-      t = t->args[t->tag == T_LAM ? t->arity : t->arity - 1];
+      t = t->args()[t->tag == T_LAM ? t->arity : t->arity - 1];
     }
     all.part(seen.level);
     all.through(seen.bound);
@@ -742,7 +828,7 @@ struct Solver {
         int64_t level = levelOf(t);
         if (level >= 0 && level <= 2 * stamp) { // F has the level 2 * stamp + 1
           seen.part(level);
-          if (t->i & 1) {
+          if (levelWord(t) & 1) {
             seen.through(Always);
           }
           return true;
@@ -769,20 +855,20 @@ struct Solver {
           return !isUndefined(t);
         }
         for (int32_t i = 0; i + 1 < t->arity; ++i) {
-          if (!adjust(t->args[i], seen)) {
+          if (!adjust(t->args()[i], seen)) {
             return false;
           }
         }
-        t = t->args[t->arity - 1]; // the tail of a list, without recursion
+        t = t->args()[t->arity - 1]; // the tail of a list, without recursion
         continue;
       case T_LAM:
-        t = t->args[t->arity];
+        t = t->args()[t->arity];
         continue;
       case T_CLOSURE: {
         int64_t mark = doxa_mark();
         bool ok = true;
         for (int32_t i = 0; i < t->ncap && ok; ++i) {
-          ok = adjust(t->args[i], seen);
+          ok = adjust(t->args()[i], seen);
         }
         if (ok || t->kind != 2) {
           return ok;
@@ -816,17 +902,17 @@ struct Solver {
   }
 
   bool adjustApp(doxaTerm *t) {
-    doxaTerm *g = deref(t->args[0]);
+    doxaTerm *g = deref(t->args()[0]);
     if (g == F) {
       return false;
     }
     if (g->stamp > stamp) {
       raise(g);
       t = deref(t);
-      g = deref(t->args[0]);
+      g = deref(t->args()[0]);
     }
     int32_t m = t->arity - 1;
-    doxaVec as(t->args + 1, t->args + t->arity), ps(m), kept;
+    doxaVec as(t->args() + 1, t->args() + t->arity), ps(m), kept;
     bool pruned = false;
     for (int32_t i = 0; i < m; ++i) {
       as[i] = deref(as[i]);
@@ -853,9 +939,9 @@ struct Solver {
 
 // Are the arguments of the application t distinct constants newer than F?
 static bool isPattern(doxaTerm *t, doxaVec &cs) {
-  doxaTerm *F = deref(t->args[0]);
+  doxaTerm *F = deref(t->args()[0]);
   for (int32_t i = 1; i < t->arity; ++i) {
-    doxaTerm *c = deref(t->args[i]);
+    doxaTerm *c = deref(t->args()[i]);
     if (!isConst(c) || c->i <= F->stamp) {
       return false;
     }
@@ -875,9 +961,9 @@ static int solveApp(doxaTerm *a, doxaTerm *t) {
   if (!isPattern(a, cs)) {
     return -1;
   }
-  doxaTerm *F = deref(a->args[0]);
+  doxaTerm *F = deref(a->args()[0]);
   int32_t n = (int32_t)cs.size();
-  if (t->tag == T_APP && deref(t->args[0]) == F) {
+  if (t->tag == T_APP && deref(t->args()[0]) == F) {
     // F(c...) = F(d...): F ignores the arguments that differ
     doxaVec ds, kept;
     if (!isPattern(t, ds) || ds.size() != cs.size()) {
@@ -913,9 +999,9 @@ static bool isEta(doxaTerm *v, doxaTerm *t) {
     p = newConst("x", 0);
   }
   doxaTerm *r = applyVal(t, ps.data(), (int32_t)ps.size());
-  bool ok = r && r->tag == T_APP && deref(r->args[0]) == v && r->arity == (int32_t)ps.size() + 1;
+  bool ok = r && r->tag == T_APP && deref(r->args()[0]) == v && r->arity == (int32_t)ps.size() + 1;
   for (size_t i = 0; ok && i < ps.size(); ++i) {
-    ok = deref(r->args[i + 1]) == ps[i];
+    ok = deref(r->args()[i + 1]) == ps[i];
   }
   doxa_undo(mark);
   return ok;
@@ -965,7 +1051,7 @@ static bool sameClosure(doxaTerm *a, doxaTerm *b) {
     return false;
   }
   for (int32_t i = 0; i < a->ncap; ++i) {
-    if (compareTerms(a->args[i], b->args[i])) {
+    if (compareTerms(a->args()[i], b->args()[i])) {
       return false;
     }
   }
@@ -1029,26 +1115,26 @@ static int32_t unify(doxaTerm *a, doxaTerm *b) {
     case T_STR: // by length: a string may hold zero bytes
       return strView(a) == strView(b);
     case T_STRUCT:
-      if (a->arity != b->arity || a->ctor != b->ctor || isConst(a) || strcmp(a->name, b->name)) {
+      if (a->arity != b->arity || a->cid != b->cid || a->cid < 0) { // a constant is equal only to itself
         return 0;
       }
       if (a->arity == 0) {
         return 1;
       }
       for (int32_t i = 0; i + 1 < a->arity; ++i) {
-        if (!unify(a->args[i], b->args[i])) {
+        if (!unify(a->args()[i], b->args()[i])) {
           return 0;
         }
       }
       {
         int32_t l = a->arity - 1;
-        a = a->args[l];
-        b = b->args[l];
+        a = a->args()[l];
+        b = b->args()[l];
       }
       continue;
     case T_CHAN:
     case T_HANDLE:
-      return a->name == b->name;
+      return a->name() == b->name();
     case T_CLOSURE:
       return unifyPred(a, b);
     }
@@ -1118,9 +1204,9 @@ static void freeVars(doxaTerm *t, doxaVec &out) {
       return;
     }
     for (int32_t i = 0; i + 1 < n; ++i) {
-      freeVars(t->args[i], out);
+      freeVars(t->args()[i], out);
     }
-    t = t->args[n - 1];
+    t = t->args()[n - 1];
   }
 }
 
@@ -1250,11 +1336,11 @@ bool isGround(doxaTerm *t) {
       return true;
     }
     for (int32_t i = 0; i + 1 < n; ++i) {
-      if (!isGround(t->args[i])) {
+      if (!isGround(t->args()[i])) {
         return false;
       }
     }
-    t = t->args[n - 1];
+    t = t->args()[n - 1];
   }
 }
 
@@ -1291,11 +1377,11 @@ doxaTerm *copyTermWith(doxaTerm *t, VarMap &vars) {
   }
   doxaVec a(n);
   for (int32_t i = 0; i < n; ++i) {
-    a[i] = copyTermWith(t->args[i], vars);
+    a[i] = copyTermWith(t->args()[i], vars);
   }
   switch (t->tag) {
   case T_STRUCT:
-    return doxa_struct(t->name, t->ctor, n, a.data());
+    return structOf(t->cid, n, a.data());
   case T_APP:
     return newApp(a[0], n - 1, a.data() + 1);
   case T_CLOSURE:
@@ -1303,7 +1389,7 @@ doxaTerm *copyTermWith(doxaTerm *t, VarMap &vars) {
   default: {
     doxaTerm *l = newTerm(T_LAM, StructCell, n);
     l->arity = t->arity;
-    memcpy(l->args, a.data(), sizeof(doxaTerm *) * n);
+    memcpy(l->args(), a.data(), sizeof(doxaTerm *) * n);
     return l;
   }
   }
@@ -1354,11 +1440,11 @@ int compareTerms(doxaTerm *a, doxaTerm *b) {
     case T_STR:
       return cmp(strView(a).compare(strView(b)), 0);
     case T_STRUCT:
-      if (a->ctor != b->ctor) {
-        return cmp(a->ctor, b->ctor);
+      if (a->ctor() != b->ctor()) {
+        return cmp(a->ctor(), b->ctor());
       }
       if (a->arity == b->arity) {
-        if (int c = strcmp(a->name, b->name)) {
+        if (int c = strcmp(a->name(), b->name())) {
           return cmp(c, 0);
         }
         if (isConst(a)) {
@@ -1372,20 +1458,20 @@ int compareTerms(doxaTerm *a, doxaTerm *b) {
       }
       int32_t n = a->arity;
       for (int32_t i = 0; i + 1 < n; ++i) {
-        if (int r = compareTerms(a->args[i], b->args[i])) {
+        if (int r = compareTerms(a->args()[i], b->args()[i])) {
           return r;
         }
       }
       if (n == 0) {
         return 0;
       }
-      a = a->args[n - 1];
-      b = b->args[n - 1];
+      a = a->args()[n - 1];
+      b = b->args()[n - 1];
       continue;
     }
     case T_HANDLE:
-      if (a->ctor != b->ctor) {
-        return cmp(a->ctor, b->ctor);
+      if (a->ctor() != b->ctor()) {
+        return cmp(a->ctor(), b->ctor());
       }
       [[fallthrough]];
     case T_CHAN:
@@ -1492,7 +1578,7 @@ static bool printable(doxaTerm *t) {
     return false;
   }
   for (int32_t i = 0; i < t->ncap; ++i) {
-    if (!printable(t->args[i])) {
+    if (!printable(t->args()[i])) {
       return false;
     }
   }
@@ -1535,9 +1621,9 @@ std::string showTerm(doxaTerm *t, bool quoteStrings) {
     return s;
   }
   case T_APP: {
-    std::string s = showArg(t->args[0]);
+    std::string s = showArg(t->args()[0]);
     for (int32_t i = 1; i < t->arity; ++i) {
-      s += " " + showArg(t->args[i]);
+      s += " " + showArg(t->args()[i]);
     }
     return s;
   }
@@ -1548,24 +1634,24 @@ std::string showTerm(doxaTerm *t, bool quoteStrings) {
   }
   case T_HANDLE: {
     static const char *Kinds[] = {"process", "socket", "listener"};
-    return std::string("<<") + Kinds[t->ctor] + " " + std::to_string(t->i) + ">>";
+    return std::string("<<") + Kinds[t->ctor()] + " " + std::to_string(t->i) + ">>";
   }
   case T_STRUCT:
     break;
   }
-  if (!strcmp(t->name, "::") && t->arity == 2) {
-    std::string s = "[" + showTerm(t->args[0]);
-    doxaTerm *r = deref(t->args[1]);
-    while (r->tag == T_STRUCT && r->arity == 2 && !strcmp(r->name, "::")) {
-      s += ", " + showTerm(r->args[0]);
-      r = deref(r->args[1]);
+  if (!strcmp(t->name(), "::") && t->arity == 2) {
+    std::string s = "[" + showTerm(t->args()[0]);
+    doxaTerm *r = deref(t->args()[1]);
+    while (r->tag == T_STRUCT && r->arity == 2 && !strcmp(r->name(), "::")) {
+      s += ", " + showTerm(r->args()[0]);
+      r = deref(r->args()[1]);
     }
-    if (!(r->tag == T_STRUCT && r->arity == 0 && !strcmp(r->name, "nil"))) {
+    if (!(r->tag == T_STRUCT && r->arity == 0 && !strcmp(r->name(), "nil"))) {
       s += " | " + showTerm(r);
     }
     return s + "]";
   }
-  if (t->arity == 0 && !strcmp(t->name, "$map")) {
+  if (t->arity == 0 && !strcmp(t->name(), "$map")) {
     return "map []";
   }
   if (isMap(t) || isArray(t)) {
@@ -1580,23 +1666,23 @@ std::string showTerm(doxaTerm *t, bool quoteStrings) {
     }
     return s + "]";
   }
-  if (!strcmp(t->name, "{}")) {
+  if (!strcmp(t->name(), "{}")) {
     std::string s = "{";
     for (int32_t i = 0; i < t->arity; ++i) {
-      s += (i ? ", " : "") + showTerm(t->args[i]);
+      s += (i ? ", " : "") + showTerm(t->args()[i]);
     }
     return s + "}";
   }
-  if (t->arity == 2 && isOpName(t->name)) {
-    return showArg(t->args[0]) + " " + t->name + " " + showArg(t->args[1]);
+  if (t->arity == 2 && isOpName(t->name())) {
+    return showArg(t->args()[0]) + " " + t->name() + " " + showArg(t->args()[1]);
   }
   if (t->arity == 0) {
-    return !strcmp(t->name, "nil") ? "[]" : quoteName(t->name);
+    return !strcmp(t->name(), "nil") ? "[]" : quoteName(t->name());
   }
   // application by juxtaposition, as Doxa writes it: f a (g b)
-  std::string s = quoteName(t->name);
+  std::string s = quoteName(t->name());
   for (int32_t i = 0; i < t->arity; ++i) {
-    s += " " + showArg(t->args[i]);
+    s += " " + showArg(t->args()[i]);
   }
   return s;
 }
@@ -1613,7 +1699,7 @@ std::string showCall(const doxaTraceInfo *info, doxaTerm **args) {
 // An argument of an application: compound terms are parenthesised
 static std::string showArg(doxaTerm *t) {
   t = deref(t);
-  bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name, "::") && strcmp(t->name, "{}")) ||
+  bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name(), "::") && strcmp(t->name(), "{}")) ||
                   (t->tag == T_INT && t->i < 0) || (t->tag == T_FLOAT && t->f < 0);
   std::string s = showTerm(t);
   return compound ? "(" + s + ")" : s;

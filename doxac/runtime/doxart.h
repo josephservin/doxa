@@ -49,6 +49,9 @@ doxaTerm *doxa_string(const char *s);
 doxaTerm *doxa_string_n(const char *s, size_t n); /* n bytes of s, none of them null */
 doxaTerm *doxa_atom(const char *name, int32_t tag);
 doxaTerm *doxa_struct(const char *name, int32_t tag, int32_t arity, doxaTerm **args);
+doxaTerm *doxa_atom_id(int32_t cid);
+doxaTerm *doxa_struct_id(int32_t cid, int32_t arity, doxaTerm **args);
+void doxa_ctors(const char *const *names, const int32_t *indexes, int32_t n); /* before doxa_main */
 /* kind: 0 a predicate; 1 a function (its result is the last argument);
    2 a function whose body only builds a term, so it can be inspected */
 doxaTerm *doxa_closure(doxaProc cps, doxaDirect direct, int32_t arity, int32_t ncap, doxaTerm **cap, int32_t kind);

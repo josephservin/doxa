@@ -65,14 +65,35 @@ class Term:
             address = self.value  # bound
         self.mem, self.address = mem, address
 
+    # A structure: tag, arity, the number of its constructor (ctor here), its
+    # level, then its arguments; one without arguments has its name at 24. See
+    # runtime/rt.h
     def args(self):
         n = self.ncap if self.tag == CLOSURE else self.arity
         if not 0 <= n <= 100000:
             raise Bad()
-        return self.mem.words(self.mem.words(self.address + 32, 1)[0], n) if n else ()
+        if not n:
+            return ()
+        if self.tag == STRUCT:
+            return self.mem.words(self.address + 16, n)
+        return self.mem.words(self.mem.words(self.address + 32, 1)[0], n)
 
     def functor(self):
-        return self.mem.string(self.name) if self.tag == STRUCT else None
+        if self.tag != STRUCT:
+            return None
+        if self.ctor < 0:  # a constant of pi
+            return self.mem.string(self.name)
+        return self.mem.string(self.mem.words(ctor_names(self.mem) + 8 * self.ctor, 1)[0])
+
+
+def ctor_names(mem):
+    """The address of the runtime's table of constructor names (doxaCtorName)."""
+    target = mem.process.GetTarget()
+    for found in target.FindSymbols("doxaCtorName"):
+        address = found.GetSymbol().GetStartAddress().GetLoadAddress(target)
+        if address != lldb.LLDB_INVALID_ADDRESS:
+            return address
+    raise Bad()
 
 
 def quote_string(s):
