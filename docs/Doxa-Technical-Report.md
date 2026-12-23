@@ -1114,6 +1114,61 @@ not exist at run time, so the compiler passes a description of the type
 it. A term that arrives from another program therefore has the type that the
 receiving program was checked with, or is rejected.
 
+### 6.6 Speed for text and data
+
+On 2026-12-23 the compiler and the runtime were tuned against one measure: a
+CSV reader written in Doxa (`doxac/tests/csv_doxa.doxa`, run with the argument
+`bench`), checked against the reader of the runtime, in C++, on 262,144 rows.
+The work was then closed. The result, against the compiler of the day before
+(commit `cf21b6b`), on the same machine:
+
+| Program | Before | After | C or C++ |
+|---|---|---|---|
+| CSV reader in Doxa, plain fields | 490 ms | 55 ms | 50–60 ms |
+| CSV reader in Doxa, mixed fields | 405 ms | 75 ms | 70 ms |
+| CSV reader in Doxa, quoted fields | 655 ms | 170 ms | 70–80 ms |
+| A list of 5 million elements, built front to back | 300 ms | 112 ms | — |
+| A loop over the bytes of 189 MB | 370 ms | 230 ms | 97 ms |
+
+The steps, in the order they were made, with what each gave when it was made:
+
+| Step | Where | Effect |
+|---|---|---|
+| `foreign native`: primitives called with machine numbers | §5.5, reference §4 | a `byte_at` loop 78 to 2.4 ns a byte |
+| No backtracking state for conditions that bind nothing | §5.5 | the CSV reader 430–700 to 130–390 ms |
+| `csv_table`: rows as arrays of strings | `csv` | 195 to 142 MB live |
+| Slices that share the bytes of their string | §6 | 142 to 118 MB |
+| The integers -256 to 1023 made once and shared | §6 | 118 to 102 MB |
+| An array of at most 32 elements in one cell | `arrays` | 102 to 86 MB |
+| A string in a cell of 16 bytes, its bytes behind it | §6 | 86 to 62 MB |
+| Destination passing (`$dst`) | §5.5 | 5 million list cells 382 to 159 ms, 512 to 256 MB |
+| A young generation that moves nothing | §6.2 | much garbage beside live data: 400 to 165 ms |
+| Inline allocation | §5.5 | 5 million list cells 150 to 128 ms |
+| `byte_at` and `size` inline | §5.5 | 189 MB of bytes 284 to 191 ms |
+| String literals as constant cells | §5.5 | quoted fields, 10 parses: 4.2 to 3.3 s |
+| Tests of ground terms bind nothing | §5.5 | no mark for `Ps = nil`; no time to measure |
+| Structures with a header of 16 bytes | §6 | the CSV benchmark 2.13 to 1.80 s, 461 to 325 MB |
+| Minor collections that trace the young once | §6.2 | a minor collection of 128 MB 58 to 30 ms |
+
+Tried and dropped: a smaller growth step for the collector's threshold (1.75,
+1.5 or 1.33 instead of 2), slower almost everywhere (§6.2); and full
+collections after every minor one in which most survived, which helped some
+sizes and hurt others.
+
+What remains is mostly the collector. Collecting is still about two thirds of
+the time of the quoted fields: they make many small pieces that live until the
+field is joined. The further steps are each a project of their own:
+
+- exact roots from LLVM's stack maps, and then a young generation that copies
+  (allocation by a pointer increment, a cost in proportion to what survives);
+- integers kept in the pointer instead of a cell;
+- marking shared by every worker, since a collection stops them all already;
+- a young generation per process, so that a collection stops only one.
+
+A lesson of the work: each step was measured before it was kept, and a
+diagnosis was checked against a trace of each collection, not taken from the
+totals alone. Two diagnoses made from the totals were wrong.
+
 ## 7. The standard library
 
 The library is written in Doxa (`doxac/lib`, about 2,000 lines without the Atkinson
@@ -1446,6 +1501,7 @@ equations, the collector's marking of the heap, the indexing of assumed clauses
 |---|---|---|
 | A delayed equation may stay open where its result matters (§6.1) | an error, where λProlog would show it with the answer | continue with the alternatives that remain |
 | The collector is conservative | a number that looks like a pointer may keep garbage alive | stack maps from LLVM |
+| Collecting is most of the time of programs that make many small terms (§6.6) | quoted CSV fields in Doxa are 2–3 times slower than in C++ | a copying young generation over exact roots |
 | Loops that leave choice points use stack | a long-running loop must be written with `once` | determinism analysis of higher-order calls |
 | Branches of `P \| Q` that share an unbound variable are not parallel | no speed-up for them | run them on copies and unify at the end |
 | TLS needs the OpenSSL library of the system, and servers do not ask for certificates of clients | a program must identify its clients itself | client certificates |

@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (183), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (4) |
+| Tests | done: `doxac/tests/run.sh` (209), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (4) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
 | The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | A headquarters for the earthquake: a Go web application (Tailwind) that runs the compiled program with a JSON trace and replays the missions (messages, plan, goals, norms with deadlines, beliefs, sanctions) | done (2026-12-22): [case_study/earthquake/hq/](case_study/earthquake/hq/), §10 of the case document |
@@ -64,212 +64,28 @@ The previous version of Doxa is archived in
 
 ## Later
 
-- **Doxa code as fast as C++ for text, CSV and HTTP** (from 2026-12-23; the
-  measure is `doxac/tests/csv_doxa.doxa`, a CSV reader in Doxa checked against
-  the one in C++: run it with the argument `bench`). Most important first:
-  1. *Done (2026-12-23):* faster calls to small foreign functions: `foreign
-     native` (reference §4); a `byte_at` loop went from 78 to 2.4 ns a byte.
-     *Done (2026-12-23):* `byte_at` and `size` inline: the compiled code follows
-     bound variables, checks the tag and the length, and loads the byte; the
-     rest goes to the runtime (report §5.5). A loop over 189 MB: 1.5 to 1.0 ns a
-     byte (C: 0.5). The CSV reader in Doxa: plain 118 to 101 ms, mixed 80 to
-     69 ms (C++: about 87 and 53). Remaining: `string_index_from`; and the
-     checks still run for each byte, since the poll call in the loop keeps LLVM
-     from moving them out of it (a check of the string once before the loop).
-  2. *Done (2026-12-23):* no backtracking state for if-then-else in deterministic
-     loops. The compiler already dropped the mark of a condition that binds
-     nothing; two things kept it: a foreign native call counted as binding, and
-     a call that cannot succeed (`failure`, e.g. `io_fail`) was not taken as the
-     end of its branch, so the results of its procedure were no longer returned
-     as numbers. Now a foreign native call compares a known result instead of
-     binding it, and what follows a `failure` call is dead. The CSV reader in
-     Doxa: 430–700 ms to 130–390 ms (C++: 65–105 ms). *Done (2026-12-23):* tests
-     on terms too (`Ps = nil`, `J = C1` after a call that gives `J`): the mode
-     analysis records which side of an equation is ground before it, and an
-     argument that is ground at the call is ground; such a test compares and
-     binds nothing, so it needs no mark (`doxac/tests/ground.doxa`).
-  3. *Done (2026-12-23):* strings that can hold a zero byte. The runtime, the
-     lexer (`\xHH`, `\0`) and the code of literals go by length; unification,
-     order, hashing, printing (`write` shows `\xHH`), files, maps, the codec,
-     JSON (`\u0000`), sockets and HTTP keep every byte. A name for the system (a
-     file, a variable of the environment, a host, a certificate) with a zero byte
-     fails, and `io_error` says why (`doxac/tests/bytes.doxa`). Was: Strings know their length, so the storage
-     is nearly ready, but the runtime and the foreign functions still assume
-     NUL-terminated C strings (`strlen`, C APIs). A `bytes` type, or an audit that
-     makes strings safe for any byte. CSV does not need it; HTTP in Doxa does
-     (gzip bodies, images, Protobuf).
-  4. Small library pieces, in Doxa once 1 exists: parse an integer or a hex number
-     from a slice without copying it; lowercase; character classes; a string
-     builder (or `concat` of a list of slices, which is linear already).
-  5. Found by the CSV comparison (Doxa 4–10 times slower than C++ before item 2,
-     1.4–5 times after it, 2026-12-23):
-     - building a list front to back (`Rows = Row :: More, recurse ... More`)
-       makes a variable for each tail, binds it and trails it: give the call the
-       address of the hole instead (destination passing), so a cons is one cell.
-       *Done (2026-12-23):* the entry `$dst` of procedures with at most one
-       solution (`doxac/src/codegen/codegen.cpp`; `doxac/tests/dest.doxa`;
-       report §5.5): 5 million elements 382 to 159 ms and 512 to 256 MB; the CSV
-       reader in Doxa 150 to 125 ms (plain) and 145 to 85 ms (mixed); quoted
-       fields gain little, since they gather pieces in reverse and join them
-       (item 4, a string builder). Not yet: procedures with several solutions
-       (a store would have to be undone on backtracking), and clause bodies
-       that are not native entries;
-     - the collector's marking is half of the time: every collection marks all
-       that the parse has built so far. A young generation, or not counting the
-       bound variables of item 5's first point, would cut it.
-       *Done (2026-12-23):* a young generation that moves nothing
-       (`doxac/runtime/heap.cpp`; report §6.2): the marks are kept, a minor
-       collection traces only the young, and the remembered set is the
-       trails (bindings), the H_PTRS records, and a card table that the
-       destination stores mark. A big live table with much garbage beside it:
-       400 to 165 ms, collecting 272 to 41 ms. When most young data survives
-       (the CSV reader in Doxa) it saves nothing, and a major collection follows;
-       memory there is 690 to 965 MB at most. `--gc-full` turns it off. Not
-       yet: a young generation per process, which would also let collections
-       not stop every worker;
-     - `currentWorker()` and thread-local lookups in `heapAlloc` and the trail are
-       about 10% of the time: pass the worker, or cache it.
-     - a string literal was a new cell, made at each use (`"\""` in the loop
-       of quoted fields). *Done (2026-12-23):* a literal is a constant cell of
-       the module, made by the compiler. Quoted fields, 10 parses with full
-       collections: 4.2 to 3.3 s, collecting 2.8 to 2.1 s, 121 to 110 MB live.
-       A string builder would not help much: joining the pieces is 2–3% of
-       the time; collecting is the rest.
-  6. Bulk data laid out flat, as close to C as possible (decided 2026-12-23: the
-     aim is speed, not the design of another language; the terms of beliefs,
-     plans, norms and messages stay as they are). Cheapest first:
-     1. *Done (2026-12-23):* flat containers in the library: `csv_table` gives
-        `array (array string)` (the `arrays` module). For 262,144 rows: 195 to
-        142 MB live, a collection 31 to 18 ms, reading 5–20% faster. The rest is
-        the fields: a string is a cell of 32 bytes and a copy of its bytes, so
-        2 is the next step; a small array also costs a cell for its size and one
-        for its shift (small numbers could be shared, preallocated);
-     2. *Done (2026-12-23):* slices that share the bytes of their string:
-        `substring`, `split`, `lines_of`, `trim` and the fields of `csv_rows` and
-        `csv_table` (all but those with a doubled quote) point into the text they
-        come from, and keep it alive; `copy_string` lets a small piece go of a
-        large text. The collector already kept a block alive for a pointer into
-        its middle. `csv_table`, 262,144 rows: 142 to 118 MB live, reading 79 ms
-        (lists: 113 ms, 171 MB); slices and copies take the same time, slices
-        keep about 20 MB less. Of the 118 MB, about 50 are the cells of the
-        strings and 54 the arrays of the rows (a cell for the array, two boxed
-        numbers and a node per row): small numbers shared, or a compact form for
-        small arrays, is the next gain (`doxac/tests/bytes.doxa`). *Done
-        (2026-12-23):* the numbers from -256 to 1023 are made once, outside the
-        heap, and shared (`doxa_int` in `doxac/runtime/term.cpp`): 118 to 102 MB
-        (mixed rows: 107 to 91 MB), a collection 18 to 15 ms. *Done
-        (2026-12-23):* an array of at most 32 elements is one cell that holds
-        them, `$sarray(x0, ..., xn-1)`, instead of a cell for the array and a
-        node (`doxac/runtime/data.cpp`; the sizes around 32 in
-        `doxac/tests/data.doxa`): 102 to 86 MB (mixed: 91 to 75 MB), reading
-        75 to 68 ms, a collection 17 to 13 ms. Of the 86 MB, about 50 are the
-        strings: a slice is a cell of 32 bytes for a pointer and a length.
-        *Done (2026-12-23):* a string is a cell of 16 bytes (its length in
-        `arity`, a pointer to its bytes at offset 8; `strLen` in
-        `doxac/runtime/rt.h`), and a string that is made, not cut, has its bytes
-        right after the cell, in one allocation instead of two: 86 to 62 MB
-        (mixed: 75 to 55 MB), reading 68 to 55–63 ms; the lists of rows 171 to
-        147 MB. Strings of 2^31 bytes or more keep their length in `i` (a cell
-        of 24 bytes; not tested, for want of memory);
-     3. compact lists in the runtime: a list built at once (by a foreign
-        function) is one block that `X :: Xs` takes apart like cells. Invisible
-        to programs, but unification, matching, comparison, printing, the
-        collector and the codec must all know it.
-     4. *Done (2026-12-23):* compact structures. A structure with arguments was a
-        cell of 40 bytes (tag, arity, constructor index, a level, the name, a
-        pointer to the arguments) and its arguments: a list cell 56 bytes,
-        64 in the heap, 80% of what the collector marked in a parsed CSV. Now
-        it is a header of 16 bytes (tag, arity, the number of its constructor,
-        its level in 32 bits) and its arguments: a list cell is 32 bytes. Each
-        pair of a name and an index has a number: the compiler numbers those of
-        the program and `main` gives the runtime their names (`doxa_ctors`),
-        the runtime numbers the others when it meets them; unification and
-        clause selection compare numbers. Atoms are cells of the module
-        (`doxac/runtime/rt.h`, report §6). The CSV benchmark as a whole: 2.13 to
-        1.80 s, collecting 785 to 587 ms, at most 461 to 325 MB; quoted fields
-        in Doxa 220 to 170 ms; the quoted parse 2.9 to 2.4 s. A list of N
-        elements built front to back is 30–40% faster for most N, as one
-        collection fewer is needed; where the thresholds fall alike (5, 20 and
-        40 million) it is 15–30% slower, since a collection at the same number
-        of bytes marks more cells;
-        *Tried and dropped (2026-12-23):* a smaller growth step for the
-        threshold. Those slow sizes are not a matter of bytes against cells:
-        with cells of 32 bytes the two give the same thresholds. They come from
-        the doubling: a heap that grows by g between collections marks between
-        1/(g-1) and g/(g-1) times its final size, so some sizes pay for a large
-        collection near their end, under any g. A smaller g narrows the gap but
-        raises both ends. Measured: a list of 8 million elements 164 ms at 2,
-        218 at 1.75, 343 at 1.5; 30 million 712, 790, 1270; the CSV benchmark
-        1.8 s at 2, 1.96 at 1.75, 2.24 at 1.5. The growth stays 2. What would
-        help a growing heap instead: minor collections in which everything
-        survives are 60–65% of the collecting in that loop, and marking with
-        every worker, since a collection stops them all anyway. *Done
-        (2026-12-23):* the first was not a matter of going to full collections
-        sooner: such a minor collection cost as much as a major one because it
-        traced the young list twice. The remembered set looked for old objects
-        in the dirty cards while marking went on, and took young objects that
-        marking had reached for old ones. Now the old objects are found before
-        marking (`findOld` in `doxac/runtime/heap.cpp`): a minor collection of
-        128 MB of young data 58 to 30 ms; a list built front to back 5–20%
-        faster at every size from 2 to 40 million elements (5 million: 143 to
-        112 ms); the quoted parse 2.4–2.5 to 2.3–2.5 s; the CSV benchmark the
-        same. Without the switch to major collections after a minor one in
-        which most survived, results were mixed (40 million: 900 ms, but 16
-        million 533 instead of 327): it stays;
-     Lessons from D, whose collector is like ours (mark and sweep, not moving,
-     not generational) and whose programs still come close to C, by allocating
-     less (2026-12-23):
-     - slices with interior pointers: the collector keeps a block alive for a
-       pointer into its middle: checked, and used by 2;
-     - blocks without pointers are not scanned: done already (`H_DATA`);
-     - values that are not boxed: every `int` in a term is a cell of 32 bytes;
-       small ones (-256 to 1023) are shared now. Tagging numbers in the pointer
-       would remove the rest, but every use of a term would have to test it;
-     - arenas: the short-lived data of a parse or of a process in a region that
-       is freed at once, the collector looking only at what is still referred to;
-     - a hint before a bulk load: let the threshold grow ahead of it, instead of
-       collecting several times while the data piles up;
-     - parallel marking: a collection already stops every worker; they could
-       share the marking instead of waiting.
-     Lessons from Appel, *Modern Compiler Implementation in C* (chapters 13,
-     15, 16.3, 18.4, 21.6; read 2026-12-23), most gain first:
-     - allocation in about four instructions (§13.7): inline the fast path in
-       compiled code, with the allocation state at hand instead of a
-       thread-local lookup, and one check for the cells built together. A cons
-       was `doxa_struct`, `newTerm`, `heapAlloc`, `currentWorker()`, a size
-       class lookup and a bitmap scan. *Done (2026-12-23):* structures built in
-       the generated code with one call of `doxa_alloc_cell` (a fast path of
-       about twenty instructions), small integers without a call (report
-       §5.5); 5 million list cells 150 to 128 ms. Minor collections also skip
-       dirty cards that hold only young objects, and back off when most of the
-       young survive: the churn benchmark 165 to 120 ms. Not yet: the
-       thread-local lookup of the worker is still a call on macOS (pass it in
-       compiled code), and one check for several cells;
-     - bounds checks that LLVM can remove (§18.4): `byte_at` and `size` inline
-       as a load and an unsigned compare (item 1 above), so that LLVM sees the
-       loop. *Done (2026-12-23)* (item 1); the bounds check stays, as the poll
-       check in each loop keeps LLVM from proving it away;
-     - escape analysis (§15.6): continuation environments and closures that
-       do not outlive their function on the stack, not in the heap; and a check
-       that closures keep no more alive than they use (§13, Appel 1992);
-     - higher-order calls specialized when the closure is known (§15.4, §16.3
-       expansion): `map`, `foldl`, `filter` become loops;
-     - boxing (§16.3): coercions at the boundary, as the native entries do for
-       numbers, extended to fields and array elements of a known numeric type,
-       rather than tags in every pointer;
-     - a copying young generation (§13.3–13.4, §21.6): bump allocation, cost in
-       proportion to what survives, survivors laid out depth first for the
-       cache, a nursery the size of the second-level cache, promotion after 2–3
-       collections. It needs exact roots: LLVM's stack maps (statepoints), or
-       first pinning the blocks that the stacks point to ("mostly copying").
-       The present young generation moves nothing, promotes at once, and still
-       sweeps the whole heap.
-     **Text and bytes, decided (2026-12-23):** one type `string`, as in Go: any
-     bytes, text in UTF-8 by convention, checked at the boundaries (`to_utf8`, and
-     `valid_utf8` to add). No immutable `bytes` type beside it, which would double
-     the operations of strings, files, sockets, HTTP and CSV. A separate type is
-     worth it for a *mutable* buffer only: appended to and
-     changed in place while one process owns it.
+- **The earthquake simulation on real data** (next, to start later): the
+  reason for the HTTP client and the CSV readers. Run it, and optimise only
+  what that run shows to be slow.
+- **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
+  reader in Doxa (`doxac/tests/csv_doxa.doxa`, argument `bench`) against the
+  one in C++. Plain and mixed fields now take about as long as in C++ (490 to
+  55 ms, 405 to 75 ms); quoted fields 655 to 170 ms, still 2–3 times C++. The
+  steps, their numbers, what was tried and dropped, and what remains: report
+  §6.6. Decisions that stand:
+  - bulk data is kept flat by the library (`csv_table`, arrays); the terms of
+    beliefs, plans, norms and messages stay as they are;
+  - text and bytes are one type, `string`: any bytes, UTF-8 by convention,
+    checked at the boundaries (`to_utf8`; `valid_utf8` to add). A separate type
+    only for a mutable buffer that one process owns;
+  - the collector's threshold grows by 2 (smaller steps were measured: slower).
+
+  To reopen only if a real program needs it, largest gain first: a copying
+  young generation over exact roots (LLVM stack maps); integers in the
+  pointer; marking shared by the workers; a young generation per process.
+  Smaller leftovers: `string_index_from` inline; `$dst` for procedures with
+  several solutions; small library pieces (parse a number from a slice,
+  lowercase, character classes).
 - **The debugger, next steps** (after 2026-12-23):
   - show a variable of the clause by its name (`p X`): the tracer knows the
     arguments of a call but not the variables of the clause that runs; `-g`
