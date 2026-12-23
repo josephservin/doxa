@@ -117,6 +117,24 @@ Constant *cstr(const std::string &S) {
   return C;
 }
 
+// A string literal as a term: a constant cell made once, outside the heap, as
+// the runtime lays out a string (doxaTerm: tag T_STR, its length in arity, a
+// pointer to its bytes at offset 8; rt.h, strLen). Strings are never changed,
+// and the collector leaves alone what is not in the heap.
+std::map<std::string, Constant *> StringCells;
+Constant *stringCell(const std::string &S) {
+  Constant *&C = StringCells[S];
+  if (!C) {
+    llvm::Type *I32 = llvm::Type::getInt32Ty(TheContext);
+    StructType *T = StructType::get(TheContext, {I32, I32, PointerType::get(TheContext, 0)});
+    Constant *Init = ConstantStruct::get(T, {ConstantInt::get(I32, 3), ConstantInt::get(I32, (uint64_t)S.size()), cstr(S)});
+    auto *G = new GlobalVariable(*TheModule, T, /*isConstant=*/true, GlobalValue::PrivateLinkage, Init, "strcell");
+    G->setAlignment(Align(16));
+    C = G;
+  }
+  return C;
+}
+
 // The last part of a path: the file that a debugger names
 std::string baseName(const std::string &Path) {
   size_t Slash = Path.rfind('/');
@@ -811,7 +829,10 @@ public:
     case Term::Float:
       return Builder.CreateCall(rt("doxa_float"), {ConstantFP::get(llvm::Type::getDoubleTy(TheContext), T->F)});
     case Term::String:
-      // by length: a literal may hold zero bytes ("\0", "\x00")
+      // made once, by length: a literal may hold zero bytes ("\0", "\x00")
+      if (T->Name.size() <= (size_t)INT32_MAX) {
+        return stringCell(T->Name);
+      }
       return Builder.CreateCall(rt("doxa_string_n"), {cstr(T->Name), i64c((int64_t)T->Name.size())});
     case Term::Functor:
       break;
@@ -1203,8 +1224,8 @@ public:
     return {P, D};
   }
 
-  // The term X = the number N
-  void matchNum(Value *X, Value *N, char K, BasicBlock *Fail) {
+  // The term X = the number N. Ground: X is known to be ground, so it is a number
+  void matchNum(Value *X, Value *N, char K, BasicBlock *Fail, bool IsGround = false) {
     BasicBlock *Fast = newBlock("num"), *Slow = newBlock("num.slow"), *Done = newBlock("num.ok");
     Builder.CreateCondBr(hasTag(X, K), Fast, Slow);
     Builder.SetInsertPoint(Fast);
@@ -1212,19 +1233,26 @@ public:
     branchIf(K == 'I' ? Builder.CreateICmpEQ(Y, N) : Builder.CreateFCmpOEQ(Y, N), Fail);
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Slow);
-    branchOn(Builder.CreateCall(rt("doxa_unify"), {X, makeNum(N, K)}), Fail);
+    if (IsGround) {
+      Value *D = Builder.CreateCall(rt("doxa_deref"), {X});
+      branchIf(hasTag(D, K), Fail);
+      Value *Y = payload(D, K);
+      branchIf(K == 'I' ? Builder.CreateICmpEQ(Y, N) : Builder.CreateFCmpOEQ(Y, N), Fail);
+    } else {
+      branchOn(Builder.CreateCall(rt("doxa_unify"), {X, makeNum(N, K)}), Fail);
+    }
     Builder.CreateBr(Done);
     Builder.SetInsertPoint(Done);
   }
 
-  // The term X = T
-  void match(Value *X, const TermP &T, BasicBlock *Fail) {
+  // The term X = T. Ground: X is known to be ground, so it is not a variable
+  void match(Value *X, const TermP &T, BasicBlock *Fail, bool IsGround = false) {
     if (Dbg) {
       branchOn(Builder.CreateCall(rt("doxa_unify"), {X, build(T)}), Fail);
     } else if (unused(T)) {
       setTerm(T->Name, X);
     } else if (known(T)) {
-      matchNum(X, num(T, kindOf(T)), kindOf(T), Fail);
+      matchNum(X, num(T, kindOf(T)), kindOf(T), Fail, IsGround);
     } else if (isCtor(T) && functors(T) <= 8) { // the code for a larger one would be too long
       BasicBlock *Struct = newBlock("bound"), *Other = newBlock("unbound");
       State Before = St;
@@ -1241,14 +1269,18 @@ public:
           }
         }
         for (auto &X : Parts) {
-          match(X.first, X.second, Fail);
+          match(X.first, X.second, Fail, IsGround);
         }
       }
       endArm(Arms);
       Builder.SetInsertPoint(Other);
       St = Before;
-      branchOn(Builder.CreateCall(rt("doxa_unify"), {D.second, build(T)}), Fail);
-      endArm(Arms);
+      if (IsGround) {
+        Builder.CreateBr(failTo(Fail));
+      } else {
+        branchOn(Builder.CreateCall(rt("doxa_unify"), {D.second, build(T)}), Fail);
+        endArm(Arms);
+      }
       Counts In;
       countTerm(T, In);
       join(Arms, In);
@@ -1258,7 +1290,7 @@ public:
   }
 
   // T = X, a number
-  void assign(const TermP &T, Value *X, char K, BasicBlock *Fail) {
+  void assign(const TermP &T, Value *X, char K, BasicBlock *Fail, bool IsGround = false) {
     if (known(T)) {
       Value *Y = num(T, K);
       branchIf(K == 'I' ? Builder.CreateICmpEQ(X, Y) : Builder.CreateFCmpOEQ(X, Y), Fail);
@@ -1266,12 +1298,12 @@ public:
     }
     if (T->K == Term::Var && isNum(T->Name)) {
       if (!unused(T->Name)) {
-        matchNum(term(T->Name), X, K, Fail);
+        matchNum(term(T->Name), X, K, Fail, IsGround);
       }
       setNum(T->Name, X);
       return;
     }
-    match(makeNum(X, K), T, Fail);
+    match(makeNum(X, K), T, Fail, true);
   }
 
   // An operation of runtime/builtins.cpp on numbers; false if it is another goal
@@ -1913,7 +1945,7 @@ public:
         for (int Side = 0; Side < 2; ++Side) {
           const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
           if (known(X) && kindOf(X)) {
-            assign(Y, num(X, kindOf(X)), kindOf(X), Fail);
+            assign(Y, num(X, kindOf(X)), kindOf(X), Fail, Side ? G->GroundA : G->GroundB);
             return;
           }
         }
@@ -1929,7 +1961,7 @@ public:
         for (int Side = 0; Side < 2; ++Side) {
           const TermP &X = Side ? G->B : G->A, &Y = Side ? G->A : G->B;
           if (X->K == Term::Var) {
-            match(term(X->Name), Y, Fail);
+            match(term(X->Name), Y, Fail, Side ? G->GroundB : G->GroundA);
             return;
           }
         }
@@ -2460,7 +2492,7 @@ public:
       if (N.In[I]) {
         assign(C.Head[I], Args[I], N.In[I], Fail);
       } else {
-        match(Args[I], C.Head[I], Fail);
+        match(Args[I], C.Head[I], Fail, I < PM.Args.size() && PM.Args[I].In);
       }
     }
     std::vector<GoalP> Goals;
@@ -2522,7 +2554,7 @@ public:
         continue;
       }
       Value *A = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), Args, I));
-      match(A, H, Fail);
+      match(A, H, Fail, I < PM.Args.size() && PM.Args[I].In);
     }
     std::vector<GoalP> Goals;
     flattenConj(Body, Goals);

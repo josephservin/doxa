@@ -137,6 +137,7 @@ struct Goal {
   PredDecl *Pred = nullptr;
   int ModeIx = -1;             // chosen procedure of Pred
   Det CallDet = Det::Nondet;   // determinism of this call (HOCall: from the closure inst)
+  bool GroundA = false, GroundB = false; // Unify: A, B are ground before it
 
   static GoalP make(Kind K, int Line);
   std::string str() const;

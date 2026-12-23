@@ -691,6 +691,16 @@ body, is compiled for both of its uses:
   the unused variables of the clause are created before its constant, so that
   they count as older.
 - Bindings are undone only where a goal that failed may have bound something.
+- *Tests on ground terms.* The mode analysis (§5.4) records, for each equation,
+  which side is ground before it; an argument of a procedure that is ground at
+  the call is ground in its clauses. An equation of a ground term with a
+  constructor or a number follows bound variables and compares: it binds
+  nothing, so a condition such as `(Ps = nil, J = C1 -> ...)` needs no mark
+  and no undo. A term that is not known to be ground is unified as before.
+- *Constant string literals.* A string literal is a constant cell of the module
+  (its tag, its length and the address of its bytes), not a cell made at each
+  use. The CSV reader in Doxa, quoted fields with full collections: 4.2 to
+  3.3 s for 10 parses.
 - Every procedure with at most one solution has native entries if its clauses need
   no continuation functions, also without numbers. `$n` can return terms, but
   only if that does not turn a last call into an ordinary one.

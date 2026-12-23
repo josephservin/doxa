@@ -383,6 +383,8 @@ public:
       closures(G->A);
       closures(G->B);
       bool GA = ground(G->A, S), GB = ground(G->B, S);
+      G->GroundA = GA; // for the code (the last pass is the one that counts)
+      G->GroundB = GB;
       if (GA && !GB) {
         makeGround(G->B, S);
       } else if (GB && !GA) {

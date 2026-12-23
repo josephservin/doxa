@@ -83,8 +83,11 @@ The previous version of Doxa is archived in
      end of its branch, so the results of its procedure were no longer returned
      as numbers. Now a foreign native call compares a known result instead of
      binding it, and what follows a `failure` call is dead. The CSV reader in
-     Doxa: 430–700 ms to 130–390 ms (C++: 65–105 ms). Marks remain for tests on
-     terms (`Ps = nil`), since an `in` argument is not assumed to be ground.
+     Doxa: 430–700 ms to 130–390 ms (C++: 65–105 ms). *Done (2026-12-23):* tests
+     on terms too (`Ps = nil`, `J = C1` after a call that gives `J`): the mode
+     analysis records which side of an equation is ground before it, and an
+     argument that is ground at the call is ground; such a test compares and
+     binds nothing, so it needs no mark (`doxac/tests/ground.doxa`).
   3. *Done (2026-12-23):* strings that can hold a zero byte. The runtime, the
      lexer (`\xHH`, `\0`) and the code of literals go by length; unification,
      order, hashing, printing (`write` shows `\xHH`), files, maps, the codec,
@@ -126,6 +129,12 @@ The previous version of Doxa is archived in
        not stop every worker;
      - `currentWorker()` and thread-local lookups in `heapAlloc` and the trail are
        about 10% of the time: pass the worker, or cache it.
+     - a string literal was a new cell, made at each use (`"\""` in the loop
+       of quoted fields). *Done (2026-12-23):* a literal is a constant cell of
+       the module, made by the compiler. Quoted fields, 10 parses with full
+       collections: 4.2 to 3.3 s, collecting 2.8 to 2.1 s, 121 to 110 MB live.
+       A string builder would not help much: joining the pieces is 2–3% of
+       the time; collecting is the rest.
   6. Bulk data laid out flat, as close to C as possible (decided 2026-12-23: the
      aim is speed, not the design of another language; the terms of beliefs,
      plans, norms and messages stay as they are). Cheapest first:

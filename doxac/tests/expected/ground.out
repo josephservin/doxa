@@ -1,0 +1,10 @@
+3
+2
+pr [] 1
+4
+"second is nil"
+"second is not nil"
+pr 12 0
+10
+["ten", "eleven", "other"]
+"k is ten"
