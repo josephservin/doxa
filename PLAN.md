@@ -6,7 +6,7 @@ Doxa is a logic programming language for agents, based on the π-calculus:
   abstractions, `pi`, `sigma`, `=>`;
 - π-calculus processes as goals: `!`, `?`, `nu`, `|`, `+`, `bang`, `spawn`;
 - agent blocks for Atkinson-style agents;
-- compiled with LLVM, following the Kaleidoscope tutorial.
+- compiled with LLVM.
 
 The grammar is in [doxagrammar.md](doxagrammar.md).
 
@@ -52,7 +52,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`doxac/src/codegen/codegen.cpp` `foreignNative`, `doxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
 | Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
 | Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
-| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments); LLDB stays for crashes in the runtime | done 2026-12-23 (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/steps.txt`; reference §13.7) |
+| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.doxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`doxac/runtime/tools.cpp`, `doxa_site` set before each call by code compiled with `-g`; `doxac/tests/debugger/steps.txt`; reference §13.7) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
 | `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |
@@ -177,6 +177,25 @@ The previous version of Doxa is archived in
      the operations of strings, files, sockets, HTTP and CSV. A separate type is
      worth it for a *mutable* buffer only (the first Rust lesson): appended to and
      changed in place while one process owns it.
+- **The debugger, next steps** (after 2026-12-23):
+  - show a variable of the clause by its name (`p X`): the tracer knows the
+    arguments of a call but not the variables of the clause that runs; `-g`
+    could give each clause a table of its slots, as it does for LLDB;
+  - stop at a line (`b ports.doxa:15`) as well as at a predicate;
+  - the place of each call in `--trace` too, behind an option, since it makes
+    the lines longer;
+  - replace the Python of `doxa_lldb.py` (show terms with a C++ function of the
+    runtime, called from LLDB commands), for crashes in the runtime;
+  - a Debug Adapter Protocol server on top of `--debug`, for VS Code.
+- **From the LLVM toolkit, not yet used** (noted 2026-12-23):
+  - a JIT (LLVM's ORC): an interactive prompt that compiles and runs a query at
+    once, as `?-` does in Prolog. Needs the LLVM context, builder and module,
+    now global variables of the compiler (`doxac/src/codegen/codegen.h`), to
+    become an object made for each query; the same change would let modules be
+    compiled in parallel;
+  - compiling for the machine that builds the program (its CPU, as
+    `-march=native`) instead of a generic one: a small gain for programs that
+    are not moved to another machine, behind an option.
 - The rest of the chapter's programme, as Doxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);

@@ -5,9 +5,8 @@
 //   --codegen--> LLVM IR --optimizer--> object file --link + Doxa runtime-->
 //   native executable
 //
-// The structure follows the LLVM Kaleidoscope tutorial (lexer, parser, AST
-// with code generation, driver), extended with the analyses a logic
-// language needs.
+// Between reading and code generation come the analyses that a logic
+// language needs: names, types, modes and determinism.
 #include "check/check.h"
 #include "codegen/codegen.h"
 #include "front/front.h"

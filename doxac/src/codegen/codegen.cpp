@@ -117,6 +117,28 @@ Constant *cstr(const std::string &S) {
   return C;
 }
 
+// The last part of a path: the file that a debugger names
+std::string baseName(const std::string &Path) {
+  size_t Slash = Path.rfind('/');
+  return Slash == std::string::npos ? Path : Path.substr(Slash + 1);
+}
+
+// -g: the place of a call, a constant doxaSite { file, line }, one for each place
+std::map<std::pair<std::string, int>, Constant *> Sites;
+Constant *siteOf(const std::string &File, int Line) {
+  Constant *&C = Sites[{File, Line}];
+  if (!C) {
+    StructType *T = StructType::get(TheContext, {ptrTy(), i32Ty()});
+    C = new GlobalVariable(*TheModule, T, true, GlobalValue::PrivateLinkage,
+                           ConstantStruct::get(T, {cstr(baseName(File)), ConstantInt::get(i32Ty(), Line)}), "site");
+  }
+  return C;
+}
+// where the runtime keeps the place of the last call (doxart.h)
+Value *siteVar() {
+  return TheModule->getOrInsertGlobal("doxa_site", ptrTy());
+}
+
 // Debug information (doxac -g)
 struct DebugInfo {
   DIBuilder B;
@@ -603,6 +625,15 @@ public:
     if (Sub && Line > 0) {
       Builder.SetCurrentDebugLocation(DILocation::get(TheContext, Line, 0, Sub));
     }
+  }
+
+  // -g: before a call, doxa_site points to its place in the source, a constant
+  // { file, line }, which the tracer keeps with the call (runtime/tools.cpp)
+  void callSite(const GoalP &G) {
+    if (!Dbg || (G->K != Goal::Call && G->K != Goal::HOCall && G->K != Goal::ParConj) || G->Line <= 0 || !Cl) {
+      return;
+    }
+    Builder.CreateStore(siteOf(Cl->File, G->Line), siteVar());
   }
 
   // The name in the program: not for variables that the compiler has made
@@ -1537,6 +1568,7 @@ public:
 
   void inlineGoal(const GoalP &G, BasicBlock *Fail) {
     at(G->Line);
+    callSite(G);
     switch (G->K) {
     case Goal::True:
       return;
@@ -1721,6 +1753,7 @@ public:
     for (; I < Gs.size(); ++I) {
       const GoalP &G = Gs[I];
       at(G->Line);
+      callSite(G);
       if (G->K == Goal::Conj || G->K == Goal::Some) {
         std::vector<GoalP> Expanded;
         flattenConj(G, Expanded);
@@ -2178,9 +2211,11 @@ public:
     if (!Dbg || P.IsLambda) {
       return nullptr;
     }
-    StructType *T = StructType::get(TheContext, {i32Ty(), i32Ty(), i32Ty(), i32Ty(), ptrTy()});
-    Constant *Init = ConstantStruct::get(
-        T, {i32c(0), i32c((int)P.arity()), i32c(P.IsFunc), i32c(Library), cstr(P.Name)});
+    StructType *T = StructType::get(TheContext, {i32Ty(), i32Ty(), i32Ty(), i32Ty(), ptrTy(), ptrTy(), i32Ty()});
+    const std::string &File = !P.File.empty() || P.Clauses.empty() ? P.File : P.Clauses[0]->File;
+    int Line = P.Line > 0 || P.Clauses.empty() ? P.Line : P.Clauses[0]->Line;
+    Constant *Init = ConstantStruct::get(T, {i32c(0), i32c((int)P.arity()), i32c(P.IsFunc), i32c(Library),
+                                             cstr(P.Name), cstr(baseName(File)), i32c(Line)});
     auto *G = new GlobalVariable(*TheModule, T, false, GlobalValue::InternalLinkage, Init, "trace." + P.id());
     Traced.push_back(G);
     return G;

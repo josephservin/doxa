@@ -105,7 +105,16 @@ typedef struct doxaTraceInfo {
   int32_t func;    /* a function: its result is the last argument */
   int32_t library;
   const char *name;
+  const char *file; /* where it is declared, or its first clause */
+  int32_t line;
 } doxaTraceInfo;
+/* the place of a call in the source; code compiled with -g sets doxa_site to
+   it just before the call, and the tracer keeps it with the call */
+typedef struct doxaSite {
+  const char *file;
+  int32_t line;
+} doxaSite;
+extern const doxaSite *doxa_site;
 void doxa_traceable(doxaTraceInfo **infos, int32_t n); /* before doxa_main */
 int64_t doxa_trace_call(doxaTraceInfo *info, doxaProc proc, doxaTerm **args, doxaCont *k);
 int32_t doxa_trace_foreign(doxaTraceInfo *info, doxaDirect proc, doxaTerm **args);

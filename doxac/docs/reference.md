@@ -1086,18 +1086,23 @@ machine code is a matter for LLDB (§13.6).
 
 ```
 $ ./prog --debug
-     1 call main
+     1 call main   (ports.doxa:26)
 debug> b likes/2
 breakpoint at likes/2
 debug> c
-     8 call     likes "bob" "red"
+     8 call     likes "bob" "red"   (ports.doxa:15)
 debug> bt
-     8 call     likes "bob" "red"
-     6        favourite "bob" "red"
-     1      main
+     8 call     likes "bob" "red"   (ports.doxa:15)
+     6        favourite "bob" "red"   (ports.doxa:28)
+     1      main   (ports.doxa:26)
 debug> n
-     8 fail     likes "bob" "red"
+     8 fail     likes "bob" "red"   (ports.doxa:15)
 ```
+
+At the end of a line is the place of the call in the source: the file and the
+line where the goal is written. A process starts at the place where it was
+started (`|`, `spawn`). Where no goal made the call (`main`, or a call from the
+runtime), it is the place where the predicate is declared.
 
 | Command | Meaning |
 |---|---|

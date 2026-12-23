@@ -15,7 +15,7 @@ colorlinks: true
 > language. The language was then built from the sources named in the
 > revised brief: λProlog (Miller & Nadathur) for the logic, the π-calculus
 > for concurrency, Atkinson & Bench-Capon for the agent theory, and
-> LLVM/Kaleidoscope for compilation. Which elements of the chapter Doxa now
+> LLVM for compilation. Which elements of the chapter Doxa now
 > realises is listed in [What Doxa realises](#what-doxa-realises-of-the-chapter)
 > at the end of this file. (The technical report that used to hold this, in
 > its §2.4, is being rewritten.)

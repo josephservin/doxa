@@ -12,9 +12,10 @@ Doxa is a logic programming language for agents, based on the π-calculus:
 
 The grammar is in [../doxagrammar.md](../doxagrammar.md).
 
-`doxac` compiles Doxa to native code with **LLVM**. Its structure follows the LLVM
-Kaleidoscope tutorial: a lexer, a parser that builds an AST, `codegen()`
-into LLVM IR, and a driver that optimizes and emits an object file.
+`doxac` compiles Doxa to native code with **LLVM**: a lexer, a reader and a
+front end, analyses of types, modes and determinism, code generation into LLVM
+IR, and a driver that optimizes, emits an object file and links it with the
+runtime.
 
 > **Status:** the whole pipeline works on the new grammar: front end,
 > resolution, type checking, inference of modes and determinism, LLVM code
@@ -107,16 +108,16 @@ earlier in `PATH`.
 
 ## Layout
 
-| Path | Contents | Kaleidoscope counterpart |
-|---|---|---|
-| `src/lexer/` | tokens, `Lexer::gettok()` | `lexer/` |
-| `src/reader/` | terms, operator table, reader (juxtaposition, abstractions) | `parser/` |
-| `src/front/` | declarations, clauses, goals, processes, agent blocks | `parser/` + `ast/` |
-| `src/hlds/` | types, constructors, predicates, procedures, goals | `ast/` |
-| `src/check/` | name resolution, type checking, flattening, inference of modes and determinism | — |
-| `src/codegen/` | LLVM IR generation (continuation-passing procedures) | `ast/*::codegen()` |
-| `src/main.cpp` | driver: pipeline, optimization, object emission, linking | `main.cpp` |
-| `runtime/` | `libdoxart.a`: terms, unification, trail, process scheduler, channels, primitives, the tracer (`tools.cpp`) | — |
-| `debug/` | the debugger: `doxa-lldb` starts LLDB with the commands of `doxa_lldb.py` (reference §13.6) | chapter 9, debug information |
-| `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `processes` (watching, cancelling, time limits), `net` (TCP), `maps`, `arrays`, `json`, `dates`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic), `conversation` (a model of what agents know, from the messages they received) | — |
-| `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.doxa`); tests with their expected output | — |
+| Path | Contents |
+|---|---|
+| `src/lexer/` | tokens, `Lexer::gettok()` |
+| `src/reader/` | terms, operator table, reader (juxtaposition, abstractions) |
+| `src/front/` | declarations, clauses, goals, processes, agent blocks |
+| `src/hlds/` | types, constructors, predicates, procedures, goals |
+| `src/check/` | name resolution, type checking, flattening, inference of modes and determinism |
+| `src/codegen/` | LLVM IR generation (continuation-passing procedures) |
+| `src/main.cpp` | driver: pipeline, optimization, object emission, linking |
+| `runtime/` | `libdoxart.a`: terms, unification, trail, process scheduler, channels, primitives, the tracer (`tools.cpp`) |
+| `debug/` | the debugger: `doxa-lldb` starts LLDB with the commands of `doxa_lldb.py` (reference §13.6) |
+| `lib/` | the standard library, in Doxa: `builtin` (seen by every module), `lists`, `processes` (watching, cancelling, time limits), `net` (TCP), `maps`, `arrays`, `json`, `dates`, `agents`, `atkinson` (practical reasoning as presumptive argumentation), `objections` (a worked example of its objections, as a library), `karo` (KARO logic of agents), `bratman` (Bratman's theory of intention), `kelsen` (norms), `hybrid` (nominals and time), `cl` (Cohen and Levesque), `ihl` (intuitionistic hybrid logic), `conversation` (a model of what agents know, from the messages they received) |
+| `examples/`, `tests/` | Miller & Nadathur ch. 11 (`examples/miller.doxa`); tests with their expected output |

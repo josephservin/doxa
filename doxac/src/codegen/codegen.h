@@ -9,7 +9,7 @@
 
 #include "hlds/hlds.h"
 
-// As in Kaleidoscope: the LLVM context, the IR builder and the module
+// The LLVM context, the IR builder and the module, shared by the whole compiler
 extern llvm::LLVMContext TheContext;
 extern llvm::IRBuilder<> Builder;
 extern std::unique_ptr<llvm::Module> TheModule;

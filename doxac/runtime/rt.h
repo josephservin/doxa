@@ -283,9 +283,11 @@ struct TraceBox {
   int64_t mark; // of the trail, when the call began
   uint64_t number;
   int64_t depth;
+  const doxaSite *site; // where it was called; null: not known
 };
 struct TraceState {
   TraceBox *top = nullptr;
+  const doxaSite *site = nullptr; // doxa_site while the process does not run
   bool mute = false; // a term is being printed, which may evaluate functions
 };
 TraceState &traceState();     // of the running process (sched.cpp)

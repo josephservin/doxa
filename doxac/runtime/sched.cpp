@@ -1196,6 +1196,7 @@ static Proc *newProc(size_t stackSize, Group *group) {
   P->fiber = __tsan_create_fiber(0);
 #endif
   P->group = group ? group : new Group;
+  P->trace.site = doxa_site; // it begins where it was started
   Guard G(P->group->lock);
   ++P->group->members;
   return P;
@@ -1576,7 +1577,9 @@ static void workerLoop(Machine *M) {
 #ifdef DOXA_TSAN
     __tsan_switch_to_fiber(P->fiber, 0);
 #endif
+    doxa_site = P->trace.site; // a single variable: kept by each process
     doxa_switch(&M->schedSp, P->sp);
+    P->trace.site = doxa_site;
     M->current = nullptr;
     if (main) {
       std::swap(M->serial, P->serial);

@@ -30,6 +30,7 @@
 #include <vector>
 
 bool Tracing = false;
+const doxaSite *doxa_site = nullptr;
 bool TraceSilent = false; // only the profiler is on: nothing is reported
 
 static doxaTraceInfo **Infos = nullptr;
@@ -152,6 +153,23 @@ static std::string traceLine(const char *port, const TraceBox *b, size_t MaxLine
   return processLabel() + head + std::string(2 * (size_t)(b->depth <= 20 ? b->depth - 1 : 20), ' ') + call + "\n";
 }
 
+// Where a call is in the source: the place of the call, or, if that is not
+// known (main, a call from the runtime), where its predicate is declared
+static std::string place(const TraceBox *b) {
+  const char *file = b->site ? b->site->file : b->info->file;
+  int32_t line = b->site ? b->site->line : b->info->line;
+  return file && *file && line > 0 ? std::string(file) + ":" + std::to_string(line) : "";
+}
+
+// A line of the trace, with the place of the call at its end
+static std::string placedLine(const char *port, const TraceBox *b, size_t MaxLine = 500) {
+  std::string line = traceLine(port, b, MaxLine), at = place(b);
+  if (!at.empty()) {
+    line.insert(line.size() - 1, "   (" + at + ")");
+  }
+  return line;
+}
+
 static void report(const char *port, const TraceBox *b) {
   if (!Reported[(size_t)b->info->on - 1]) {
     return;
@@ -160,7 +178,7 @@ static void report(const char *port, const TraceBox *b) {
   if (!TraceAny && !stop) {
     return;
   }
-  std::string line = traceLine(port, b);
+  std::string line = stop ? placedLine(port, b) : traceLine(port, b);
   fflush(stdout); // what the program has written so far comes first
   fwrite(line.data(), 1, line.size(), stderr);
   if (stop) {
@@ -176,7 +194,7 @@ static void open(TraceBox *b, doxaTraceInfo *info, doxaTerm **args) {
   } else {
     // number and depth count the calls that are reported
     bool shown = Reported[(size_t)info->on - 1];
-    *b = {T.top, info, args, doxa_mark(), shown ? ++CallCounter : 0, (T.top ? T.top->depth : 0) + shown};
+    *b = {T.top, info, args, doxa_mark(), shown ? ++CallCounter : 0, (T.top ? T.top->depth : 0) + shown, doxa_site};
   }
   if (Calls) {
     Calls[info->on - 1].fetch_add(1, std::memory_order_relaxed);
@@ -388,7 +406,7 @@ static void debugPrompt(const char *port, const TraceBox *b) {
     } else if (cmd == "bt" || cmd == "where") {
       for (const TraceBox *x = b; x; x = x->parent) {
         if (x->number) { // a call that the debugger follows
-          say(traceLine(x == b ? port : "", x));
+          say(placedLine(x == b ? port : "", x));
         }
       }
     } else if (cmd == "a" || cmd == "args") {
@@ -398,7 +416,7 @@ static void debugPrompt(const char *port, const TraceBox *b) {
         say("  " + std::string(b->info->func && i == n - 1 ? "=" : std::to_string(i + 1)) + "  " + v + "\n");
       }
     } else if (cmd == "p" || cmd == "print") {
-      say(traceLine(port, b, (size_t)-1));
+      say(placedLine(port, b, (size_t)-1));
     } else if (cmd == "q" || cmd == "quit") {
       fflush(stdout);
       say("quit\n");

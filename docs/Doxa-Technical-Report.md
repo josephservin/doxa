@@ -38,8 +38,7 @@ covers:
 
 - what the chapter supplies, and what had to come from other sources;
 - the formal basis of each layer;
-- the compiler `doxac`, written in C++ on LLVM and structured like the LLVM
-  Kaleidoscope tutorial;
+- the compiler `doxac`, written in C++ on LLVM;
 - the runtime;
 - the standard library;
 - two case studies:
@@ -62,8 +61,7 @@ The brief (CLAUDE.md) asked for these:
    communicate by passing names.
 3. Take the syntax from *Programming with Higher-Order Logic* (Miller &
    Nadathur). Doxa is a logic programming language.
-4. Compile with LLVM, following Kaleidoscope. The compiler is a separate
-   project (`doxac/`).
+4. Compile with LLVM. The compiler is a separate project (`doxac/`).
 5. Implement Atkinson's theory, with agents defined in Doxa and all logical
    operators.
 6. Document the language and report on the formalism and the
@@ -531,22 +529,23 @@ source ─lexer─▶ tokens ─reader─▶ terms ─front end─▶ declaratio
        ─codegen─▶ LLVM IR ─opt (O2)─▶ object ─link with libdoxart.a─▶ executable
 ```
 
-| Stage | Files | Lines | Kaleidoscope counterpart |
-|---|---|---|---|
-| Lexer | `src/lexer/` | 349 | `lexer` |
-| Reader (operator precedence, juxtaposition, `\`) | `src/reader/` | 862 | `parser` |
-| Front end (declarations, goals, processes, blocks, desugaring) | `src/front/` | 2187 | `parser` + `ast` |
-| HLDS (types, predicates, procedures, goals) | `src/hlds/` | 425 | `ast` |
-| Analyses (resolution, types, flattening, inference) | `src/check/` | 1923 | — |
-| Code generation | `src/codegen/` | 921 | `codegen()` |
-| Driver | `src/main.cpp` | 313 | `main.cpp` |
-| Runtime | `runtime/` | 1396 | — |
+| Stage | Files | Lines |
+|---|---|---|
+| Lexer | `src/lexer/` | 349 |
+| Reader (operator precedence, juxtaposition, `\`) | `src/reader/` | 862 |
+| Front end (declarations, goals, processes, blocks, desugaring) | `src/front/` | 2187 |
+| HLDS (types, predicates, procedures, goals) | `src/hlds/` | 425 |
+| Analyses (resolution, types, flattening, inference) | `src/check/` | 1923 |
+| Code generation | `src/codegen/` | 921 |
+| Driver | `src/main.cpp` | 313 |
+| Runtime | `runtime/` | 1396 |
 
-The design follows Kaleidoscope: a hand-written lexer, a parser that builds
-an AST, code generation through `IRBuilder`, and a driver that runs the
-optimisation pipeline and emits an object file. A logic language needs more
-analysis than Kaleidoscope does, so a high-level data structure (HLDS, after
-Mercury's compiler) sits between the AST and the IR.
+A hand-written lexer and a reader build the terms of a module, the front end
+turns them into declarations and goals, code generation goes through LLVM's
+`IRBuilder`, and the driver runs the optimisation pipeline and emits an object
+file. A logic language needs much analysis between reading and code, so a
+high-level data structure (HLDS, after Mercury's compiler) sits between the
+terms and the IR.
 
 ### 5.2 Reading terms
 
@@ -799,8 +798,8 @@ default) and emitted for the host target. The driver links it with
 
 ### 5.6 Debug information
 
-With `-g` the compiler describes lines, predicates and variables in DWARF, as
-chapter 9 of the Kaleidoscope tutorial does, and LLDB is the debugger. Two
+With `-g` the compiler describes lines, predicates and variables in DWARF, and
+LLDB is the debugger. Two
 things differ from a language with a call stack:
 
 - **Variables** are slots of the clause frame, which the clause function and its
