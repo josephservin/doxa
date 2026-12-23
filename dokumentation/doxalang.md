@@ -44,8 +44,8 @@ The complete grammar is in [doxagrammar.md](../doxagrammar.md).
 10. [Intention as persistent goal: the module `cl`](#10-intention-as-persistent-goal-the-module-cl)
 11. [Intuitionistic hybrid logic: the module `ihl`](#11-intuitionistic-hybrid-logic-the-module-ihl)
 12. [Processes in practice: the module `processes`](#12-processes-in-practice-the-module-processes)
-13. [Programs that talk to each other: the module `net`](#13-programs-that-talk-to-each-other-the-module-net)
-14. [Maps, arrays, JSON and dates](#14-maps-arrays-json-and-dates)
+13. [Programs that talk to each other: the modules `net` and `http`](#13-programs-that-talk-to-each-other-the-modules-net-and-http)
+14. [Maps, arrays, JSON, dates and CSV](#14-maps-arrays-json-dates-and-csv)
 15. [Finding errors: the debugger](#15-finding-errors-the-debugger)
 16. [Doxastic logic and belief revision: the module `doxalogos`](#16-doxastic-logic-and-belief-revision-the-module-doxalogos)
 
@@ -1922,7 +1922,7 @@ message which will never come does not block the program.
 
 ---
 
-## 13. Programs that talk to each other: the module `net`
+## 13. Programs that talk to each other: the modules `net` and `http`
 
 Channels connect the processes of one program. The module `net` connects
 programs, over TCP, and sends Doxa terms between them. This program is server
@@ -1975,9 +1975,48 @@ unless other machines have to connect, and then use encrypted connections:
 same. `connect_tls` fails unless the server proves that it is `Host`. See the
 reference, §14.4.
 
+### Web services: the module `http`
+
+The module `http` is a client of HTTP/1.1, over `http://` and `https://`. This
+program asks the U.S. Geological Survey for the earthquake of Puebla, 19 September
+2017:
+
+```prolog
+module quake.
+accumulate lists, http, json.
+
+main :-
+    Url = "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us2000ar20&format=geojson",
+    (http_get_ok Url B ->
+        string_to_json B J, at_json ["properties", "title"] J (jstr T), print T, nl
+    ; io_error E, print E, nl),
+    (http_get_within 3000 "https://earthquake.usgs.gov/nothing-here" R ->
+        status_of R S, print S, nl
+    ; io_error E2, print E2, nl).
+```
+
+It prints:
+
+```
+M 7.1 - 1 km S of Matzaco, Mexico
+404
+```
+
+- `http_get_ok` fails unless the status is 2xx. `http_get` and `http_request`
+  give every response, as `response Status Headers Body`; a 404 is an answer, not
+  a failure.
+- `http_get_within Ms` gives up after `Ms` milliseconds and closes the connection.
+  Like every network operation, a request makes only its own process wait.
+- A request that cannot be made (no such host, a refused connection, a
+  certificate that does not prove the host) fails, and `io_error` says why.
+- `http_request "POST" Url [pr "Content-Type" "application/json"] Body R` sends a
+  body. Redirections are followed, up to 5.
+
+See the reference, §14.5.
+
 ---
 
-## 14. Maps, arrays, JSON and dates
+## 14. Maps, arrays, JSON, dates and CSV
 
 ### Maps and arrays
 
@@ -2056,6 +2095,44 @@ A date is `date Y M D`. `string_to_date` and `date_to_days` fail for a day that
 does not exist. Weekdays are numbered from Monday, 1, to Sunday, 7. A time is a
 number of milliseconds since 1970 in UTC: `now T` gives it, and
 `time_to_local T D` turns it into a date and a time of day in the local time zone.
+
+### CSV, encodings and long texts
+
+Much public data comes as CSV. The module `csv` reads it, with the quotes, the
+doubled quotes and the line ends of RFC 4180:
+
+```prolog
+module towns.
+accumulate lists, csv.
+
+main :-
+    Text = "town;people\nCuernavaca;366321\n\"Jojutla; centro\";57121\n",
+    csv_rows_with ";" "utf8" Text Rows, csv_records Rows Recs,
+    forall (member R Recs) (csv_field "town" R T, csv_field "people" R P, print (T ^ ": " ^ P), nl),
+    print (rows_to_csv [["town", "note"], ["Jojutla", "said \"centro\""]]),
+    (csv_rows "a,\"b\n" _ -> true ; io_error E, print E, nl).
+```
+
+It prints:
+
+```
+Cuernavaca: 366321
+Jojutla; centro: 57121
+town,note
+Jojutla,"said ""centro"""
+csv: line 1: a quoted field is not closed
+```
+
+`csv_records` pairs the names of the first row with the fields of every other
+row. Files from government offices are often in Latin-1 or Windows-1252:
+`read_csv_with ";" "latin1" "file.csv" Rows` converts them to UTF-8, as
+`to_utf8 "latin1" T` does for any text.
+
+A string knows its length, so `byte_at S I B`, `substring` and
+`string_index_from Sub S From I` take the same time at the start of a text of
+megabytes as at its end. A parser of one's own can walk through a text a byte at
+a time: 2.3 MB in about 0.2 s. `string_to_codes` and `codes_to_string` convert
+between a string and its Unicode code points. See the reference, §14.0 and §14.6.
 
 ---
 

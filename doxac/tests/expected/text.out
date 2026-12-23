@@ -1,0 +1,40 @@
+-- positions
+12
+195
+"byte_at 99 fails"
+"byte_at -1 fails"
+" café"
+""
+5
+8
+"no comma after 6"
+11
+-- code points
+[97, 241, 105, 108, 44, 32, 99, 97, 102, 233]
+"añil, café"
+"H€😀"
+[233, 8364, 128512]
+-- a long string, walked a byte at a time
+200000
+40000
+-- csv
+["name", "age", "quote"]
+["Post, J.", "41", "he said \"mine\""]
+["Pierson", "37", "two\nlines"]
+["", "", ""]
+["last", "1", ""]
+[["a", "b"], ["1", "2"]]
+"csv: line 1: a quoted field is not closed"
+[]
+"name,age,quote\n\"Post, J.\",41,\"he said \"\"mine\"\"\"\nPierson,37,\"two\nlines\"\n,,\nlast,1,\n"
+"written and read back: the same"
+"x\t\"y\tz\"\n1\t\n"
+-- latin1 and cp1252
+pr "Centro de Salud Atzala" "0"
+pr "Hospital General, Izúcar" "60"
+["concepto", "monto"]
+["agua “potable”", "€ 1200"]
+138
+140
+"hi"
+[[pr "a" "1", pr "b" "", pr "c" ""], [pr "a" "1", pr "b" "2", pr "c" "3"]]

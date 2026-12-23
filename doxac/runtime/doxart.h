@@ -25,6 +25,7 @@
 #ifndef DOXART_H
 #define DOXART_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -45,6 +46,7 @@ doxaTerm *doxa_var(void);
 doxaTerm *doxa_int(int64_t v);
 doxaTerm *doxa_float(double v);
 doxaTerm *doxa_string(const char *s);
+doxaTerm *doxa_string_n(const char *s, size_t n); /* n bytes of s, none of them null */
 doxaTerm *doxa_atom(const char *name, int32_t tag);
 doxaTerm *doxa_struct(const char *name, int32_t tag, int32_t arity, doxaTerm **args);
 /* kind: 0 a predicate; 1 a function (its result is the last argument);

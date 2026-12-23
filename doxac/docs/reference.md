@@ -1104,17 +1104,19 @@ profile: 33.08 s, 25026 samples, about one a millisecond (0.0% outside the predi
 ## 14. Standard library
 
 The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
-`arrays`, `json`, `dates` and `net` rest on primitives of the runtime
-(`foreign`).
+`arrays`, `json`, `dates`, `net`, `http` and `csv` rest on primitives of the
+runtime (`foreign`).
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
 | `json`, `dates` | JSON texts, the clock and the calendar (§14.3) |
 | `net` | TCP connections, and terms sent between programs (§14.4) |
+| `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
+| `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
@@ -1127,11 +1129,34 @@ The modules are in `doxac/lib`, written in Doxa. `builtin`, `processes`, `maps`,
 The manual has a chapter on each library:
 
 - [doxalang.md](../../dokumentation/doxalang.md) §6–11: the agent libraries;
-- the same, §12–14: processes, the network, and data;
+- the same, §12–14: processes, the network and HTTP, and data (JSON, dates, CSV);
 - [../../atkinson](../../atkinson): argument scheme AS1, the objections to it,
   value-based argumentation frameworks, and AATS with argument scheme AS2.
 
-### 14.0 Input, files and the environment
+### 14.0 Strings, input, files and the environment
+
+A string is a sequence of bytes in UTF-8; positions count bytes from 0. A string
+knows its length, so `size`, `^`, `substring`, `string_index_from` and `byte_at`
+take a time that does not depend on the length of the string: a program can walk
+through a text of megabytes a byte at a time.
+
+| Goal or function | Meaning |
+|---|---|
+| `size S` | the number of bytes |
+| `substring S From N` | `N` bytes from `From`; fewer at the end, `""` past it |
+| `string_index Sub S I` | `I` is the first position of `Sub` in `S`; fails if there is none |
+| `string_index_from Sub S From I` | the same, from `From` on |
+| `byte_at S I B` | the byte at `I` (0 to 255); fails outside the string |
+| `string_to_codes S` | the Unicode code points; a byte that is not UTF-8 becomes U+FFFD |
+| `codes_to_string Cs` | the string of the code points; an error for one that is not a character |
+| `to_utf8 Enc S` | `S`, read in the encoding `Enc` (`"utf8"`, which drops a byte order mark, `"latin1"` or `"cp1252"`; another is an error), as UTF-8 |
+
+```prolog
+-- count the commas, a byte at a time
+commas S I N C R :- (I >= N -> R = C
+    ; byte_at S I B, I1 is I + 1, (B = 44 -> C1 is C + 1 ; C1 = C), commas S I1 N C1 R).
+```
+
 
 | Goal | Meaning |
 |---|---|
@@ -1444,6 +1469,68 @@ connect_tls_with "server.pem" "my.server" 4433 S
 - TLS uses the OpenSSL library (version 3; on Linux also 1.1) of the computer on
   which the program runs. It is loaded at the first use, so other programs do not need it. If it
   is not found, set `DOXA_LIBSSL` to the file name of `libssl`.
+
+### 14.5 HTTP
+
+The module `http` is a client of HTTP/1.1, for `http://` and `https://` URLs.
+The runtime does the exchange on a connection of its own: while a process waits
+for a server the others go on, and it can be cancelled (`within`, `cancel`). A
+request that cannot be made fails, and `io_error` tells why. A response with any
+status, 404 or 500 too, is a response.
+
+```prolog
+kind response ::= response int (list (pair string string)) string.
+```
+
+| Goal | Meaning |
+|---|---|
+| `http_get Url R` | GET |
+| `http_request Method Url Headers Body R` | any method; `Headers` is a list of `pr Name Value` |
+| `http_request_with Ca Method Url Headers Body R` | trusting the certificates in the file `Ca` (`""`: those the system trusts) |
+| `http_get_within Ms Url R` | GET; fails if there is no response within `Ms` milliseconds, and closes the connection |
+| `http_get_ok Url Body` | GET; fails unless the status is 2xx |
+| `status_of R S`, `body_of R B`, `header_of Name R V` | the parts; the names of the headers of a response are in lower case |
+
+```prolog
+Url = "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us2000ar20&format=geojson",
+(http_get_ok Url B -> string_to_json B J, ... ; io_error E, print E, nl)
+
+http_request "POST" Url [pr "Content-Type" "application/json"] Json R
+```
+
+- HTTPS checks the server's certificate as `connect_tls` does (§14.4).
+- Up to 5 redirections (301, 302, 303, 307, 308) are followed; after that the last
+  response is the answer. A 303, and a 301 or 302 of a method other than GET and
+  HEAD, continues with GET and no body. `Authorization` and `Cookie` are not sent
+  to another host.
+- The client sends `Host`, `Connection: close`, `Content-Length` when there is a
+  body, and `User-Agent: doxa` and `Accept: */*` unless `Headers` has them. It
+  reads bodies by `Content-Length`, chunked, or to the end of the connection.
+- A body is a string, so it must be text without a null byte. Its encoding is the
+  server's: `to_utf8 "latin1" B` converts it.
+- Not supported: user names in URLs, compression, keep-alive, proxies.
+
+### 14.6 CSV
+
+The module `csv` reads and writes CSV as in RFC 4180: fields in double quotes may
+hold the delimiter, line ends and doubled quotes; lines may end with LF, CRLF or
+CR; empty lines are skipped. A row is a `list string`.
+
+| Goal or function | Meaning |
+|---|---|
+| `csv_rows Text Rows` | the rows of a text, with `,` |
+| `csv_rows_with Delim Enc Text Rows` | with another delimiter (`";"`, `"\t"`) and encoding (`"utf8"`, `"latin1"`, `"cp1252"`) |
+| `read_csv File Rows`, `read_csv_with Delim Enc File Rows` | the same from a file |
+| `rows_to_csv Rows`, `rows_to_csv_with Delim Rows` | the text of rows (functions); a field is quoted when it must be; every row ends with a newline |
+| `csv_records Rows Recs` | the first row names the fields: each other row becomes a list of `pr Name Value`; a missing field is `""` |
+| `csv_pairs Header Row Pairs`, `csv_field Name Rec V` | one record; the field `Name` of a record |
+
+```prolog
+read_csv_with ";" "latin1" "clues.csv" Rows, csv_records Rows Recs,
+forall (member R Recs) (csv_field "NOM_LOC" R N, print N, nl)
+```
+
+A quoted field that is not closed fails, and `io_error` names the line.
 
 ## 15. Diagnostics
 

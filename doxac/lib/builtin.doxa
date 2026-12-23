@@ -87,6 +87,19 @@ foreign "doxa_str_trim"  trim     : string -> string.
 foreign "doxa_str_sub" substring : string -> int -> int -> string.
 -- string_index Sub S I: I is the position of the first Sub in S, if any
 foreign "doxa_str_index" string_index (in, in, out) semidet : string -> string -> int -> o.
+-- string_index_from Sub S From I: the same, for the first Sub at From or after
+foreign "doxa_str_index_from" string_index_from (in, in, in, out) semidet : string -> string -> int -> int -> o.
+-- byte_at S I B: B is the byte at position I of S (0-255); fails if there is none.
+-- With size, substring and string_index_from, it walks through a long string
+-- without copying it: each takes constant time, whatever the length of S.
+foreign "doxa_str_byte" byte_at (in, in, out) semidet : string -> int -> int -> o.
+-- string_to_codes S: the characters of S as Unicode code points (S is UTF-8);
+-- codes_to_string Cs: back
+foreign "doxa_str_codes" string_to_codes : string -> list int.
+foreign "doxa_codes_str" codes_to_string : list int -> string.
+-- to_utf8 Encoding T: the text T, in "latin1" (ISO-8859-1), "cp1252"
+-- (Windows-1252) or "utf8", as UTF-8; a UTF-8 byte order mark is dropped
+foreign "doxa_to_utf8" to_utf8 : string -> string -> string.
 
 -- ---------------------------------------------------------------------------
 -- Output

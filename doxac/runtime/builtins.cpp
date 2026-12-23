@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 #include <unistd.h>
 
 #define DOXA_FN extern "C" int32_t
@@ -41,9 +42,15 @@ static const char *S(doxaTerm *t) {
   return t->name;
 }
 
+// the length in bytes of a string (S checks that it is one)
+static size_t SL(doxaTerm *t) {
+  S(t);
+  return (size_t)deref(t)->i;
+}
+
 static int32_t retI(doxaTerm *out, int64_t v) { return doxa_unify(out, doxa_int(v)); }
 static int32_t retF(doxaTerm *out, double v) { return doxa_unify(out, doxa_float(v)); }
-static int32_t retS(doxaTerm *out, const std::string &v) { return doxa_unify(out, doxa_string(v.c_str())); }
+static int32_t retS(doxaTerm *out, const std::string &v) { return doxa_unify(out, stringTerm(v)); }
 
 // Standard order. While sorting moves the elements through memory that the
 // collector does not scan, a second vector keeps them alive.
@@ -161,8 +168,14 @@ DOXA_FN doxa_float_ge(doxaTerm **a) { return F(a[0]) >= F(a[1]); }
 // ---------------------------------------------------------------------------
 // string
 
-DOXA_FN doxa_str_append(doxaTerm **a) { return retS(a[2], std::string(S(a[0])) + S(a[1])); }
-DOXA_FN doxa_str_length(doxaTerm **a) { return retI(a[1], (int64_t)strlen(S(a[0]))); }
+DOXA_FN doxa_str_append(doxaTerm **a) {
+  size_t n = SL(a[0]), m = SL(a[1]);
+  std::string r;
+  r.reserve(n + m);
+  r.append(S(a[0]), n).append(S(a[1]), m);
+  return doxa_unify(a[2], doxa_string_n(r.data(), r.size()));
+}
+DOXA_FN doxa_str_length(doxaTerm **a) { return retI(a[1], (int64_t)SL(a[0])); }
 DOXA_FN doxa_int_to_string(doxaTerm **a) { return retS(a[1], std::to_string(I(a[0]))); }
 DOXA_FN doxa_float_to_string(doxaTerm **a) { return retS(a[1], showTerm(a[0])); }
 DOXA_FN doxa_term_to_string(doxaTerm **a) { return retS(a[1], showTerm(a[0])); }
@@ -441,10 +454,89 @@ DOXA_FN doxa_str_index(doxaTerm **a) {
   const char *s = S(a[1]), *p = strstr(s, S(a[0]));
   return p && retI(a[2], p - s);
 }
+// string_index_from Sub S From I: the first Sub in S that starts at From or after
+DOXA_FN doxa_str_index_from(doxaTerm **a) {
+  std::string_view sub(S(a[0]), SL(a[0])), s(S(a[1]), SL(a[1]));
+  int64_t from = std::max<int64_t>(I(a[2]), 0);
+  if (from > (int64_t)s.size()) {
+    return 0;
+  }
+  size_t p = s.find(sub, (size_t)from);
+  return p != std::string_view::npos && retI(a[3], (int64_t)p);
+}
+// substring S From N: without copying S, which may be long
 DOXA_FN doxa_str_sub(doxaTerm **a) {
-  std::string s = S(a[0]);
+  int64_t len = (int64_t)SL(a[0]);
   int64_t from = std::max<int64_t>(I(a[1]), 0), n = std::max<int64_t>(I(a[2]), 0);
-  return retS(a[3], from >= (int64_t)s.size() ? "" : s.substr((size_t)from, (size_t)n));
+  if (from >= len) {
+    return doxa_unify(a[3], doxa_string_n("", 0));
+  }
+  return doxa_unify(a[3], doxa_string_n(S(a[0]) + from, (size_t)std::min(n, len - from)));
+}
+// byte_at S I B: the byte at position I (0-255); fails if there is none
+DOXA_FN doxa_str_byte(doxaTerm **a) {
+  int64_t i = I(a[1]);
+  return i >= 0 && i < (int64_t)SL(a[0]) && retI(a[2], (unsigned char)S(a[0])[i]);
+}
+// string_to_codes S: the Unicode code points of S, read as UTF-8; a byte that
+// does not belong to a character is read as U+FFFD
+DOXA_FN doxa_str_codes(doxaTerm **a) {
+  const unsigned char *s = (const unsigned char *)S(a[0]);
+  size_t n = SL(a[0]);
+  std::vector<int64_t> cs;
+  cs.reserve(n);
+  for (size_t i = 0; i < n;) {
+    unsigned c = s[i];
+    int k = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+    uint32_t v = k == 0 ? c : k == 1 ? c & 0x1F : k == 2 ? c & 0x0F : c & 0x07;
+    bool ok = k >= 0 && i + k < n;
+    for (int j = 1; ok && j <= k; ++j) {
+      ok = (s[i + j] & 0xC0) == 0x80;
+      v = (v << 6) | (s[i + j] & 0x3F);
+    }
+    // the shortest form only, and no surrogates
+    ok = ok && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF) &&
+         (k < 1 || v >= 0x80) && (k < 2 || v >= 0x800) && (k < 3 || v >= 0x10000);
+    cs.push_back(ok ? v : 0xFFFD);
+    i += ok ? k + 1 : 1;
+  }
+  doxaVec xs;
+  xs.reserve(cs.size());
+  for (int64_t c : cs) {
+    xs.push_back(doxa_int(c));
+  }
+  return doxa_unify(a[1], doxa_list(xs));
+}
+// codes_to_string Cs: the string of the code points Cs, in UTF-8
+DOXA_FN doxa_codes_str(doxaTerm **a) {
+  doxaVec xs;
+  if (!listToVector(a[0], xs)) {
+    doxa_fatal("codes_to_string: not a list");
+  }
+  std::string r;
+  r.reserve(xs.size());
+  for (doxaTerm *x : xs) {
+    int64_t c = I(x);
+    if (c <= 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+      doxa_fatal("codes_to_string: " + std::to_string(c) + " is not the code of a character");
+    }
+    if (c < 0x80) {
+      r += (char)c;
+    } else if (c < 0x800) {
+      r += (char)(0xC0 | (c >> 6));
+      r += (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+      r += (char)(0xE0 | (c >> 12));
+      r += (char)(0x80 | ((c >> 6) & 0x3F));
+      r += (char)(0x80 | (c & 0x3F));
+    } else {
+      r += (char)(0xF0 | (c >> 18));
+      r += (char)(0x80 | ((c >> 12) & 0x3F));
+      r += (char)(0x80 | ((c >> 6) & 0x3F));
+      r += (char)(0x80 | (c & 0x3F));
+    }
+  }
+  return doxa_unify(a[1], doxa_string_n(r.data(), r.size()));
 }
 
 // ---------------------------------------------------------------------------

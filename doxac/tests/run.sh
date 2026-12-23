@@ -48,7 +48,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
@@ -79,6 +79,9 @@ if certificate here IP:127.0.0.1 && certificate other DNS:example.invalid; then
     limit "$OUT/tls" "$OUT/here.pem" "$OUT/here.key" "$OUT/other.pem" "$OUT/other.key" $o 2>&1 < /dev/null |
       sed 's/^sent received$/received sent/' > "$OUT/tls.out"
     check "tls$(echo "$o" | tr -d ' ')" "$OUT/tls.out" tests/expected/tls.out
+    # the HTTP client over TLS, against a server with that certificate
+    limit "$OUT/http_client" "$OUT/here.pem" "$OUT/here.key" $o > "$OUT/https.out" 2>&1 < /dev/null
+    check "https$(echo "$o" | tr -d ' ')" "$OUT/https.out" tests/expected/https.out
   done
 else
   echo "skipped: tls (openssl cannot make certificates)"

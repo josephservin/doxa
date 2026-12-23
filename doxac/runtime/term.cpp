@@ -78,15 +78,24 @@ static const char *heapString(const char *s, size_t n) {
   return c;
 }
 
-extern "C" doxaTerm *doxa_string(const char *s) {
+// A string keeps its length in bytes in i, so that size, substring and the
+// other operations on positions take constant time. It holds no null byte.
+extern "C" doxaTerm *doxa_string_n(const char *s, size_t n) {
   // the copy is made first: while the cell is built it is on the stack
-  const char *c = heapString(s, strlen(s));
+  const char *c = heapString(s, n);
   doxaTerm *t = newTerm(T_STR, SmallCell);
   t->name = c;
+  t->i = (int64_t)n;
   return t;
 }
 
-doxaTerm *stringTerm(const std::string &s) { return doxa_string(s.c_str()); }
+extern "C" doxaTerm *doxa_string(const char *s) { return doxa_string_n(s, strlen(s)); }
+
+// up to the first null byte, as before strings knew their length
+doxaTerm *stringTerm(const std::string &s) {
+  const void *z = memchr(s.data(), 0, s.size());
+  return doxa_string_n(s.data(), z ? (size_t)((const char *)z - s.data()) : s.size());
+}
 
 extern "C" doxaTerm *doxa_atom(const char *name, int32_t tag) {
   // Constants are shared and never collected. Names are static strings, so

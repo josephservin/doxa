@@ -4,6 +4,7 @@
 #include "tls.h"
 
 #include <arpa/inet.h>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -471,12 +472,16 @@ static int32_t sendAll(Conn *C, const std::string &s) {
 
 // connect_tls_with Ca Host Port S. Ca: a file with the certificates to trust,
 // or "" for those that the system trusts
-extern "C" int32_t doxa_net_connect_tls(doxaTerm **a) {
-  std::string ca = strArg(a[0]), host = strArg(a[1]), error;
-  int64_t port = intArg(a[2]);
+// An encrypted connection to host, after the handshake; nullptr and error if
+// there is none. Bad context: *contextFailed is set.
+static doxaTerm *openTls(const std::string &ca, const std::string &host, int64_t port, std::string &error,
+                         bool *contextFailed = nullptr) {
   TlsContext *context = tlsClientContext(ca, error);
   if (!context) {
-    return ioFail("connect_tls: " + error);
+    if (contextFailed) {
+      *contextFailed = true;
+    }
+    return nullptr;
   }
   int fd = dial(host, port, error);
   Tls *tls = fd < 0 ? nullptr : tlsConnect(context, fd, host, error);
@@ -485,22 +490,36 @@ extern "C" int32_t doxa_net_connect_tls(doxaTerm **a) {
     if (fd >= 0) {
       close(fd);
     }
-    return connectFailed(host, port, error);
+    return nullptr;
   }
   doxaTerm *S = newSocket(fd, HD_SOCKET, tls);
   Conn *C = (Conn *)S->name;
   for (;;) { // nobody else has the connection
     TlsWant want = tlsHandshake(tls, error);
     if (want == TlsWant::Nothing) {
-      return doxa_unify(a[3], S);
+      return S;
     }
     bool cancelled = want != TlsWant::Error && !waitConn(C, want == TlsWant::Write);
     if (want == TlsWant::Error || cancelled) {
       closeConn(C);
       gcSafepoint(false); // ends here if it has been cancelled
-      return connectFailed(host, port, cancelled ? "cancelled" : error);
+      if (cancelled) {
+        error = "cancelled";
+      }
+      return nullptr;
     }
   }
+}
+
+extern "C" int32_t doxa_net_connect_tls(doxaTerm **a) {
+  std::string ca = strArg(a[0]), host = strArg(a[1]), error;
+  int64_t port = intArg(a[2]);
+  bool badContext = false;
+  doxaTerm *S = openTls(ca, host, port, error, &badContext);
+  if (!S) {
+    return badContext ? ioFail("connect_tls: " + error) : connectFailed(host, port, error);
+  }
+  return doxa_unify(a[3], S);
 }
 
 extern "C" int32_t doxa_net_send(doxaTerm **a) { return sendAll(connArg(a[0], HD_SOCKET), strArg(a[1])); }
@@ -580,3 +599,354 @@ extern "C" int32_t doxa_decode_term(doxaTerm **a) {
   doxaTerm *t = decodeTerm(strArg(a[0]), strArg(a[2]).c_str(), error);
   return t ? doxa_unify(a[1], t) : ioFail("decode_term: " + error);
 }
+
+// ---------------------------------------------------------------------------
+// HTTP/1.1 client (lib/http.doxa), on the connections above: a process that
+// waits for a server does not hold a worker, and can be cancelled (within).
+// One request a connection (Connection: close). The body may come with a
+// Content-Length, in chunks, or up to the end of the connection. No
+// compression is asked for, so none is sent. Redirections are followed.
+
+static const size_t MaxHead = (size_t)1 << 20;
+
+struct Url {
+  bool secure = false;
+  std::string host;      // without brackets
+  std::string authority; // host[:port] as written, for Host and relative URLs
+  int64_t port = 0;
+  std::string target; // path and query, at least "/"
+};
+
+static std::string lowered(std::string s) {
+  for (char &c : s) {
+    c = (char)tolower((unsigned char)c);
+  }
+  return s;
+}
+
+static bool parseUrl(const std::string &u, Url &U, std::string &error) {
+  size_t p = u.find("://");
+  std::string scheme = p == std::string::npos ? "" : lowered(u.substr(0, p));
+  if (scheme == "http" || scheme == "https") {
+    U.secure = scheme == "https";
+    U.port = U.secure ? 443 : 80;
+  } else {
+    error = p == std::string::npos ? "not an absolute URL: " + u : "not an http or https URL: " + u;
+    return false;
+  }
+  size_t start = p + 3, end = u.find_first_of("/?#", start);
+  U.authority = u.substr(start, end == std::string::npos ? std::string::npos : end - start);
+  std::string port;
+  if (U.authority.find('@') != std::string::npos) {
+    error = "a user name in a URL is not supported: " + u;
+    return false;
+  }
+  if (!U.authority.empty() && U.authority[0] == '[') { // [IPv6]:port
+    size_t r = U.authority.find(']');
+    if (r == std::string::npos || (r + 1 < U.authority.size() && U.authority[r + 1] != ':')) {
+      error = "bad host in " + u;
+      return false;
+    }
+    U.host = U.authority.substr(1, r - 1);
+    port = r + 1 < U.authority.size() ? U.authority.substr(r + 2) : "";
+  } else {
+    size_t c = U.authority.rfind(':');
+    U.host = U.authority.substr(0, c);
+    port = c == std::string::npos ? "" : U.authority.substr(c + 1);
+  }
+  if (U.host.empty()) {
+    error = "no host in " + u;
+    return false;
+  }
+  if (!port.empty()) {
+    if (port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) {
+      error = "bad port in " + u;
+      return false;
+    }
+    U.port = atoi(port.c_str());
+  }
+  std::string rest = end == std::string::npos ? "" : u.substr(end);
+  size_t hash = rest.find('#');
+  if (hash != std::string::npos) {
+    rest.resize(hash);
+  }
+  U.target = rest.empty() || rest[0] == '?' ? "/" + rest : rest;
+  return true;
+}
+
+// The URL that loc, the Location of a redirection, names from U
+static std::string resolveUrl(const Url &U, const std::string &loc) {
+  std::string scheme = U.secure ? "https:" : "http:";
+  if (loc.find("://") != std::string::npos) {
+    return loc;
+  }
+  if (loc.compare(0, 2, "//") == 0) {
+    return scheme + loc;
+  }
+  std::string base = scheme + "//" + U.authority;
+  if (!loc.empty() && loc[0] == '/') {
+    return base + loc;
+  }
+  std::string dir = U.target.substr(0, U.target.find('?'));
+  dir = dir.substr(0, dir.rfind('/') + 1);
+  return base + dir + loc;
+}
+
+// Read a line (without its end) / n bytes / everything up to the end
+static bool httpLine(Conn *C, std::string &line) {
+  return receive(C, [&](std::string &in, bool ended, std::string &error) {
+           size_t j = in.find('\n');
+           if (j == std::string::npos) {
+             if (in.size() > MaxHead) {
+               error = "a line of the response is too long";
+             } else if (ended) {
+               error = "the connection ended in the middle of the response";
+             }
+             return false;
+           }
+           line = in.substr(0, j > 0 && in[j - 1] == '\r' ? j - 1 : j);
+           in.erase(0, j + 1);
+           return true;
+         }) != 0;
+}
+static bool httpBytes(Conn *C, size_t n, std::string &out) {
+  return receive(C, [&](std::string &in, bool ended, std::string &error) {
+           if (in.size() < n) {
+             if (ended) {
+               error = "the connection ended in the middle of the body";
+             }
+             return false;
+           }
+           out.append(in, 0, n);
+           in.erase(0, n);
+           return true;
+         }) != 0;
+}
+static bool httpRest(Conn *C, std::string &out) {
+  return receive(C, [&](std::string &in, bool ended, std::string &error) {
+           out += in;
+           in.clear();
+           if (out.size() > MaxMessage) {
+             error = "the body is too long";
+             return false;
+           }
+           return ended;
+         }) != 0;
+}
+
+struct HttpReply {
+  int64_t status = 0;
+  std::vector<std::pair<std::string, std::string>> headers; // names in lower case
+  std::string body;
+  std::string header(const std::string &name) const {
+    for (auto &h : headers) {
+      if (h.first == name) {
+        return h.second;
+      }
+    }
+    return "";
+  }
+};
+
+// One exchange on the connection C; false: io_error has been set
+static bool httpExchange(Conn *C, const std::string &method, const std::string &request, HttpReply &R) {
+  if (!sendAll(C, request)) {
+    return false;
+  }
+  std::string line;
+  do { // a 1xx response comes before the real one
+    R.headers.clear();
+    if (!httpLine(C, line)) {
+      return false;
+    }
+    if (line.compare(0, 5, "HTTP/") != 0 || line.size() < 12 || !isdigit((unsigned char)line[9])) {
+      ioFail("not an HTTP response: " + line.substr(0, 80));
+      return false;
+    }
+    R.status = atoi(line.c_str() + 9);
+    size_t total = 0;
+    while (httpLine(C, line) && !line.empty()) {
+      if ((total += line.size()) > MaxHead) {
+        ioFail("the headers of the response are too long");
+        return false;
+      }
+      size_t c = line.find(':');
+      if (c == std::string::npos) {
+        continue;
+      }
+      std::string v = line.substr(c + 1);
+      size_t b = v.find_first_not_of(" \t"), e = v.find_last_not_of(" \t");
+      R.headers.emplace_back(lowered(line.substr(0, c)), b == std::string::npos ? "" : v.substr(b, e - b + 1));
+    }
+    if (!line.empty()) {
+      return false;
+    }
+  } while (R.status >= 100 && R.status < 200);
+  if (method == "HEAD" || R.status == 204 || R.status == 304) {
+    return true;
+  }
+  if (lowered(R.header("transfer-encoding")).find("chunked") != std::string::npos) {
+    for (;;) {
+      if (!httpLine(C, line)) {
+        return false;
+      }
+      char *end;
+      unsigned long long n = strtoull(line.c_str(), &end, 16);
+      if (end == line.c_str()) {
+        ioFail("a bad chunk in the response: " + line.substr(0, 40));
+        return false;
+      }
+      if (n == 0) {
+        while (httpLine(C, line) && !line.empty()) { // the trailer
+        }
+        return line.empty();
+      }
+      if (R.body.size() + n > MaxMessage) {
+        ioFail("the body is too long");
+        return false;
+      }
+      std::string crlf;
+      if (!httpBytes(C, (size_t)n, R.body) || !httpLine(C, crlf)) {
+        return false;
+      }
+    }
+  }
+  std::string length = R.header("content-length");
+  if (!length.empty()) {
+    unsigned long long n = strtoull(length.c_str(), nullptr, 10);
+    if (n > MaxMessage) {
+      ioFail("the body is too long");
+      return false;
+    }
+    return httpBytes(C, (size_t)n, R.body);
+  }
+  return httpRest(C, R.body);
+}
+
+static bool isToken(const std::string &s) {
+  if (s.empty()) {
+    return false;
+  }
+  for (unsigned char c : s) {
+    if (c <= ' ' || c >= 127 || strchr("()<>@,;:\\\"/[]?={}", c)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// http_exchange Method Url Headers Body Ca Redirects Status RHeaders RBody
+// Ca: a file of certificates to trust for https, or "" for the system's.
+// Redirects: how many redirections to follow at most.
+extern "C" int32_t doxa_http(doxaTerm **a) {
+  std::string method = strArg(a[0]), url = strArg(a[1]), body = strArg(a[3]), ca = strArg(a[4]), error;
+  int64_t redirects = intArg(a[5]);
+  doxaVec hs;
+  if (!listToVector(a[2], hs)) {
+    doxa_fatal("http: the headers are not a list");
+  }
+  std::vector<std::pair<std::string, std::string>> headers;
+  for (doxaTerm *h : hs) {
+    h = deref(h);
+    if (h->tag != T_STRUCT || h->arity != 2) {
+      doxa_fatal("http: a header is not a pair");
+    }
+    std::string n = strArg(h->args[0]), v = strArg(h->args[1]);
+    if (!isToken(n) || v.find_first_of("\r\n") != std::string::npos) {
+      return ioFail("http: not a header: " + n);
+    }
+    headers.emplace_back(n, v);
+  }
+  if (!isToken(method)) {
+    return ioFail("http: not a method: " + method);
+  }
+  HttpReply R;
+  for (int64_t hop = 0;; ++hop) {
+    Url U;
+    if (!parseUrl(url, U, error)) {
+      return ioFail("http: " + error);
+    }
+    bool has[3] = {false, false, false}; // user-agent, accept, content-length
+    std::string req = method + " " + U.target + " HTTP/1.1\r\nHost: " + U.authority + "\r\n";
+    for (auto &h : headers) {
+      std::string n = lowered(h.first);
+      has[0] |= n == "user-agent";
+      has[1] |= n == "accept";
+      has[2] |= n == "content-length";
+      if (n != "host" && n != "connection") {
+        req += h.first + ": " + h.second + "\r\n";
+      }
+    }
+    req += has[0] ? "" : "User-Agent: doxa\r\n";
+    req += has[1] ? "" : "Accept: */*\r\n";
+    if (!has[2] && (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH")) {
+      req += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+    }
+    req += "Connection: close\r\n\r\n" + body;
+
+    doxaTerm *S = U.secure ? openTls(ca, U.host, U.port, error) : nullptr;
+    if (!U.secure) {
+      int fd = dial(U.host, U.port, error);
+      S = fd < 0 ? nullptr : newSocket(fd, HD_SOCKET);
+    }
+    if (!S) {
+      return ioFail("http: " + url + ": " + error);
+    }
+    Conn *C = (Conn *)S->name;
+    R = HttpReply();
+    bool ok = httpExchange(C, method, req, R);
+    closeConn(C);
+    if (!ok) {
+      std::string &e = ioError();
+      e = "http: " + url + ": " + e;
+      return 0;
+    }
+    std::string loc = R.header("location");
+    bool moved = R.status == 301 || R.status == 302 || R.status == 303 || R.status == 307 || R.status == 308;
+    if (!moved || loc.empty() || hop >= redirects) {
+      break;
+    }
+    std::string next = resolveUrl(U, loc);
+    Url N;
+    if (parseUrl(next, N, error) && lowered(N.host) != lowered(U.host)) {
+      // credentials are not sent to another host
+      std::vector<std::pair<std::string, std::string>> kept;
+      for (auto &h : headers) {
+        std::string n = lowered(h.first);
+        if (n != "authorization" && n != "cookie") {
+          kept.push_back(h);
+        }
+      }
+      headers.swap(kept);
+    }
+    if (R.status == 303 || ((R.status == 301 || R.status == 302) && method != "GET" && method != "HEAD")) {
+      method = method == "HEAD" ? "HEAD" : "GET";
+      body.clear();
+      std::vector<std::pair<std::string, std::string>> kept;
+      for (auto &h : headers) {
+        std::string n = lowered(h.first);
+        if (n != "content-type" && n != "content-length") {
+          kept.push_back(h);
+        }
+      }
+      headers.swap(kept);
+    }
+    url = next;
+  }
+  if (R.body.find('\0') != std::string::npos) {
+    return ioFail("http: " + url + ": the body is not text (it holds a null byte)");
+  }
+  doxaVec xs;
+  for (auto &h : R.headers) {
+    doxaTerm *p[2];
+    p[0] = stringTerm(h.first);
+    p[1] = stringTerm(h.second);
+    xs.push_back(doxa_struct("pr", 0, 2, p));
+  }
+  doxaTerm *list = doxa_list(xs);
+  doxaTerm *bodyTerm = stringTerm(R.body);
+  return doxa_unify(a[6], doxa_int(R.status)) && doxa_unify(a[7], list) && doxa_unify(a[8], bodyTerm);
+}
+
+// io_fail Msg: fails, and io_error then gives Msg
+extern "C" int32_t doxa_io_fail(doxaTerm **a) { return ioFail(strArg(a[0])); }
