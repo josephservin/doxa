@@ -5,6 +5,8 @@
 doxac/build/
 atkinson/build/
 case_study/*/build/
+case_study/earthquake/hq/node_modules/
+case_study/earthquake/hq/earthquake_hq
 proofs/.lake/
 build_logs/
 *.dSYM/

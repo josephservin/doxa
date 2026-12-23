@@ -24,7 +24,7 @@
 -- Two missions are run: a calm one, and one with poison in the water and an
 -- aftershock, in which the coordinator breaks a norm knowingly.
 module earthquake.
-accumulate lists, kelsen.
+accumulate lists, kelsen, json.
 
 -- ===========================================================================
 -- The facts (the fluents FL of Appendix A)
@@ -201,8 +201,9 @@ show_plan(Why, outcome(P, Rs, Bs, U)) :-
 type mission  talk -> lorder fact -> list crew -> list crew -> int -> int -> conduct fact -> list string ->
               conduct fact -> o.
 mission(Talk, O, Crews, Sensors, T, H, C, Expected, Cf) :-
-    if (T > H) then (printf("  the mission's time is over\n", []), Cf = C)
+    if (T > H) then (printf("  the mission's time is over\n", []), trace([pr("ev", jstr("end")), pr("t", jint(T)), pr("why", jstr("time"))]), Cf = C)
     else (
+        snapshot("state", O, Crews, T, C),
         -- 1. what the sensors have detected (events nobody ordered)
         map(X\ E\ sigma N\ sigma As\ sigma In\ sigma R\ sigma Ds\
                 (X = crew(N, As, In), new_channel(R), In ! tick(T, R), R ? Ds,
@@ -216,25 +217,39 @@ mission(Talk, O, Crews, Sensors, T, H, C, Expected, Cf) :-
             map(X\ N\ sigma As\ sigma In\ X = crew(N, As, In), Os, Told),
             printf("  %d. %-9s reports %s, an event nobody ordered; the coordinator tells %s\n",
                    [i(T), s(S), s(A), s(if (Told = []) then "nobody" else join(", ", Told))]),
+            jeffects(Es, JE), jstrs(Told, JT),
+            trace([pr("ev", jstr("event")), pr("t", jint(T)), pr("crew", jstr(S)), pr("action", jstr(A)),
+                   pr("effects", JE), pr("told", JT)]),
             did(A, C, C1),
             mission(Talk, O, Crews, Sensors, T + 1, H, C1, [], Cf)
         -- 2. otherwise, plan the rest of the mission, and order its first step
         ; choose_after(O, C, H - T + 1, Plan) ->
             Plan = outcome(P, _, _, _),
-            ( P = [] -> printf("  %d. nothing more is worth doing\n", [i(T)]), show_plan("plan", Plan), Cf = C
+            jplan(Plan, JPlan),
+            (if (P = Expected) then New = jfalse else New = jtrue),
+            trace([pr("ev", jstr("plan")), pr("t", jint(T)), pr("new", New) | JPlan]),
+            ( P = [] -> printf("  %d. nothing more is worth doing\n", [i(T)]), show_plan("plan", Plan),
+                        trace([pr("ev", jstr("end")), pr("t", jint(T)), pr("why", jstr("nothing"))]), Cf = C
             ; P = [A | Rest],
               (if (not(P = Expected)) then (printf("  %d. the coordinator plans\n", [i(T)]), show_plan("plan", Plan))
                else true),
               crew_for(A, Crews, crew(N, _, In)),
               (if (Talk = talk) then others(N, Crews, Os) else Os = []),
+              map(X\ Nm\ sigma As\ sigma I\ X = crew(Nm, As, I), Os, OsN), jstrs(OsN, JOs),
+              trace([pr("ev", jstr("order")), pr("t", jint(T)), pr("crew", jstr(N)), pr("action", jstr(A)), pr("others", JOs)]),
               new_channel(R), In ! order(A, Os, R), R ? Answer,
               ( Answer = done(_, _, Told) ->
                   printf("  %d. %-9s does %s, and tells %s\n",
                          [i(T), s(N), s(A), s(if (Told = []) then "nobody" else join(", ", Told))]),
+                  now_agent(C, KN), effects_of(KN, A, Es), jeffects(Es, JE), jstrs(Told, JT),
+                  trace([pr("ev", jstr("done")), pr("t", jint(T)), pr("crew", jstr(N)), pr("action", jstr(A)),
+                         pr("effects", JE), pr("told", JT)]),
                   did(A, C, C1), mission(Talk, O, Crews, Sensors, T + 1, H, C1, Rest, Cf)
               ; printf("  %d. %-9s refuses %s: it does not believe it can\n", [i(T), s(N), s(A)]),
+                trace([pr("ev", jstr("refused")), pr("t", jint(T)), pr("crew", jstr(N)), pr("action", jstr(A))]),
                 mission(Talk, O, Crews, Sensors, T + 1, H, C, [], Cf) ) )
-        ; printf("  %d. no plan reaches a goal\n", [i(T)]), Cf = C ) ).
+        ; printf("  %d. no plan reaches a goal\n", [i(T)]),
+          trace([pr("ev", jstr("end")), pr("t", jint(T)), pr("why", jstr("noplan"))]), Cf = C ) ).
 
 -- agree(K0, K, Crews): does every crew know what the mission has changed? The
 -- facts whose certainty differs between K0 (the coordinator at the beginning) and
@@ -260,6 +275,10 @@ type run  string -> talk -> int -> list (pair int string) -> o.
 run(Title, Talk, H, Script) :-
     printf("\n=== %s: %d steps\n", [s(Title), i(H)]),
     disaster(O), coordinator(K0),
+    TalkS = term_to_string(Talk),
+    map(X\ J\ sigma St\ sigma Ac\ (X = pr(St, Ac), J = jobj([pr("t", jint(St)), pr("action", jstr(Ac))])), Script, JSc),
+    trace([pr("ev", jstr("run")), pr("title", jstr(Title)), pr("talk", jstr(TalkS)), pr("steps", jint(H)), pr("script", jarr(JSc))]),
+    trace_setup(O, K0),
     seismic(S), lab(L), medics(M), engineers(E), utility(U), authority(Au),
     nu is\ nu il\ nu im\ nu ie\ nu iu\ nu ia\ (
         serve_agent(Msg\ K\ K1\ (sensing(Script, Msg, K, K1) ; seismic_handle(Msg, K, K1)), S, is),
@@ -277,12 +296,17 @@ run(Title, Talk, H, Script) :-
             Crews0, Crews),
         all(X\ sigma N\ sigma Ns\ sigma In\ (X = crew(N, Ns, In), printf("  %-9s can %s\n", [s(N), s(join(", ", Ns))])),
             Crews),
+        map(X\ J\ sigma N\ sigma Ns\ sigma In\ sigma JNs\ (X = crew(N, Ns, In), jstrs(Ns, JNs), J = jobj([pr("name", jstr(N)), pr("actions", JNs)])),
+            Crews, JCrews),
+        trace([pr("ev", jstr("crews")), pr("crews", jarr(JCrews))]),
         learn(Crews, K0, K),
         filter(X\ sigma N\ sigma Ns\ sigma In\ (X = crew(N, Ns, In), memb(N, ["seismic", "lab"])), Crews, Sensors),
         mission(Talk, O, Crews, Sensors, 1, H, conduct(K, []), [], C),
         C = conduct(_, Done),
         printf("  the mission's conduct: [%s]\n", [s(join(", ", Done))]),
         weigh_after(O, conduct(K, []), Done, Out), show_plan("weighed", Out),
+        snapshot("final", O, Crews, H + 1, C),
+        jplan(Out, JOut), trace([pr("ev", jstr("weighed")) | JOut]),
         printf("  what each crew believes at the end:\n", []),
         now_agent(C, KF), agree(K, KF, Crews),
         -- Part 3. the law
@@ -291,10 +315,14 @@ run(Title, Talk, H, Script) :-
         printf("  the authority finds due: [%s]\n", [s(join(", ", Xs))]),
         ask(ia, AuF), authority_order(OA), agent_name(AuF, AuN), world(Au, AW),
         sanctions(OA, [C], OA1, _),
-        (if (Dues = []) then true
+        map(D\ J\ sigma S\ sigma Ag\ sigma N\ (D = due(S, Ag, N), J = jobj([pr("sanction", jstr(S)), pr("offender", jstr(Ag)), pr("norm", jstr(N))])),
+            Dues, JDues),
+        (if (Dues = []) then trace([pr("ev", jstr("judge")), pr("dues", jarr(JDues)), pr("applied", jarr([])), pr("left", jarr([]))])
          else (map(D\ S\ sigma Ag\ sigma N\ D = due(S, Ag, N), Dues, Ss),
                outstanding(OA1, AuN, AW, Ss, Left),
-               printf("  the authority applies [%s]; still to do: [%s]\n", [s(join(", ", Ss)), s(join(", ", Left))])))).
+               printf("  the authority applies [%s]; still to do: [%s]\n", [s(join(", ", Ss)), s(join(", ", Left))]),
+               jstrs(Ss, JSs), jstrs(Left, JLeft),
+               trace([pr("ev", jstr("judge")), pr("dues", jarr(JDues)), pr("applied", JSs), pr("left", JLeft)])))).
 
 -- ===========================================================================
 -- Part 1, run: the paper's plans
@@ -332,8 +360,75 @@ paper :-
 
 type main o.
 main :-
+    ( tracing(F) -> write_file(F, "") ; true ),
     paper,
     print("\n=== Part 2 and 3. The crews, the coordinator and the authority\n"),
     run("A calm mission", talk, 6, []),
     run("Poison in the water, then an aftershock", talk, 7, [pr(2, "detect_poison"), pr(4, "detect_shock")]),
     run("The calm mission, but no crew is told anything", silent, 6, []).
+
+-- ===========================================================================
+-- The trace for the headquarters (hq/): one JSON object a line, appended to the
+-- file that EARTHQUAKE_TRACE names. Without it nothing is traced, and the
+-- printed output is the same either way. Only the coordinator's process writes,
+-- so the order of the lines does not depend on the schedule.
+
+type tracing  string -> o.
+tracing(F) :- getenv("EARTHQUAKE_TRACE", F).
+
+type trace  list (pair string json) -> o.
+trace(Ms) :- ( tracing(F) -> json_to_string(jobj(Ms), T), append_file(F, T ^ "\n") ; true ).
+
+type jstrs  list string -> json -> o.
+jstrs(Ss, jarr(Js)) :- map(S\ J\ J = jstr(S), Ss, Js).
+
+type jworld  list (belief fact) -> json -> o.
+jworld(W, jobj(Ms)) :- map(B\ M\ sigma P\ sigma C\ sigma N\ (B = belief(P, C), N = term_to_string(P), M = pr(N, jreal(C))), W, Ms).
+
+type jeffects  list (effect fact) -> json -> o.
+jeffects(Es, jarr(Js)) :-
+    map(E\ J\ sigma P\ sigma C\ sigma N\ (E = effect(P, C), N = term_to_string(P), J = jobj([pr("fact", jstr(N)), pr("cert", jreal(C))])),
+        Es, Js).
+
+type jinstance  instance -> json -> o.
+jinstance(instance(N, M, A, F, U, S), J) :-
+    Ms = term_to_string(M), Ss = term_to_string(S),
+    (U = due_at(X) -> JU = jint(X) ; JU = jnull),
+    J = jobj([pr("norm", jstr(N)), pr("modality", jstr(Ms)), pr("action", jstr(A)), pr("from", jint(F)),
+              pr("until", JU), pr("status", jstr(Ss))]).
+
+type jplan  outcome -> list (pair string json) -> o.
+jplan(outcome(P, Rs, Bs, U), [pr("plan", JP), pr("utility", jint(U)), pr("reaches", JR), pr("breaks", jarr(JB))]) :-
+    jstrs(P, JP), jstrs(Rs, JR),
+    map(B\ X\ sigma N\ sigma T\ (B = pr(N, T), X = jobj([pr("norm", jstr(N)), pr("times", jint(T))])), Bs, JB).
+
+-- snapshot(Ev, O, Crews, T, C): what the coordinator and every crew believe at
+-- step T after the conduct C, and how the norms with a deadline stand
+type snapshot  string -> lorder fact -> list crew -> int -> conduct fact -> o.
+snapshot(Ev, O, Crews, T, C) :-
+    ( tracing(_) ->
+        C = conduct(K0, Done), agent_name(K0, Ag), world(K0, W0), now_agent(C, K), world(K, W),
+        instances(O, Ag, W0, Done, Is), map(I\ J\ jinstance(I, J), Is, Js),
+        outstanding(O, Ag, W0, Done, Out), broken(O, Ag, W0, Done, Brk),
+        map(X\ M\ sigma N\ sigma As\ sigma In\ sigma KC\ sigma WC\ sigma JW\
+                (X = crew(N, As, In), ask(In, KC), world(KC, WC), jworld(WC, JW), M = pr(N, JW)),
+            Crews, Cs),
+        jstrs(Done, JD), jworld(W, JK), jstrs(Out, JO), jstrs(Brk, JBk),
+        trace([pr("ev", jstr(Ev)), pr("t", jint(T)), pr("done", JD), pr("coordinator", JK),
+               pr("crews", jobj(Cs)), pr("norms", jarr(Js)), pr("outstanding", JO), pr("broken", JBk)])
+    ; true ).
+
+-- the norms and the goals, as the coordinator knows them
+type trace_setup  lorder fact -> agent fact -> o.
+trace_setup(O, K) :-
+    norms_of(O, Ns),
+    map(X\ J\ sigma Id\ sigma M\ sigma Tg\ sigma Cost\ sigma Ms\ sigma Ts\
+            (X = norm(Id, _, _, M, Tg, _, Cost), Ms = term_to_string(M), Ts = term_to_string(Tg),
+             J = jobj([pr("id", jstr(Id)), pr("modality", jstr(Ms)), pr("target", jstr(Ts)), pr("cost", jint(Cost))])),
+        Ns, JNs),
+    K = agent(_, _, _, Ds, _, _, _),
+    map(D\ J\ sigma N\ sigma F\ sigma V\ sigma Fs\
+            (D = desire(N, F, _, V), Fs = term_to_string(F),
+             J = jobj([pr("name", jstr(N)), pr("when", jstr(Fs)), pr("worth", jint(V))])),
+        Ds, JDs),
+    trace([pr("ev", jstr("setup")), pr("norms", jarr(JNs)), pr("goals", jarr(JDs))]).

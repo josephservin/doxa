@@ -7,6 +7,8 @@
 #                       2. that every comparison with the paper is "ok";
 #                       3. that the output is the same however the processes
 #                          are scheduled (8 workers, short quanta)
+#                       4. that the trace for the headquarters (hq/) is the same
+#                          under both schedules
 #   ./run.sh --update   rewrite expected/earthquake.out
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -37,6 +39,11 @@ check paper "$OUT/none.out" "$OUT/differs.out"
 # The same output under other schedules
 "$OUT/earthquake" --workers 8 --quantum 50 > "$OUT/earthquake-schedule.out" 2>&1
 check schedule expected/earthquake.out "$OUT/earthquake-schedule.out"
+
+# The trace for the headquarters, under both schedules
+EARTHQUAKE_TRACE="$OUT/trace.jsonl" "$OUT/earthquake" > /dev/null 2>&1
+EARTHQUAKE_TRACE="$OUT/trace-schedule.jsonl" "$OUT/earthquake" --workers 8 --quantum 50 > /dev/null 2>&1
+check trace "$OUT/trace.jsonl" "$OUT/trace-schedule.jsonl"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
