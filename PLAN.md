@@ -461,10 +461,36 @@ compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
 normative, epistemic, and doxastic libraries). To be practical for everyday
 general-purpose use, these gaps must be addressed:
 
-1. **Ecosystem and package manager:** no dependency manager, registry, or
-   ready-made libraries for common needs (an HTTP server, SQL/databases,
-   regex, compression, crypto, web UIs). An HTTP client exists (module `http`,
-   reference §14.5).
+1. **Ecosystem and package manager:** the Cargo-model CLI is now **self-hosted
+   in Doxa itself** ([doxac/tools/doxa_cli.doxa](doxac/tools/doxa_cli.doxa),
+   compiled to native binary `doxac/build/doxa`, using the new pure-Doxa
+   [doxac/lib/toml.doxa](doxac/lib/toml.doxa) and runtime OS/process/SHA-256
+   builtins in `doxac/runtime/builtins.cpp` and `doxac/lib/builtin.doxa`). It
+   provides `new [--lib]`, `build`, `run`, `test [--update]`, `check`, `add`,
+   `remove`, `fetch`, `update`, `tree`, `doxa.toml` (with legacy `doxa.project`
+   fallback), deterministic `doxa.lock` with SHA-256 tamper checking, a SemVer
+   backtracking transitive resolver, and a global `$DOXA_HOME` git cache.
+   (The Python prototype remains at [doxac/tools/doxa](doxac/tools/doxa).)
+   Still needed: a sparse HTTP index/registry later, plus ready-made libraries
+   (an HTTP server, SQL/databases, regex, compression, crypto, web UIs). An
+   HTTP client exists (module `http`, reference §14.5).
+
+   *To look at for the `doxa` manager:*
+   - **Vocabulary & naming (checked 2026-12-24):** `doxeme` (unit/package, like
+     Rust's crate), `syndoxa` (full composed program, or plain *program*), and
+     `paradox` (conflict/error when doxemes contradict). `doxeme` and `syndoxa`
+     are free on GitHub/npm/PyPI/domains; `endoxa` is taken on PyPI (an AI
+     belief-revision library), and `Doxa` itself is crowded (`mirror-shades/doxa`
+     Zig tetralemma language, `Doxahq/doxa`, `doxa-cli`/`doxa-ai`/`doxapy` on
+     PyPI, `doxa.dev`/`doxa.so`). `Edoxa` and `Doxalang` are both clean.
+   - **Explicit assumptions & `paradox` checking on composition:** let each
+     doxeme (in `doxa.toml` under `[assumes]` and/or in source syntax) declare
+     its assumptions, e.g. `assumes currency = MXN`, `assumes tax = 0.16`.
+     Before composing doxemes into a `syndoxa`, `doxa_cli.doxa` checks that all
+     assumptions agree and rejects contradictions (e.g. `currency = MXN` vs.
+     `currency = USD`) with a `paradox` error. Same principle across layers:
+     package composition (`doxa_cli.doxa`), norm antinomies (`kelsen.doxa`),
+     and belief consistency (`doxalogos.doxa`).
 2. **Packaging and portability:** `make dist` already makes a package with LLVM
    inside `doxac`, which needs only the system's C++ compiler, and
    `Formula/doxa.rb` installs with Homebrew (`--HEAD`). Remaining: a tagged

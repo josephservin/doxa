@@ -1,184 +1,1010 @@
-#!/bin/sh
-# doxa -- projects: create, build, run, test, and use packages.
-#
-# A project is a directory with a file doxa.project:
-#
-#   name     hello
-#   main     src/hello.doxa
-#   require  https://example.org/shapes.git 3f2a91c...   # URL, commit
-#
-# Its modules are in src/ and its tests in tests/: a test is a program; its
-# output is compared with tests/NAME.out. A package is a project whose modules
-# others use; it is fetched with git into deps/, at exactly that commit.
-set -e
-PROJECT=doxa.project
+#!/usr/bin/env python3
+"""doxa -- Cargo-model project builder and package manager for Doxa.
 
-die() { echo "doxa: $*" >&2; exit 1; }
+Manifest: doxa.toml (also reads legacy doxa.project if present)
+Lockfile: doxa.lock (committed to git for reproducible builds)
+Cache:    $DOXA_HOME (default ~/.doxa): cache/git and checkouts/
 
-usage() {
-  cat <<'U'
-usage: doxa new NAME            make a project in the directory NAME
-       doxa build [options]     compile it (options go to doxac, e.g. -g)
-       doxa run [arguments]     compile and run it
-       doxa test                run the programs in tests/
-       doxa test --update       ... and take their output as the right one
-       doxa add URL [REVISION]  use a package, at that revision or the latest
-       doxa fetch               get the packages again (after a checkout)
-       doxa check               report the errors of every module
-The compiler is $DOXAC, or doxac next to this script or on the PATH. build/ and
-deps/ can be deleted at any time.
-U
-}
+Commands:
+  doxa new <name> [--lib]          create a new project or library package
+  doxa build [doxac options...]    resolve, fetch, and compile the project
+  doxa run [args...]               build and execute the project binary
+  doxa test [--update]             compile and run tests/*.doxa vs tests/*.out
+  doxa check                       type-check every module in src/*.doxa
+  doxa add <target> [options]      add a dependency and update doxa.toml/lock
+  doxa remove <name>               remove a dependency and update lockfile
+  doxa fetch                       fetch all locked dependencies into cache
+  doxa update                      re-resolve dependencies to latest matching
+  doxa tree                        display the resolved dependency graph
+  doxa fmt                         placeholder for future formatter
+  doxa doc                         placeholder for future doc generator
+"""
+from __future__ import annotations
 
-compiler() {
-  [ -n "$DOXAC" ] && return
-  here=$(cd "$(dirname "$0")" && pwd)
-  for c in "$here/doxac" "$here/../build/doxac"; do
-    [ -x "$c" ] && { DOXAC=$c; return; }
-  done
-  DOXAC=$(command -v doxac) || die "doxac not found; set DOXAC"
-}
+import hashlib
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from typing import Optional
 
-enter() { # go to the root of the project
-  while [ ! -f $PROJECT ]; do
-    [ "$(pwd)" = / ] && die "no $PROJECT here or above"
-    cd ..
-  done
-  name=$(field name); main=$(field main)
-  [ -n "$name" ] || die "$PROJECT has no name"
-}
-field() { sed -n "s/^$1[[:space:]][[:space:]]*//p" $PROJECT | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' | head -1; }
-requirements() { sed -n 's/^require[[:space:]][[:space:]]*//p' "$1" | sed 's/[[:space:]]#.*$//'; }
-package() { # the directory name of a URL
-  p=$(basename "$1" .git)
-  case $p in ''|.*|*[!A-Za-z0-9._-]*) die "not a package URL: $1" ;; esac
-  echo "$p"
-}
+MANIFEST = "doxa.toml"
+LEGACY_MANIFEST = "doxa.project"
+LOCKFILE = "doxa.lock"
+LOCK_VERSION = 1
 
-get() { # URL COMMIT: deps/NAME at exactly that commit
-  case $1 in -*) die "not a package URL: $1" ;; esac
-  case $2 in ''|*[!0-9a-f]*) die "$1: not a commit: '$2'" ;; esac
-  d=deps/$(package "$1")
-  if [ -d "$d/.git" ]; then
-    [ "$(git -C "$d" remote get-url origin)" = "$1" ] || die "two packages are called $(package "$1")"
-  else
-    echo "fetching $1"
-    git clone -q --no-checkout -- "$1" "$d"
-  fi
-  if [ "$(git -C "$d" rev-parse -q --verify HEAD 2>/dev/null)" != "$2" ] || [ ! -f "$d/$PROJECT" ]; then
-    git -C "$d" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$d" fetch -q origin
-    git -C "$d" checkout -q --detach "$2" || die "$1 has no commit $2"
-  fi
-}
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+SEMVER_RE = re.compile(
+    r"^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+)
+CLAUSE_RE = re.compile(r"^(\^|~|>=|<=|>|<|=)?\s*(.+)$")
 
-fetch() { # the packages of this project, and the packages that those use
-  mkdir -p deps build
-  seen=build/packages; : > $seen
-  todo=build/todo; requirements $PROJECT > $todo
-  while [ -s $todo ]; do
-    read -r url commit < $todo
-    sed 1d $todo > $todo.2; mv $todo.2 $todo
-    old=$(awk -v u="$url" '$1 == u { print $2 }' $seen)
-    if [ -n "$old" ]; then
-      [ "$old" = "$commit" ] || echo "doxa: $url is wanted at $old and at $commit; using $old" >&2
-      continue
-    fi
-    get "$url" "$commit"
-    echo "$url $commit" >> $seen
-    f=deps/$(package "$url")/$PROJECT
-    if [ -f "$f" ]; then requirements "$f" >> $todo; fi
-  done
-}
 
-includes() { # -I options, one word per line
-  echo -I; echo src
-  for d in deps/*/src; do
-    if [ -d "$d" ]; then echo -I; echo "$d"; fi
-  done
-}
+def die(msg: str, code: int = 1) -> None:
+    print(f"doxa: {msg}", file=sys.stderr)
+    sys.exit(code)
 
-compile() { # SOURCE OUTPUT [options]
-  source=$1; output=$2; shift 2
-  old=$IFS; IFS='
-'
-  set -- $(includes) "$@"
-  IFS=$old
-  "$DOXAC" "$source" -o "$output" "$@"
-}
 
-needed() { if requirements $PROJECT | grep -q .; then fetch; fi; }
+def doxa_home() -> pathlib.Path:
+    env = os.environ.get("DOXA_HOME")
+    if env:
+        return pathlib.Path(env).expanduser()
+    return pathlib.Path.home() / ".doxa"
 
-build() {
-  [ -n "$main" ] || die "$PROJECT names no main module: this is a package"
-  needed
-  mkdir -p build
-  compile "$main" "build/$name" "$@"
-}
 
-cmd=$1; [ $# -gt 0 ] && shift
-case $cmd in
-new)
-  case $1 in ''|[!a-z]*|*[!a-z0-9_]*) die "a name is made of a-z, 0-9 and _, and starts with a letter" ;; esac
-  [ -e "$1" ] && die "$1 exists already"
-  mkdir -p "$1/src" "$1/tests"
-  printf 'name     %s\nmain     src/%s.doxa\n' "$1" "$1" > "$1/$PROJECT"
-  printf 'build/\ndeps/\n' > "$1/.gitignore"
-  printf -- '-- %s\nmodule %s.\n\nmain :- print "Hello from %s.", nl.\n' "$1" "$1" "$1" > "$1/src/$1.doxa"
-  echo "made $1; try: cd $1 && doxa run"
-  ;;
-build) compiler; enter; build "$@" ;;
-run) compiler; enter; build; exec "build/$name" "$@" ;;
-check)
-  compiler; enter; needed
-  mkdir -p build
-  bad=0
-  for f in src/*.doxa; do
-    compile "$f" build/check --check > build/check.out 2>&1 || true
-    if grep -v 'main module must define main' build/check.out; then bad=1; fi
-  done
-  exit $bad
-  ;;
-test)
-  compiler; enter; needed
-  mkdir -p build/tests
-  pass=0; fail=0
-  for f in tests/*.doxa; do
-    [ -e "$f" ] || die "no tests in tests/"
-    t=$(basename "$f" .doxa)
-    if compile "$f" "build/tests/$t" > "build/tests/$t.out" 2>&1; then
-      "build/tests/$t" > "build/tests/$t.out" 2>&1 < /dev/null || echo "exit status $?" >> "build/tests/$t.out"
-    fi
-    if [ "$1" = --update ]; then cp "build/tests/$t.out" "tests/$t.out"; fi
-    if diff -u "tests/$t.out" "build/tests/$t.out"; then
-      pass=$((pass + 1)); echo "ok    $t"
-    else
-      fail=$((fail + 1)); echo "FAIL  $t"
-    fi
-  done
-  echo "$pass passed, $fail failed"
-  [ $fail = 0 ]
-  ;;
-add)
-  url=$1; [ -n "$url" ] || die "which package?"
-  case $url in
-  -*) die "not a package URL: $url" ;;
-  *://*|*@*:*) ;;
-  *) url=$(cd "$url" 2>/dev/null && pwd) || die "no such directory: $1" ;;
-  esac
-  enter
-  d=deps/$(package "$url")
-  mkdir -p deps
-  if [ ! -d "$d/.git" ]; then git clone -q -- "$url" "$d"; else git -C "$d" fetch -q origin; fi
-  rev=${2:-origin/HEAD}
-  commit=$(git -C "$d" rev-parse -q --verify "$rev^{commit}" || git -C "$d" rev-parse -q --verify "origin/$rev^{commit}") ||
-    die "$url has no revision $rev"
-  awk -v u="$url" '!($1 == "require" && $2 == u)' $PROJECT > $PROJECT.new
-  echo "require  $url $commit" >> $PROJECT.new
-  mv $PROJECT.new $PROJECT
-  fetch
-  echo "using $url at $commit"
-  ;;
-fetch) enter; fetch ;;
-''|help|-h|--help) usage ;;
-*) usage >&2; exit 2 ;;
-esac
+# ---------------------------------------------------------------------------
+# SemVer parsing, comparison, and Cargo-style requirement matching
+
+@dataclass(frozen=True, order=True)
+class Version:
+    major: int
+    minor: int
+    patch: int
+    pre: tuple = field(default=(), compare=False)
+
+    def __str__(self) -> str:
+        s = f"{self.major}.{self.minor}.{self.patch}"
+        if self.pre:
+            s += "-" + ".".join(str(p) for p in self.pre)
+        return s
+
+    def _pre_key(self) -> tuple:
+        if not self.pre:
+            return (1, ())  # release > prerelease
+        parts = []
+        for p in self.pre:
+            if isinstance(p, int):
+                parts.append((0, p, ""))
+            else:
+                parts.append((1, 0, str(p)))
+        return (0, tuple(parts))
+
+    def cmp_key(self) -> tuple:
+        return (self.major, self.minor, self.patch, self._pre_key())
+
+
+def parse_version(text: str) -> Optional[Version]:
+    m = SEMVER_RE.match(text.strip())
+    if not m:
+        return None
+    maj, min_, pat = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    pre_raw = m.group(4)
+    pre: tuple = ()
+    if pre_raw:
+        pre = tuple(int(p) if p.isdigit() else p for p in pre_raw.split("."))
+    return Version(maj, min_, pat, pre)
+
+
+def parse_partial(text: str) -> tuple[int, Optional[int], Optional[int]]:
+    t = text.strip().lstrip("v")
+    parts = t.split(".")
+    if not parts or not parts[0].isdigit():
+        die(f"invalid version requirement: '{text}'")
+    maj = int(parts[0])
+    min_ = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else None
+    pat = int(parts[2]) if len(parts) >= 3 and parts[2].isdigit() else None
+    return maj, min_, pat
+
+
+def _matches_clause(ver: Version, clause: str) -> bool:
+    c = clause.strip()
+    if not c or c == "*":
+        return True
+    m = CLAUSE_RE.match(c)
+    if not m:
+        die(f"invalid version requirement clause: '{clause}'")
+    op = m.group(1) or "^"
+    rhs = m.group(2).strip()
+    if rhs == "*":
+        return True
+
+    vkey = ver.cmp_key()
+    exact = parse_version(rhs)
+
+    if op == "=":
+        if exact is None:
+            die(f"invalid exact version: '{rhs}'")
+        return vkey == exact.cmp_key()
+    if op == ">":
+        maj, min_, pat = parse_partial(rhs)
+        target = Version(maj, min_ or 0, pat or 0)
+        return vkey > target.cmp_key()
+    if op == ">=":
+        maj, min_, pat = parse_partial(rhs)
+        target = Version(maj, min_ or 0, pat or 0)
+        return vkey >= target.cmp_key()
+    if op == "<":
+        maj, min_, pat = parse_partial(rhs)
+        target = Version(maj, min_ or 0, pat or 0)
+        return vkey < target.cmp_key()
+    if op == "<=":
+        maj, min_, pat = parse_partial(rhs)
+        target = Version(maj, min_ or 0, pat or 0)
+        return vkey <= target.cmp_key()
+    if op == "~":
+        maj, min_, pat = parse_partial(rhs)
+        low = Version(maj, min_ or 0, pat or 0)
+        if min_ is None:
+            high = Version(maj + 1, 0, 0)
+        else:
+            high = Version(maj, min_ + 1, 0)
+        return low.cmp_key() <= vkey < high.cmp_key()
+    # op == "^" (Cargo caret compatibility)
+    maj, min_, pat = parse_partial(rhs)
+    low = Version(maj, min_ or 0, pat or 0)
+    if maj > 0:
+        high = Version(maj + 1, 0, 0)
+    elif min_ is not None and min_ > 0:
+        high = Version(0, min_ + 1, 0)
+    elif pat is not None:
+        high = Version(0, 0, pat + 1)
+    elif min_ is not None:
+        high = Version(0, 1, 0)
+    else:
+        high = Version(1, 0, 0)
+    return low.cmp_key() <= vkey < high.cmp_key()
+
+
+def matches_req(ver: Version, req: str) -> bool:
+    if not req or req.strip() == "*":
+        return True
+    return all(_matches_clause(ver, part) for part in req.split(","))
+
+
+# ---------------------------------------------------------------------------
+# TOML writer (minimal, deterministic, zero third-party deps)
+
+def _toml_str(s: str) -> str:
+    esc = s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return f'"{esc}"'
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, str):
+        return _toml_str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    if isinstance(v, dict):
+        items = ", ".join(f"{k} = {_toml_value(val)}" for k, val in v.items())
+        return "{ " + items + " }"
+    raise TypeError(f"unsupported TOML value: {type(v)}")
+
+
+def write_manifest(path: pathlib.Path, data: dict) -> None:
+    lines: list[str] = []
+    pkg = data.get("package", {})
+    lines.append("[package]")
+    for k in ("name", "version", "main"):
+        if k in pkg and pkg[k] is not None:
+            lines.append(f"{k} = {_toml_value(pkg[k])}")
+    for k, v in pkg.items():
+        if k not in ("name", "version", "main"):
+            lines.append(f"{k} = {_toml_value(v)}")
+    lines.append("")
+
+    deps = data.get("dependencies", {})
+    lines.append("[dependencies]")
+    for dep_name in sorted(deps):
+        spec = deps[dep_name]
+        lines.append(f"{dep_name} = {_toml_value(spec)}")
+
+    build = data.get("build")
+    if build:
+        lines.append("")
+        lines.append("[build]")
+        for k, v in build.items():
+            lines.append(f"{k} = {_toml_value(v)}")
+
+    reg = data.get("registries")
+    if reg:
+        lines.append("")
+        lines.append("[registries]")
+        for k, v in reg.items():
+            lines.append(f"{k} = {_toml_value(v)}")
+
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_lockfile(path: pathlib.Path, packages: list[dict]) -> None:
+    lines = [
+        "# This file is automatically @generated by doxa.",
+        "# It is not intended for manual editing.",
+        f"version = {LOCK_VERSION}",
+    ]
+    for pkg in sorted(packages, key=lambda p: p["name"]):
+        lines.append("")
+        lines.append("[[package]]")
+        lines.append(f"name = {_toml_str(pkg['name'])}")
+        lines.append(f"version = {_toml_str(pkg['version'])}")
+        lines.append(f"source = {_toml_str(pkg['source'])}")
+        if pkg.get("rev"):
+            lines.append(f"rev = {_toml_str(pkg['rev'])}")
+        if pkg.get("checksum"):
+            lines.append(f"checksum = {_toml_str(pkg['checksum'])}")
+        deps = sorted(pkg.get("dependencies", []))
+        lines.append(f"dependencies = {_toml_value(deps)}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Project / manifest loading (supports doxa.toml and legacy doxa.project)
+
+def find_project_root(start: Optional[pathlib.Path] = None) -> pathlib.Path:
+    cur = (start or pathlib.Path.cwd()).resolve()
+    while True:
+        if (cur / MANIFEST).is_file() or (cur / LEGACY_MANIFEST).is_file():
+            return cur
+        if cur.parent == cur:
+            die(f"no {MANIFEST} (or {LEGACY_MANIFEST}) found here or above")
+        cur = cur.parent
+
+
+def _parse_legacy_project(path: pathlib.Path) -> dict:
+    name = None
+    main = None
+    deps: dict = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if parts[0] == "name" and len(parts) >= 2:
+            name = parts[1]
+        elif parts[0] == "main" and len(parts) >= 2:
+            main = parts[1]
+        elif parts[0] == "require" and len(parts) >= 3:
+            url, rev = parts[1], parts[2]
+            dep_name = pkg_name_from_url(url)
+            deps[dep_name] = {"git": url, "rev": rev}
+    if not name:
+        die(f"{path} has no name")
+    pkg: dict = {"name": name, "version": "0.1.0"}
+    if main:
+        pkg["main"] = main
+    return {"package": pkg, "dependencies": deps}
+
+
+def load_manifest(root: pathlib.Path) -> dict:
+    toml_path = root / MANIFEST
+    if toml_path.is_file():
+        data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+        if "package" not in data or "name" not in data["package"]:
+            die(f"{toml_path}: missing [package].name")
+        data["package"].setdefault("version", "0.1.0")
+        data.setdefault("dependencies", {})
+        return data
+    legacy = root / LEGACY_MANIFEST
+    if legacy.is_file():
+        return _parse_legacy_project(legacy)
+    die(f"no {MANIFEST} in {root}")
+    return {}
+
+
+def load_lockfile(root: pathlib.Path) -> Optional[dict[str, dict]]:
+    lf = root / LOCKFILE
+    if not lf.is_file():
+        return None
+    data = tomllib.loads(lf.read_text(encoding="utf-8"))
+    out: dict[str, dict] = {}
+    for pkg in data.get("package", []):
+        out[pkg["name"]] = pkg
+    return out
+
+
+def pkg_name_from_url(url: str) -> str:
+    base = url.rstrip("/").rsplit("/", 1)[-1]
+    if base.endswith(".git"):
+        base = base[:-4]
+    clean = re.sub(r"[^a-z0-9_]", "_", base.lower()).lstrip("0123456789_")
+    return clean or "pkg"
+
+
+# ---------------------------------------------------------------------------
+# Integrity checksum
+
+def compute_checksum(pkg_dir: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    candidates: list[pathlib.Path] = []
+    for fname in (MANIFEST, LEGACY_MANIFEST):
+        p = pkg_dir / fname
+        if p.is_file():
+            candidates.append(p)
+    src = pkg_dir / "src"
+    if src.is_dir():
+        for p in sorted(src.rglob("*")):
+            if p.is_file():
+                candidates.append(p)
+    for p in sorted(candidates, key=lambda x: str(x.relative_to(pkg_dir))):
+        rel = str(p.relative_to(pkg_dir)).replace("\\", "/")
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    return "sha256:" + h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Git cache & checkout helpers
+
+def _git_cache_dir(url: str) -> pathlib.Path:
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+    slug = pkg_name_from_url(url)
+    return doxa_home() / "cache" / "git" / f"{slug}-{digest}"
+
+
+def _checkout_dir(name: str, rev: str) -> pathlib.Path:
+    return doxa_home() / "checkouts" / f"{name}-{rev[:12]}"
+
+
+def _run_git(args: list[str], cwd: Optional[pathlib.Path] = None, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def ensure_git_mirror(url: str, refresh: bool = False) -> pathlib.Path:
+    mirror = _git_cache_dir(url)
+    if not mirror.exists():
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        print(f"    Fetching {url}", file=sys.stderr)
+        res = _run_git(["clone", "--bare", "--quiet", "--", url, str(mirror)], check=False)
+        if res.returncode != 0:
+            die(f"git clone failed for {url}: {res.stderr.strip()}")
+    elif refresh:
+        res = _run_git(["fetch", "--tags", "--force", "--quiet", "origin", "+refs/*:refs/*"], cwd=mirror, check=False)
+        if res.returncode != 0:
+            # fall back to simple fetch (e.g. local path repos)
+            _run_git(["fetch", "--tags", "--quiet", "origin"], cwd=mirror, check=False)
+    return mirror
+
+
+def resolve_git_rev(mirror: pathlib.Path, rev: Optional[str] = None, tag: Optional[str] = None, branch: Optional[str] = None) -> str:
+    candidates = []
+    if rev:
+        candidates.append(f"{rev}^{{commit}}")
+    elif tag:
+        candidates.append(f"refs/tags/{tag}^{{commit}}")
+        candidates.append(f"{tag}^{{commit}}")
+    elif branch:
+        candidates.append(f"refs/heads/{branch}^{{commit}}")
+        candidates.append(f"{branch}^{{commit}}")
+    else:
+        candidates.append("HEAD^{commit}")
+    for ref in candidates:
+        res = _run_git(["rev-parse", "-q", "--verify", ref], cwd=mirror, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    die(f"cannot find revision {rev or tag or branch or 'HEAD'} in {mirror}")
+    return ""
+
+
+def list_git_semver_tags(mirror: pathlib.Path) -> list[tuple[Version, str]]:
+    res = _run_git(["tag", "-l"], cwd=mirror, check=False)
+    out: list[tuple[Version, str]] = []
+    if res.returncode != 0:
+        return out
+    for t in res.stdout.splitlines():
+        v = parse_version(t.strip())
+        if v is None:
+            continue
+        r = _run_git(["rev-parse", "-q", "--verify", f"refs/tags/{t.strip()}^{{commit}}"], cwd=mirror, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            out.append((v, r.stdout.strip()))
+    out.sort(key=lambda pair: pair[0].cmp_key(), reverse=True)
+    return out
+
+
+def checkout_git_commit(name: str, mirror: pathlib.Path, rev: str) -> pathlib.Path:
+    dest = _checkout_dir(name, rev)
+    if dest.is_dir() and (dest / ".doxa-ready").is_file():
+        return dest
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Archive commit cleanly into dest (no .git bloat inside checkout)
+    res = subprocess.run(
+        ["git", "archive", "--format=tar", rev],
+        cwd=str(mirror),
+        capture_output=True,
+    )
+    if res.returncode != 0:
+        die(f"git archive failed for {name}@{rev[:12]}: {res.stderr.decode('utf-8', 'replace').strip()}")
+    dest.mkdir(parents=True, exist_ok=True)
+    tar_res = subprocess.run(
+        ["tar", "-xf", "-"],
+        cwd=str(dest),
+        input=res.stdout,
+        capture_output=True,
+    )
+    if tar_res.returncode != 0:
+        shutil.rmtree(dest, ignore_errors=True)
+        die(f"extract failed for {name}@{rev[:12]}: {tar_res.stderr.decode('utf-8', 'replace').strip()}")
+    (dest / ".doxa-ready").write_text(rev + "\n", encoding="utf-8")
+    return dest
+
+
+# ---------------------------------------------------------------------------
+# Dependency resolution (conflict-aware backtracking over SemVer + git/path)
+
+@dataclass
+class ResolvedPkg:
+    name: str
+    version: Version
+    source: str
+    path: pathlib.Path
+    rev: Optional[str]
+    checksum: Optional[str]
+    deps: list[str]
+
+    def to_lock(self) -> dict:
+        d = {
+            "name": self.name,
+            "version": str(self.version),
+            "source": self.source,
+            "dependencies": sorted(self.deps),
+        }
+        if self.rev:
+            d["rev"] = self.rev
+        if self.checksum:
+            d["checksum"] = self.checksum
+        return d
+
+
+def _normalize_spec(spec) -> dict:
+    if isinstance(spec, str):
+        return {"version": spec}
+    if isinstance(spec, dict):
+        return dict(spec)
+    die(f"invalid dependency specification: {spec!r}")
+    return {}
+
+
+def _candidates_for(name: str, spec: dict, base_dir: pathlib.Path, refresh: bool) -> list[ResolvedPkg]:
+    if "path" in spec:
+        p = (base_dir / spec["path"]).resolve()
+        if not p.is_dir():
+            die(f"dependency '{name}': path not found: {p}")
+        man = load_manifest(p)
+        ver = parse_version(str(man["package"].get("version", "0.1.0"))) or Version(0, 1, 0)
+        req = spec.get("version")
+        if req and not matches_req(ver, req):
+            return []
+        src = f"path+{p}"
+        return [ResolvedPkg(name, ver, src, p, None, None, sorted(man.get("dependencies", {}).keys()))]
+
+    if "git" in spec:
+        url = spec["git"]
+        mirror = ensure_git_mirror(url, refresh=refresh)
+        src = f"git+{url}"
+        if "rev" in spec or "tag" in spec or "branch" in spec:
+            rev = resolve_git_rev(mirror, rev=spec.get("rev"), tag=spec.get("tag"), branch=spec.get("branch"))
+            p = checkout_git_commit(name, mirror, rev)
+            man = load_manifest(p)
+            ver = parse_version(str(man["package"].get("version", "0.1.0"))) or Version(0, 1, 0)
+            req = spec.get("version")
+            if req and not matches_req(ver, req):
+                return []
+            cs = compute_checksum(p)
+            return [ResolvedPkg(name, ver, src, p, rev, cs, sorted(man.get("dependencies", {}).keys()))]
+        # SemVer range over git tags
+        req = spec.get("version", "*")
+        tagged = list_git_semver_tags(mirror)
+        cands: list[ResolvedPkg] = []
+        for ver, rev in tagged:
+            if matches_req(ver, req):
+                p = checkout_git_commit(name, mirror, rev)
+                man = load_manifest(p)
+                cs = compute_checksum(p)
+                cands.append(ResolvedPkg(name, ver, src, p, rev, cs, sorted(man.get("dependencies", {}).keys())))
+        if not cands and not tagged:
+            # No SemVer tags yet: fall back to HEAD commit
+            rev = resolve_git_rev(mirror)
+            p = checkout_git_commit(name, mirror, rev)
+            man = load_manifest(p)
+            ver = parse_version(str(man["package"].get("version", "0.1.0"))) or Version(0, 1, 0)
+            if matches_req(ver, req):
+                cs = compute_checksum(p)
+                cands.append(ResolvedPkg(name, ver, src, p, rev, cs, sorted(man.get("dependencies", {}).keys())))
+        return cands
+
+    die(
+        f"dependency '{name}' specifies version {spec.get('version')!r} with no 'git' or 'path' source "
+        f"(no central registry configured yet; add git = \"...\" or path = \"...\")"
+    )
+    return []
+
+
+def resolve_graph(root: pathlib.Path, manifest: dict, refresh: bool = False) -> dict[str, ResolvedPkg]:
+    """Backtracking dependency resolver enforcing single compatible version per package."""
+    chosen: dict[str, ResolvedPkg] = {}
+    constraints: dict[str, list[tuple[str, dict, pathlib.Path]]] = {}
+
+    def compatible(pkg: ResolvedPkg, spec: dict, base_dir: pathlib.Path) -> bool:
+        if "path" in spec:
+            expected_src = f"path+{(base_dir / spec['path']).resolve()}"
+            if pkg.source != expected_src:
+                return False
+        elif "git" in spec:
+            if pkg.source != f"git+{spec['git']}":
+                return False
+            if "rev" in spec and pkg.rev and not pkg.rev.startswith(spec["rev"]):
+                return False
+        req = spec.get("version")
+        if req and not matches_req(pkg.version, req):
+            return False
+        return True
+
+    def solve(queue: list[tuple[str, str, dict, pathlib.Path]]) -> Optional[dict[str, ResolvedPkg]]:
+        if not queue:
+            return dict(chosen)
+        requester, name, raw_spec, base_dir = queue[0]
+        rest = queue[1:]
+        spec = _normalize_spec(raw_spec)
+        constraints.setdefault(name, []).append((requester, spec, base_dir))
+        try:
+            if name in chosen:
+                if compatible(chosen[name], spec, base_dir):
+                    return solve(rest)
+                return None
+
+            cands = _candidates_for(name, spec, base_dir, refresh=refresh)
+            for cand in cands:
+                # Must satisfy all existing constraints for `name`
+                if not all(compatible(cand, s, bd) for _, s, bd in constraints[name]):
+                    continue
+                chosen[name] = cand
+                cand_man = load_manifest(cand.path)
+                sub_q = [
+                    (f"{name}@{cand.version}", dep_n, dep_s, cand.path)
+                    for dep_n, dep_s in sorted(cand_man.get("dependencies", {}).items())
+                ]
+                res = solve(rest + sub_q)
+                if res is not None:
+                    return res
+                del chosen[name]
+            return None
+        finally:
+            constraints[name].pop()
+
+    initial = [
+        (manifest["package"]["name"], dep_n, dep_s, root)
+        for dep_n, dep_s in sorted(manifest.get("dependencies", {}).items())
+    ]
+    result = solve(initial)
+    if result is None:
+        die("failed to resolve a compatible dependency graph (conflicting version or source requirements)")
+    return result
+
+
+def ensure_fetched(root: pathlib.Path, manifest: dict, force_resolve: bool = False, refresh: bool = False) -> dict[str, ResolvedPkg]:
+    """Use doxa.lock if present and consistent with doxa.toml; otherwise resolve & write it."""
+    deps = manifest.get("dependencies", {})
+    if not deps:
+        return {}
+
+    lock = None if force_resolve else load_lockfile(root)
+    if lock is not None:
+        # Check every direct dep is present in lock
+        missing = [n for n in deps if n not in lock]
+        if not missing:
+            resolved: dict[str, ResolvedPkg] = {}
+            ok = True
+            for pname, entry in lock.items():
+                src = entry["source"]
+                ver = parse_version(entry["version"]) or Version(0, 1, 0)
+                if src.startswith("path+"):
+                    p = pathlib.Path(src[5:])
+                    if not p.is_dir():
+                        ok = False
+                        break
+                    resolved[pname] = ResolvedPkg(pname, ver, src, p, None, None, entry.get("dependencies", []))
+                elif src.startswith("git+"):
+                    url = src[4:]
+                    rev = entry["rev"]
+                    mirror = ensure_git_mirror(url, refresh=False)
+                    p = checkout_git_commit(pname, mirror, rev)
+                    actual_cs = compute_checksum(p)
+                    expected_cs = entry.get("checksum")
+                    if expected_cs and actual_cs != expected_cs:
+                        die(
+                            f"checksum mismatch for {pname}@{ver} ({rev[:12]}): "
+                            f"expected {expected_cs}, got {actual_cs}"
+                        )
+                    resolved[pname] = ResolvedPkg(pname, ver, src, p, rev, actual_cs, entry.get("dependencies", []))
+                else:
+                    ok = False
+                    break
+            if ok:
+                # Verify direct constraints still match locked entries
+                for dep_n, raw_spec in deps.items():
+                    spec = _normalize_spec(raw_spec)
+                    pkg = resolved[dep_n]
+                    if "path" in spec and pkg.source != f"path+{(root / spec['path']).resolve()}":
+                        ok = False
+                        break
+                    if "git" in spec and pkg.source != f"git+{spec['git']}":
+                        ok = False
+                        break
+                    if "rev" in spec and pkg.rev and not pkg.rev.startswith(spec["rev"]):
+                        ok = False
+                        break
+                    if "version" in spec and not matches_req(pkg.version, spec["version"]):
+                        ok = False
+                        break
+            if ok:
+                return resolved
+
+    resolved = resolve_graph(root, manifest, refresh=refresh)
+    write_lockfile(root / LOCKFILE, [p.to_lock() for p in resolved.values()])
+    return resolved
+
+
+# ---------------------------------------------------------------------------
+# Compiler invocation
+
+def find_doxac() -> str:
+    env = os.environ.get("DOXAC")
+    if env:
+        return env
+    here = pathlib.Path(__file__).resolve().parent
+    for cand in (here / "doxac", here.parent / "build" / "doxac"):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    found = shutil.which("doxac")
+    if found:
+        return found
+    die("doxac not found; set DOXAC or add doxac to PATH")
+    return ""
+
+
+def include_flags(root: pathlib.Path, resolved: dict[str, ResolvedPkg]) -> list[str]:
+    flags = ["-I", str(root / "src")]
+    for pkg in sorted(resolved.values(), key=lambda p: p.name):
+        dep_src = pkg.path / "src"
+        if dep_src.is_dir():
+            flags.extend(["-I", str(dep_src)])
+    return flags
+
+
+def compile_file(doxac: str, root: pathlib.Path, resolved: dict[str, ResolvedPkg], manifest: dict, source: pathlib.Path, output: pathlib.Path, extra: list[str]) -> subprocess.CompletedProcess:
+    build_flags = list(manifest.get("build", {}).get("flags", []))
+    cmd = [doxac, str(source), "-o", str(output), *include_flags(root, resolved), *build_flags, *extra]
+    return subprocess.run(cmd, cwd=str(root), capture_output=False)
+
+
+# ---------------------------------------------------------------------------
+# Commands
+
+def cmd_new(args: list[str]) -> None:
+    is_lib = False
+    positional = []
+    for a in args:
+        if a == "--lib":
+            is_lib = True
+        elif a.startswith("-"):
+            die(f"unknown option: {a}")
+        else:
+            positional.append(a)
+    if not positional:
+        die("usage: doxa new <name> [--lib]")
+    name = positional[0]
+    if not NAME_RE.match(name):
+        die("a name must start with a-z and contain only a-z, 0-9, and _")
+    dest = pathlib.Path(name)
+    if dest.exists():
+        die(f"{name} already exists")
+    (dest / "src").mkdir(parents=True)
+    (dest / "tests").mkdir(parents=True)
+    pkg: dict = {"name": name, "version": "0.1.0"}
+    if not is_lib:
+        pkg["main"] = f"src/{name}.doxa"
+    write_manifest(dest / MANIFEST, {"package": pkg, "dependencies": {}})
+    (dest / ".gitignore").write_text("build/\n", encoding="utf-8")
+    if is_lib:
+        (dest / "src" / f"{name}.doxa").write_text(
+            f"-- Library module {name}\nmodule {name}.\n",
+            encoding="utf-8",
+        )
+        print(f"    Created library package `{name}`")
+    else:
+        (dest / "src" / f"{name}.doxa").write_text(
+            f'-- {name}\nmodule {name}.\n\ntype main o.\nmain :- print "Hello from {name}!\\n".\n',
+            encoding="utf-8",
+        )
+        print(f"    Created binary package `{name}`; try: cd {name} && doxa run")
+
+
+def cmd_build(args: list[str]) -> pathlib.Path:
+    root = find_project_root()
+    manifest = load_manifest(root)
+    main = manifest["package"].get("main")
+    if not main:
+        die(f"{MANIFEST} names no main module: this is a library package")
+    resolved = ensure_fetched(root, manifest)
+    doxac = find_doxac()
+    out_dir = root / "build"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_bin = out_dir / manifest["package"]["name"]
+    res = compile_file(doxac, root, resolved, manifest, root / main, out_bin, args)
+    if res.returncode != 0:
+        sys.exit(res.returncode)
+    return out_bin
+
+
+def cmd_run(args: list[str]) -> None:
+    out_bin = cmd_build([])
+    os.execv(str(out_bin), [str(out_bin), *args])
+
+
+def cmd_check(_args: list[str]) -> None:
+    root = find_project_root()
+    manifest = load_manifest(root)
+    resolved = ensure_fetched(root, manifest)
+    doxac = find_doxac()
+    out_dir = root / "build"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    bad = 0
+    inc = include_flags(root, resolved)
+    bflags = list(manifest.get("build", {}).get("flags", []))
+    for src in sorted((root / "src").glob("*.doxa")):
+        res = subprocess.run(
+            [doxac, str(src), "-o", str(out_dir / "check"), *inc, *bflags, "--check"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+        lines = [l for l in (res.stdout + res.stderr).splitlines() if "main module must define main" not in l]
+        if lines:
+            print("\n".join(lines))
+            bad = 1
+    sys.exit(bad)
+
+
+def cmd_test(args: list[str]) -> None:
+    update = "--update" in args
+    root = find_project_root()
+    manifest = load_manifest(root)
+    resolved = ensure_fetched(root, manifest)
+    doxac = find_doxac()
+    out_dir = root / "build" / "tests"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tests = sorted((root / "tests").glob("*.doxa"))
+    if not tests:
+        die("no tests found in tests/")
+    inc = include_flags(root, resolved)
+    bflags = list(manifest.get("build", {}).get("flags", []))
+    passed = failed = 0
+    for tpath in tests:
+        tname = tpath.stem
+        tbin = out_dir / tname
+        tout = out_dir / f"{tname}.out"
+        texp = root / "tests" / f"{tname}.out"
+        cres = subprocess.run(
+            [doxac, str(tpath), "-o", str(tbin), *inc, *bflags],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+        if cres.returncode != 0:
+            tout.write_text(cres.stdout + cres.stderr, encoding="utf-8")
+        else:
+            rres = subprocess.run([str(tbin)], cwd=str(root), capture_output=True, text=True)
+            out_text = rres.stdout + rres.stderr
+            if rres.returncode != 0:
+                out_text += f"exit status {rres.returncode}\n"
+            tout.write_text(out_text, encoding="utf-8")
+        if update:
+            texp.write_text(tout.read_text(encoding="utf-8"), encoding="utf-8")
+        if not texp.is_file():
+            print(f"FAIL  {tname} (missing {texp.name}; run `doxa test --update`)")
+            failed += 1
+            continue
+        got = tout.read_text(encoding="utf-8")
+        want = texp.read_text(encoding="utf-8")
+        if got == want:
+            print(f"ok    {tname}")
+            passed += 1
+        else:
+            print(f"FAIL  {tname}")
+            subprocess.run(["diff", "-u", str(texp), str(tout)])
+            failed += 1
+    print(f"{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+def cmd_add(args: list[str]) -> None:
+    if not args:
+        die("usage: doxa add <name-or-url> [--path PATH | --git URL [--tag TAG | --rev REV | --branch BR] | --version REQ]")
+    root = find_project_root()
+    manifest = load_manifest(root)
+    if not (root / MANIFEST).is_file():
+        print(f"    Migrating {LEGACY_MANIFEST} -> {MANIFEST}", file=sys.stderr)
+
+    target = args[0]
+    rest = args[1:]
+    dep_path = None
+    dep_git = None
+    dep_tag = None
+    dep_rev = None
+    dep_branch = None
+    dep_ver = None
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--path" and i + 1 < len(rest):
+            dep_path = rest[i + 1]; i += 2
+        elif a == "--git" and i + 1 < len(rest):
+            dep_git = rest[i + 1]; i += 2
+        elif a == "--tag" and i + 1 < len(rest):
+            dep_tag = rest[i + 1]; i += 2
+        elif a == "--rev" and i + 1 < len(rest):
+            dep_rev = rest[i + 1]; i += 2
+        elif a == "--branch" and i + 1 < len(rest):
+            dep_branch = rest[i + 1]; i += 2
+        elif a == "--version" and i + 1 < len(rest):
+            dep_ver = rest[i + 1]; i += 2
+        elif not a.startswith("-") and dep_rev is None and dep_tag is None and dep_branch is None:
+            # Backward-compatible positional revision: doxa add URL REV
+            dep_rev = a; i += 1
+        else:
+            die(f"unknown option: {a}")
+
+    if dep_path is not None:
+        name = target
+        spec: dict = {"path": dep_path}
+    elif dep_git is not None:
+        name = target
+        spec = {"git": dep_git}
+    elif "://" in target or target.startswith("git@"):
+        name = pkg_name_from_url(target)
+        spec = {"git": target}
+    else:
+        local = pathlib.Path(target)
+        if local.is_dir():
+            man = load_manifest(local.resolve())
+            name = man["package"]["name"]
+            if (local / ".git").exists() and dep_ver is None and dep_rev is None:
+                spec = {"git": str(local.resolve())}
+            else:
+                spec = {"path": os.path.relpath(local.resolve(), root)}
+        else:
+            die(f"cannot determine source for '{target}'; pass --git URL or --path DIR")
+            return
+
+    if dep_tag:
+        spec["tag"] = dep_tag
+    if dep_rev:
+        spec["rev"] = dep_rev
+    if dep_branch:
+        spec["branch"] = dep_branch
+    if dep_ver:
+        spec["version"] = dep_ver
+
+    manifest.setdefault("dependencies", {})[name] = spec
+    write_manifest(root / MANIFEST, manifest)
+    resolved = ensure_fetched(root, manifest, force_resolve=True, refresh=("git" in spec))
+    pkg = resolved[name]
+    print(f"    Added {pkg.name} v{pkg.version} ({pkg.source}{' @ ' + pkg.rev[:12] if pkg.rev else ''})")
+
+
+def cmd_remove(args: list[str]) -> None:
+    if not args:
+        die("usage: doxa remove <name>")
+    root = find_project_root()
+    manifest = load_manifest(root)
+    name = args[0]
+    deps = manifest.get("dependencies", {})
+    if name not in deps:
+        die(f"dependency '{name}' not found in {MANIFEST}")
+    del deps[name]
+    write_manifest(root / MANIFEST, manifest)
+    resolved = resolve_graph(root, manifest, refresh=False)
+    write_lockfile(root / LOCKFILE, [p.to_lock() for p in resolved.values()])
+    print(f"    Removed {name}")
+
+
+def cmd_fetch(_args: list[str]) -> None:
+    root = find_project_root()
+    manifest = load_manifest(root)
+    resolved = ensure_fetched(root, manifest, force_resolve=False, refresh=False)
+    print(f"    Fetched {len(resolved)} package(s) into {doxa_home()}")
+
+
+def cmd_update(_args: list[str]) -> None:
+    root = find_project_root()
+    manifest = load_manifest(root)
+    resolved = ensure_fetched(root, manifest, force_resolve=True, refresh=True)
+    print(f"    Updated {LOCKFILE} ({len(resolved)} package(s))")
+
+
+def cmd_tree(_args: list[str]) -> None:
+    root = find_project_root()
+    manifest = load_manifest(root)
+    resolved = ensure_fetched(root, manifest)
+    root_name = manifest["package"]["name"]
+    root_ver = manifest["package"].get("version", "0.1.0")
+    print(f"{root_name} v{root_ver} ({root})")
+
+    def show(dep_names: list[str], prefix: str, seen: set[str]) -> None:
+        for idx, dn in enumerate(sorted(dep_names)):
+            last = idx == len(dep_names) - 1
+            branch = "└── " if last else "├── "
+            next_prefix = prefix + ("    " if last else "│   ")
+            pkg = resolved[dn]
+            mark = " (*)" if dn in seen else ""
+            rev_info = f" [{pkg.rev[:12]}]" if pkg.rev else ""
+            print(f"{prefix}{branch}{pkg.name} v{pkg.version} ({pkg.source}){rev_info}{mark}")
+            if dn not in seen:
+                seen.add(dn)
+                show(pkg.deps, next_prefix, seen)
+
+    show(sorted(manifest.get("dependencies", {}).keys()), "", set())
+
+
+def usage() -> None:
+    print(__doc__.strip())
+
+
+def main() -> None:
+    if len(sys.argv) < 2 or sys.argv[1] in ("help", "-h", "--help"):
+        usage()
+        return
+    cmd, rest = sys.argv[1], sys.argv[2:]
+    dispatch = {
+        "new": cmd_new,
+        "build": cmd_build,
+        "run": cmd_run,
+        "test": cmd_test,
+        "check": cmd_check,
+        "add": cmd_add,
+        "remove": cmd_remove,
+        "fetch": cmd_fetch,
+        "update": cmd_update,
+        "tree": cmd_tree,
+        "fmt": lambda _: die("doxa fmt is not implemented yet"),
+        "doc": lambda _: die("doxa doc is not implemented yet"),
+    }
+    fn = dispatch.get(cmd)
+    if fn is None:
+        usage()
+        sys.exit(2)
+    fn(rest)
+
+
+if __name__ == "__main__":
+    main()

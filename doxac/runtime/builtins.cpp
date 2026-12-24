@@ -6,11 +6,16 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
+#include <filesystem>
 #include <mutex>
 #include <string_view>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define DOXA_FN extern "C" int32_t
@@ -446,6 +451,223 @@ DOXA_FN doxa_io_append_file(doxaTerm **a) { return writeFile(a, "ab"); }
 DOXA_FN doxa_io_file_exists(doxaTerm **a) {
   std::string name;
   return cstr(a[0], name) && access(name.c_str(), F_OK) == 0;
+}
+
+DOXA_FN doxa_io_is_dir(doxaTerm **a) {
+  std::string name;
+  struct stat st;
+  return cstr(a[0], name) && stat(name.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+DOXA_FN doxa_io_cwd(doxaTerm **a) {
+  std::error_code ec;
+  auto p = std::filesystem::current_path(ec);
+  if (ec) {
+    return ioFail(ec.message());
+  }
+  return retS(a[0], p.string());
+}
+
+DOXA_FN doxa_io_mkdir_p(doxaTerm **a) {
+  std::string name;
+  if (!cstr(a[0], name)) {
+    return badName(name);
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(name, ec);
+  return ec ? ioFail(name + ": " + ec.message()) : 1;
+}
+
+DOXA_FN doxa_io_list_dir(doxaTerm **a) {
+  std::string name;
+  if (!cstr(a[0], name)) {
+    return badName(name);
+  }
+  std::vector<std::string> entries;
+  std::string err;
+  blockingCall([&] {
+    DIR *dir = opendir(name.c_str());
+    if (!dir) {
+      err = strerror(errno);
+      return;
+    }
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != nullptr) {
+      std::string e = ent->d_name;
+      if (e != "." && e != "..") {
+        entries.push_back(std::move(e));
+      }
+    }
+    closedir(dir);
+  });
+  if (!err.empty()) {
+    return ioFail(name + ": " + err);
+  }
+  std::sort(entries.begin(), entries.end());
+  doxaVec xs;
+  xs.reserve(entries.size());
+  for (auto &e : entries) {
+    xs.push_back(stringTerm(e));
+  }
+  return doxa_unify(a[1], doxa_list(xs));
+}
+
+DOXA_FN doxa_io_remove_all(doxaTerm **a) {
+  std::string name;
+  if (!cstr(a[0], name)) {
+    return badName(name);
+  }
+  std::error_code ec;
+  std::filesystem::remove_all(name, ec);
+  return ec ? ioFail(name + ": " + ec.message()) : 1;
+}
+
+static std::vector<std::string> strList(doxaTerm *t) {
+  doxaVec xs;
+  if (!listToVector(t, xs)) {
+    doxa_fatal("expected a list of strings, found " + showTerm(t));
+  }
+  std::vector<std::string> out;
+  out.reserve(xs.size());
+  for (auto *x : xs) {
+    out.push_back(std::string(SV(x)));
+  }
+  return out;
+}
+
+static int32_t runCmdImpl(const std::string *workDir, doxaTerm *progT, doxaTerm *argsT, doxaTerm *codeT, doxaTerm *outT) {
+  std::string prog = STR(progT);
+  auto args = strList(argsT);
+  int exitCode = -1;
+  std::string output, err;
+  blockingCall([&] {
+    int fds[2];
+    if (pipe(fds) != 0) {
+      err = strerror(errno);
+      return;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+      err = strerror(errno);
+      close(fds[0]);
+      close(fds[1]);
+      return;
+    }
+    if (pid == 0) {
+      if (workDir && !workDir->empty() && chdir(workDir->c_str()) != 0) {
+        _exit(127);
+      }
+      dup2(fds[1], STDOUT_FILENO);
+      dup2(fds[1], STDERR_FILENO);
+      close(fds[0]);
+      close(fds[1]);
+      std::vector<char *> argv;
+      argv.reserve(args.size() + 2);
+      argv.push_back(const_cast<char *>(prog.c_str()));
+      for (auto &s : args) {
+        argv.push_back(const_cast<char *>(s.c_str()));
+      }
+      argv.push_back(nullptr);
+      execvp(prog.c_str(), argv.data());
+      perror(prog.c_str());
+      _exit(127);
+    }
+    close(fds[1]);
+    char buf[8192];
+    ssize_t n;
+    while ((n = read(fds[0], buf, sizeof buf)) > 0) {
+      output.append(buf, (size_t)n);
+    }
+    close(fds[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    if (WIFEXITED(status)) {
+      exitCode = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+      exitCode = 128 + WTERMSIG(status);
+    }
+  });
+  if (!err.empty()) {
+    return ioFail(prog + ": " + err);
+  }
+  return retI(codeT, exitCode) && retS(outT, output);
+}
+
+DOXA_FN doxa_io_run_cmd(doxaTerm **a) { return runCmdImpl(nullptr, a[0], a[1], a[2], a[3]); }
+DOXA_FN doxa_io_run_cmd_in(doxaTerm **a) {
+  std::string dir = STR(a[0]);
+  return runCmdImpl(&dir, a[1], a[2], a[3], a[4]);
+}
+
+DOXA_FN doxa_io_exec_replace(doxaTerm **a) {
+  std::string prog = STR(a[0]);
+  auto args = strList(a[1]);
+  std::vector<char *> argv;
+  argv.reserve(args.size() + 2);
+  argv.push_back(const_cast<char *>(prog.c_str()));
+  for (auto &s : args) {
+    argv.push_back(const_cast<char *>(s.c_str()));
+  }
+  argv.push_back(nullptr);
+  execvp(prog.c_str(), argv.data());
+  return ioFail(prog + ": " + strerror(errno));
+}
+
+// Compact FIPS 180-4 SHA-256 returning lowercase 64-char hex digest.
+DOXA_FN doxa_sha256(doxaTerm **a) {
+  static const uint32_t K[64] = {
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  auto rotr = [](uint32_t x, uint32_t n) { return (x >> n) | (x << (32 - n)); };
+  std::string_view sv = SV(a[0]);
+  std::vector<uint8_t> msg(sv.begin(), sv.end());
+  uint64_t bits = (uint64_t)msg.size() * 8;
+  msg.push_back(0x80);
+  while ((msg.size() % 64) != 56) {
+    msg.push_back(0);
+  }
+  for (int i = 7; i >= 0; --i) {
+    msg.push_back((uint8_t)((bits >> (i * 8)) & 0xff));
+  }
+  uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  for (size_t off = 0; off < msg.size(); off += 64) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; ++i) {
+      w[i] = ((uint32_t)msg[off + 4 * i] << 24) | ((uint32_t)msg[off + 4 * i + 1] << 16) |
+             ((uint32_t)msg[off + 4 * i + 2] << 8) | (uint32_t)msg[off + 4 * i + 3];
+    }
+    for (int i = 16; i < 64; ++i) {
+      uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a0 = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 64; ++i) {
+      uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      uint32_t ch = (e & f) ^ ((~e) & g);
+      uint32_t t1 = hh + S1 + ch + K[i] + w[i];
+      uint32_t S0 = rotr(a0, 2) ^ rotr(a0, 13) ^ rotr(a0, 22);
+      uint32_t maj = (a0 & b) ^ (a0 & c) ^ (b & c);
+      uint32_t t2 = S0 + maj;
+      hh = g; g = f; f = e; e = d + t1;
+      d = c; c = b; b = a0; a0 = t1 + t2;
+    }
+    h[0] += a0; h[1] += b; h[2] += c; h[3] += d;
+    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+  char hex[65];
+  for (int i = 0; i < 8; ++i) {
+    snprintf(hex + i * 8, 9, "%08x", h[i]);
+  }
+  return retS(a[1], std::string(hex, 64));
 }
 
 DOXA_FN doxa_args(doxaTerm **a) {

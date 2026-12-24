@@ -128,6 +128,15 @@ foreign "doxa_io_read_file"   read_file (in, out) semidet : string -> string -> 
 foreign "doxa_io_write_file"  write_file (in, in) semidet : string -> string -> o.
 foreign "doxa_io_append_file" append_file (in, in) semidet : string -> string -> o.
 foreign "doxa_io_file_exists" file_exists (in) semidet : string -> o.
+foreign "doxa_io_is_dir"      is_dir      (in) semidet : string -> o.
+foreign "doxa_io_cwd"         cwd         (out) semidet : string -> o.
+foreign "doxa_io_mkdir_p"     mkdir_p     (in) semidet : string -> o.
+foreign "doxa_io_list_dir"    list_dir    (in, out) semidet : string -> list string -> o.
+foreign "doxa_io_remove_all"  remove_all  (in) semidet : string -> o.
+foreign "doxa_io_run_cmd"     run_cmd     (in, in, out, out) semidet : string -> list string -> int -> string -> o.
+foreign "doxa_io_run_cmd_in"  run_cmd_in  (in, in, in, out, out) semidet : string -> string -> list string -> int -> string -> o.
+foreign "doxa_io_exec_replace" exec_replace (in, in) semidet : string -> list string -> o.
+foreign "doxa_sha256"         sha256      : string -> string.
 foreign "doxa_io_error"       io_error (out) : string -> o.
 -- program_args As: the command-line arguments (without runtime options)
 foreign "doxa_args"   program_args (out) : list string -> o.

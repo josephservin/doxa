@@ -1,0 +1,842 @@
+-- doxa_cli: the self-hosted Cargo-model project builder and package manager
+-- for Doxa, written in Doxa itself.
+--
+--   Manifest: doxa.toml (reads legacy doxa.project if present)
+--   Lockfile: doxa.lock (committed to git, SHA-256 integrity checksums)
+--   Cache:    $DOXA_HOME (default ~/.doxa): cache/git and checkouts/
+--
+-- Compile:
+--   doxac/build/doxac doxac/tools/doxa_cli.doxa -o doxac/build/doxa
+module doxa_cli.
+accumulate lists, toml.
+
+-- ---------------------------------------------------------------------------
+-- Data types
+
+kind semver ::= semver int int int.
+
+kind dep_spec ::= dep_path_spec string string                -- path, req ("*" if any)
+                | dep_git_spec  string string string string. -- url, kind("rev"|"tag"|"branch"|"ver"), ref, req
+
+kind dep_entry ::= dep_entry string dep_spec.
+
+kind manifest ::= manifest string string string (list dep_entry) (list string).
+--                         name   ver    main   deps             build_flags
+
+kind resolved ::= resolved string semver string string string string (list string).
+--                         name   ver    source path   rev    cksum  deps
+
+-- ---------------------------------------------------------------------------
+-- General utilities
+
+type die  string -> o.
+die(Msg) :- printf("doxa: %s\n", [s(Msg)]), halt(1).
+
+func manifest_name  string.
+manifest_name = "doxa.toml".
+
+func lock_name  string.
+lock_name = "doxa.lock".
+
+type starts_with  string -> string -> o.
+starts_with(Prefix, S) :-
+    PL = size(Prefix), size(S) >= PL, substring(S, 0, PL) = Prefix.
+
+type ends_with  string -> string -> o.
+ends_with(Suffix, S) :-
+    SL = size(Suffix), Len = size(S), Len >= SL,
+    substring(S, Len - SL, SL) = Suffix.
+
+func drop_prefix  string -> string -> string.
+drop_prefix(Prefix, S) = substring(S, size(Prefix), size(S) - size(Prefix)).
+
+func drop_suffix  string -> string -> string.
+drop_suffix(Suffix, S) = substring(S, 0, size(S) - size(Suffix)).
+
+func parent_dir  string -> string.
+parent_dir("/") = "/".
+parent_dir(P) = Out :-
+    parts_last_slash(P, size(P) - 1, Idx),
+    ( Idx =< 0 -> Out = "/" ; Out = substring(P, 0, Idx) ).
+
+type parts_last_slash  string -> int -> int -> o.
+parts_last_slash(_, I, -1) :- I < 0.
+parts_last_slash(S, I, Out) :-
+    I >= 0, byte_at(S, I, B),
+    ( B = 47 -> Out = I ; I1 is I - 1, parts_last_slash(S, I1, Out) ).
+
+func base_name  string -> string.
+base_name(P) = Out :-
+    parts_last_slash(P, size(P) - 1, Idx),
+    ( Idx < 0 -> Out = P ; Out = substring(P, Idx + 1, size(P) - Idx - 1) ).
+
+func path_join  string -> string -> string.
+path_join("/", B) = "/" ^ B.
+path_join(A, B) = Out :-
+    ( starts_with("/", B) -> Out = B
+    ; ends_with("/", A) -> Out = A ^ B
+    ; Out = A ^ "/" ^ B ).
+
+type is_abs_path  string -> o.
+is_abs_path(P) :- starts_with("/", P).
+
+func norm_path  string -> string.
+norm_path(P) = Out :-
+    Parts = split("/", P),
+    norm_parts(Parts, [], Rev),
+    rev(Rev, Clean),
+    ( Clean = [] -> Out = "/" ; Out = "/" ^ join("/", Clean) ).
+
+type norm_parts  list string -> list string -> list string -> o.
+norm_parts([], Acc, Acc).
+norm_parts([X | Rest], Acc, Out) :-
+    ( (X = "" ; X = ".") -> norm_parts(Rest, Acc, Out)
+    ; X = ".." ->
+        ( Acc = [_ | Acc1] -> norm_parts(Rest, Acc1, Out)
+        ; norm_parts(Rest, [], Out) )
+    ; norm_parts(Rest, [X | Acc], Out) ).
+
+func resolve_rel  string -> string -> string.
+resolve_rel(Base, Rel) = Out :-
+    ( is_abs_path(Rel) -> Out = norm_path(Rel)
+    ; Out = norm_path(path_join(Base, Rel)) ).
+
+func doxa_home  string.
+doxa_home = Out :-
+    ( getenv("DOXA_HOME", H) -> Out = H
+    ; getenv("HOME", Home) -> Out = path_join(Home, ".doxa")
+    ; Out = "/tmp/.doxa" ).
+
+-- Lowercase alphanumeric + underscore package name from URL
+func pkg_name_from_url  string -> string.
+pkg_name_from_url(Url) = Out :-
+    B0 = base_name(Url),
+    ( ends_with(".git", B0) -> B1 = drop_suffix(".git", B0) ; B1 = B0 ),
+    sanitize_name(B1, 0, size(B1), Out).
+
+type sanitize_name  string -> int -> int -> string -> o.
+sanitize_name(_, I, Len, "") :- I >= Len.
+sanitize_name(S, I, Len, Out) :-
+    I < Len, byte_at(S, I, B),
+    ( B >= 65, B =< 90 -> B1 is B + 32, Ch = codes_to_string([B1])
+    ; (B >= 97, B =< 122 ; B >= 48, B =< 57 ; B = 95) -> Ch = substring(S, I, 1)
+    ; Ch = "_" ),
+    I1 is I + 1, sanitize_name(S, I1, Len, Rest), Out = Ch ^ Rest.
+
+type valid_pkg_name  string -> o.
+valid_pkg_name(N) :-
+    Len = size(N), Len > 0, byte_at(N, 0, B0), B0 >= 97, B0 =< 122,
+    valid_name_rest(N, 1, Len).
+type valid_name_rest  string -> int -> int -> o.
+valid_name_rest(_, I, Len) :- I >= Len.
+valid_name_rest(N, I, Len) :-
+    I < Len, byte_at(N, I, B),
+    (B >= 97, B =< 122 ; B >= 48, B =< 57 ; B = 95),
+    I1 is I + 1, valid_name_rest(N, I1, Len).
+
+func strip_ext  string -> string -> string.
+strip_ext(Ext, F) = Out :-
+    ( ends_with(Ext, F) -> Out = drop_suffix(Ext, F) ; Out = F ).
+
+func first12  string -> string.
+first12(S) = Out :-
+    ( size(S) >= 12 -> Out = substring(S, 0, 12) ; Out = S ).
+
+-- ---------------------------------------------------------------------------
+-- SemVer parsing, comparison, and Cargo requirement matching
+
+func show_semver  semver -> string.
+show_semver(semver(A, B, C)) =
+    int_to_string(A) ^ "." ^ int_to_string(B) ^ "." ^ int_to_string(C).
+
+type parse_semver  string -> semver -> o.
+parse_semver(Raw, semver(Maj, Min, Pat)) :-
+    T0 = trim(Raw),
+    ( starts_with("v", T0) -> T = drop_prefix("v", T0) ; T = T0 ),
+    -- drop any -prerelease / +build suffix for numeric core
+    ( string_index("-", T, D) -> T1 = substring(T, 0, D) ; T1 = T ),
+    ( string_index("+", T1, P) -> Core = substring(T1, 0, P) ; Core = T1 ),
+    split(".", Core) = [S1, S2, S3],
+    string_to_int(S1, Maj), string_to_int(S2, Min), string_to_int(S3, Pat),
+    Maj >= 0, Min >= 0, Pat >= 0.
+
+type semver_cmp  semver -> semver -> int -> o.
+semver_cmp(semver(A1, B1, C1), semver(A2, B2, C2), R) :-
+    ( A1 < A2 -> R = -1 ; A1 > A2 -> R = 1
+    ; B1 < B2 -> R = -1 ; B1 > B2 -> R = 1
+    ; C1 < C2 -> R = -1 ; C1 > C2 -> R = 1
+    ; R = 0 ).
+
+type semver_lt  semver -> semver -> o.
+semver_lt(V1, V2) :- semver_cmp(V1, V2, -1).
+type semver_le  semver -> semver -> o.
+semver_le(V1, V2) :- semver_cmp(V1, V2, R), R =< 0.
+type semver_ge  semver -> semver -> o.
+semver_ge(V1, V2) :- semver_cmp(V1, V2, R), R >= 0.
+type semver_gt  semver -> semver -> o.
+semver_gt(V1, V2) :- semver_cmp(V1, V2, 1).
+
+type parse_partial  string -> int -> int -> int -> int -> int -> o.
+-- parse_partial(Str, Maj, Min, Pat, HasMin, HasPat)
+parse_partial(Raw, Maj, Min, Pat, HasMin, HasPat) :-
+    T0 = trim(Raw),
+    ( starts_with("v", T0) -> T = drop_prefix("v", T0) ; T = T0 ),
+    Parts = split(".", T),
+    ( Parts = [S1] ->
+        string_to_int(S1, Maj), Min = 0, Pat = 0, HasMin = 0, HasPat = 0
+    ; Parts = [S1, S2] ->
+        string_to_int(S1, Maj), string_to_int(S2, Min), Pat = 0, HasMin = 1, HasPat = 0
+    ; Parts = [S1, S2, S3 | _],
+        string_to_int(S1, Maj), string_to_int(S2, Min),
+        ( string_index("-", S3, D) -> S3c = substring(S3, 0, D) ; S3c = S3 ),
+        string_to_int(S3c, Pat), HasMin = 1, HasPat = 1 ).
+
+type matches_req  semver -> string -> o.
+matches_req(_, Req) :- trim(Req) = "" ; trim(Req) = "*".
+matches_req(V, Req) :-
+    Clauses = split(",", Req),
+    all(C\ matches_clause(V, trim(C)), Clauses).
+
+type matches_clause  semver -> string -> o.
+matches_clause(_, "") .
+matches_clause(_, "*").
+matches_clause(V, C) :-
+    ( starts_with(">=", C) -> parse_partial(drop_prefix(">=", C), M, N, P, _, _), semver_ge(V, semver(M, N, P))
+    ; starts_with("<=", C) -> parse_partial(drop_prefix("<=", C), M, N, P, _, _), semver_le(V, semver(M, N, P))
+    ; starts_with(">",  C) -> parse_partial(drop_prefix(">",  C), M, N, P, _, _), semver_gt(V, semver(M, N, P))
+    ; starts_with("<",  C) -> parse_partial(drop_prefix("<",  C), M, N, P, _, _), semver_lt(V, semver(M, N, P))
+    ; starts_with("=",  C) -> parse_partial(drop_prefix("=",  C), M, N, P, _, _), semver_cmp(V, semver(M, N, P), 0)
+    ; starts_with("~",  C) ->
+        parse_partial(drop_prefix("~", C), M, N, P, HasMin, _),
+        Low = semver(M, N, P),
+        ( HasMin = 0 -> M1 is M + 1, High = semver(M1, 0, 0)
+        ; N1 is N + 1, High = semver(M, N1, 0) ),
+        semver_ge(V, Low), semver_lt(V, High)
+    ; ( starts_with("^", C) -> R = drop_prefix("^", C) ; R = C ),
+      parse_partial(R, M, N, P, HasMin, HasPat),
+      Low = semver(M, N, P),
+      ( M > 0 -> M1 is M + 1, High = semver(M1, 0, 0)
+      ; HasMin = 1, N > 0 -> N1 is N + 1, High = semver(M, N1, 0)
+      ; HasPat = 1 -> P1 is P + 1, High = semver(0, 0, P1)
+      ; HasMin = 1 -> High = semver(0, 1, 0)
+      ; High = semver(1, 0, 0) ),
+      semver_ge(V, Low), semver_lt(V, High) ).
+
+-- ---------------------------------------------------------------------------
+-- Manifest (doxa.toml & legacy doxa.project) and Lockfile (doxa.lock)
+
+type find_root  string -> string -> o.
+find_root(Cur, Root) :-
+    ( ( file_exists(path_join(Cur, manifest_name))
+      ; file_exists(path_join(Cur, "doxa.project")) ) -> Root = Cur
+    ; Cur = "/" -> die("no doxa.toml (or doxa.project) found here or above")
+    ; find_root(parent_dir(Cur), Root) ).
+
+type load_manifest  string -> manifest -> o.
+load_manifest(Root, Man) :-
+    TomlP = path_join(Root, manifest_name),
+    LegP  = path_join(Root, "doxa.project"),
+    ( file_exists(TomlP) ->
+        read_file(TomlP, Text),
+        parse_toml(Text, Doc),
+        ( toml_table(Doc, "package", Pkg) -> true ; die(TomlP ^ ": missing [package]") ),
+        ( kv_str(Pkg, "name", Name) -> true ; die(TomlP ^ ": missing [package].name") ),
+        ( kv_str(Pkg, "version", Ver) -> true ; Ver = "0.1.0" ),
+        ( kv_str(Pkg, "main", Main) -> true ; Main = "" ),
+        ( toml_table(Doc, "dependencies", RawDeps) ->
+            map(parse_dep_entry, RawDeps, Deps)
+        ; Deps = [] ),
+        ( toml_table(Doc, "build", Bld), kv_list(Bld, "flags", Flags) -> true ; Flags = [] ),
+        Man = manifest(Name, Ver, Main, Deps, Flags)
+    ; file_exists(LegP) ->
+        read_file(LegP, Text),
+        parse_legacy_manifest(Text, Man)
+    ; die("no doxa.toml in " ^ Root) ).
+
+type parse_dep_entry  pair string toml_val -> dep_entry -> o.
+parse_dep_entry(pr(Name, tstr(Req)), dep_entry(Name, dep_git_spec("", "ver", "", Req))) :-
+    die("dependency '" ^ Name ^ "' specifies version without git or path source").
+parse_dep_entry(pr(Name, ttable(Kvs)), dep_entry(Name, Spec)) :-
+    ( kv_str(Kvs, "path", P) ->
+        ( kv_str(Kvs, "version", Req) -> true ; Req = "*" ),
+        Spec = dep_path_spec(P, Req)
+    ; kv_str(Kvs, "git", Url) ->
+        ( kv_str(Kvs, "version", Req) -> true ; Req = "*" ),
+        ( kv_str(Kvs, "rev", Rev) -> Spec = dep_git_spec(Url, "rev", Rev, Req)
+        ; kv_str(Kvs, "tag", Tag) -> Spec = dep_git_spec(Url, "tag", Tag, Req)
+        ; kv_str(Kvs, "branch", Br) -> Spec = dep_git_spec(Url, "branch", Br, Req)
+        ; Spec = dep_git_spec(Url, "ver", "", Req) )
+    ; die("dependency '" ^ Name ^ "' must specify git or path") ).
+
+type parse_legacy_manifest  string -> manifest -> o.
+parse_legacy_manifest(Text, Man) :-
+    parse_leg_lines(lines_of(Text), "", "", [], Man).
+type parse_leg_lines  list string -> string -> string -> list dep_entry -> manifest -> o.
+parse_leg_lines([], Name, Main, Deps, manifest(Name, "0.1.0", Main, RDeps, [])) :-
+    ( Name = "" -> die("doxa.project has no name") ; rev(Deps, RDeps) ).
+parse_leg_lines([Raw | Rest], Name, Main, Deps, Man) :-
+    ( string_index("#", Raw, H) -> NoC = substring(Raw, 0, H) ; NoC = Raw ),
+    Line = trim(NoC),
+    ( Line = "" -> parse_leg_lines(Rest, Name, Main, Deps, Man)
+    ; RawParts = split(" ", Line), filter(X\ not(X = ""), RawParts, Parts),
+      ( Parts = ["name", N | _] -> parse_leg_lines(Rest, N, Main, Deps, Man)
+      ; Parts = ["main", M | _] -> parse_leg_lines(Rest, Name, M, Deps, Man)
+      ; Parts = ["require", Url, Rev | _] ->
+          DN = pkg_name_from_url(Url),
+          parse_leg_lines(Rest, Name, Main, [dep_entry(DN, dep_git_spec(Url, "rev", Rev, "*")) | Deps], Man)
+      ; parse_leg_lines(Rest, Name, Main, Deps, Man) ) ).
+
+type write_manifest  string -> manifest -> o.
+write_manifest(Root, manifest(Name, Ver, Main, Deps, Flags)) :-
+    ( Main = "" -> MainLine = "" ; MainLine = "main = " ^ toml_escape(Main) ^ "\n" ),
+    map(format_dep_entry, Deps, DepLines),
+    ( DepLines = [] -> DepsBlock = "" ; DepsBlock = join("\n", DepLines) ^ "\n" ),
+    ( Flags = [] -> FlagsBlock = ""
+    ; FlagsBlock = "\n[build]\nflags = " ^ show_toml_val(tlist(Flags)) ^ "\n" ),
+    Text = "[package]\nname = " ^ toml_escape(Name) ^ "\nversion = " ^ toml_escape(Ver) ^ "\n"
+         ^ MainLine ^ "\n[dependencies]\n" ^ DepsBlock ^ FlagsBlock,
+    ( write_file(path_join(Root, manifest_name), Text) -> true
+    ; io_error(E), die("cannot write doxa.toml: " ^ E) ).
+
+type format_dep_entry  dep_entry -> string -> o.
+format_dep_entry(dep_entry(N, dep_path_spec(P, Req)), Line) :-
+    ( Req = "*" -> Line = N ^ " = { path = " ^ toml_escape(P) ^ " }"
+    ; Line = N ^ " = { path = " ^ toml_escape(P) ^ ", version = " ^ toml_escape(Req) ^ " }" ).
+format_dep_entry(dep_entry(N, dep_git_spec(Url, Kind, Ref, Req)), Line) :-
+    ( Req = "*" -> VerPart = "" ; VerPart = ", version = " ^ toml_escape(Req) ),
+    ( Kind = "ver" -> RefPart = "" ; RefPart = ", " ^ Kind ^ " = " ^ toml_escape(Ref) ),
+    Line = N ^ " = { git = " ^ toml_escape(Url) ^ RefPart ^ VerPart ^ " }".
+
+type load_lockfile  string -> list resolved -> o.
+load_lockfile(Root, Pkgs) :-
+    LP = path_join(Root, lock_name),
+    file_exists(LP),
+    read_file(LP, Text),
+    parse_toml(Text, Doc),
+    toml_array(Doc, "package", Arr),
+    map(lock_entry_to_resolved, Arr, Pkgs).
+
+type lock_entry_to_resolved  list (pair string toml_val) -> resolved -> o.
+lock_entry_to_resolved(Kvs, resolved(Name, Ver, Src, Path, Rev, Cksum, Deps)) :-
+    kv_str(Kvs, "name", Name),
+    kv_str(Kvs, "version", VerS),
+    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
+    kv_str(Kvs, "source", Src),
+    ( kv_str(Kvs, "rev", Rev) -> true ; Rev = "" ),
+    ( kv_str(Kvs, "checksum", Cksum) -> true ; Cksum = "" ),
+    ( kv_list(Kvs, "dependencies", Deps) -> true ; Deps = [] ),
+    ( starts_with("path+", Src) -> Path = drop_prefix("path+", Src) ; Path = "" ).
+
+type write_lockfile  string -> list resolved -> o.
+write_lockfile(Root, Pkgs) :-
+    sort(Pkgs, SPkgs),
+    map(format_lock_pkg, SPkgs, Blocks),
+    Header = "# This file is automatically @generated by doxa.\n# It is not intended for manual editing.\nversion = 1\n",
+    ( Blocks = [] -> Body = "" ; Body = "\n" ^ join("\n\n", Blocks) ^ "\n" ),
+    ( write_file(path_join(Root, lock_name), Header ^ Body) -> true
+    ; io_error(E), die("cannot write doxa.lock: " ^ E) ).
+
+type format_lock_pkg  resolved -> string -> o.
+format_lock_pkg(resolved(Name, Ver, Src, _, Rev, Cksum, Deps), Block) :-
+    ( Rev = "" -> RevLine = "" ; RevLine = "rev = " ^ toml_escape(Rev) ^ "\n" ),
+    ( Cksum = "" -> CkLine = "" ; CkLine = "checksum = " ^ toml_escape(Cksum) ^ "\n" ),
+    sort(Deps, SDeps),
+    Block = "[[package]]\nname = " ^ toml_escape(Name)
+          ^ "\nversion = " ^ toml_escape(show_semver(Ver))
+          ^ "\nsource = " ^ toml_escape(Src) ^ "\n"
+          ^ RevLine ^ CkLine
+          ^ "dependencies = " ^ show_toml_val(tlist(SDeps)).
+
+-- ---------------------------------------------------------------------------
+-- SHA-256 package integrity checksum
+
+type collect_files  string -> string -> list string -> o.
+collect_files(Base, Rel, Out) :-
+    ( Rel = "" -> Full = Base ; Full = path_join(Base, Rel) ),
+    ( list_dir(Full, Entries) ->
+        findall(P\ sigma E\ sigma R\ sigma Sub\
+            (member(E, Entries),
+             ( Rel = "" -> R = E ; R = path_join(Rel, E) ),
+             FP = path_join(Base, R),
+             ( is_dir(FP) -> collect_files(Base, R, Sub), member(P, Sub) ; P = R )),
+            Out)
+    ; Out = [] ).
+
+type pkg_checksum  string -> string -> o.
+pkg_checksum(PkgDir, Sum) :-
+    ( file_exists(path_join(PkgDir, manifest_name)) -> Top = [manifest_name]
+    ; file_exists(path_join(PkgDir, "doxa.project")) -> Top = ["doxa.project"]
+    ; Top = [] ),
+    ( is_dir(path_join(PkgDir, "src")) ->
+        collect_files(PkgDir, "src", SrcFiles)
+    ; SrcFiles = [] ),
+    append(Top, SrcFiles, All0),
+    sort(All0, All),
+    map(F\ H\ (read_file(path_join(PkgDir, F), Data), H = F ^ ":" ^ sha256(Data)), All, Parts),
+    Sum = "sha256:" ^ sha256(join("\n", Parts)).
+
+-- ---------------------------------------------------------------------------
+-- Git cache & checkout helpers ($DOXA_HOME/cache/git, $DOXA_HOME/checkouts)
+
+func git_cache_dir  string -> string.
+git_cache_dir(Url) =
+    path_join(path_join(doxa_home, "cache/git"),
+              pkg_name_from_url(Url) ^ "-" ^ first12(sha256(Url))).
+
+func checkout_dir  string -> string -> string.
+checkout_dir(Name, Rev) =
+    path_join(path_join(doxa_home, "checkouts"), Name ^ "-" ^ first12(Rev)).
+
+type ensure_git_mirror  string -> int -> string -> o.
+ensure_git_mirror(Url, Refresh, Mirror) :-
+    Mirror = git_cache_dir(Url),
+    ( is_dir(Mirror) ->
+        ( Refresh = 1 ->
+            ( run_cmd_in(Mirror, "git", ["fetch", "--tags", "--force", "--quiet", "origin", "+refs/*:refs/*"], C, _),
+              ( C = 0 -> true
+              ; run_cmd_in(Mirror, "git", ["fetch", "--tags", "--quiet", "origin"], _, _) ) )
+        ; true )
+    ; mkdir_p(parent_dir(Mirror)),
+      printf("    Fetching %s\n", [s(Url)]),
+      run_cmd("git", ["clone", "--bare", "--quiet", "--", Url, Mirror], Code, Out),
+      ( Code = 0 -> true ; die("git clone failed for " ^ Url ^ ": " ^ trim(Out)) ) ).
+
+type resolve_git_rev  string -> string -> string -> string -> o.
+resolve_git_rev(Mirror, Kind, Ref, Commit) :-
+    ( Kind = "rev"    -> Cands = [Ref ^ "^{commit}"]
+    ; Kind = "tag"    -> Cands = ["refs/tags/" ^ Ref ^ "^{commit}", Ref ^ "^{commit}"]
+    ; Kind = "branch" -> Cands = ["refs/heads/" ^ Ref ^ "^{commit}", Ref ^ "^{commit}"]
+    ; Cands = ["HEAD^{commit}"] ),
+    ( once((member(R, Cands),
+            run_cmd_in(Mirror, "git", ["rev-parse", "-q", "--verify", R], 0, Out),
+            Commit = trim(Out), not(Commit = ""))) -> true
+    ; die("cannot find revision " ^ Ref ^ " in " ^ Mirror) ).
+
+type list_semver_tags  string -> list (pair semver string) -> o.
+list_semver_tags(Mirror, Sorted) :-
+    run_cmd_in(Mirror, "git", ["tag", "-l"], Code, Out),
+    ( Code = 0 ->
+        findall(P\ sigma V\ sigma Rev\ sigma T\ sigma ROut\
+            (member(T, lines_of(Out)),
+             TT = trim(T), not(TT = ""),
+             parse_semver(TT, V),
+             run_cmd_in(Mirror, "git", ["rev-parse", "-q", "--verify", "refs/tags/" ^ TT ^ "^{commit}"], 0, ROut),
+             Rev = trim(ROut), not(Rev = ""),
+             P = pr(V, Rev)),
+            Pairs),
+        sort_semver_desc(Pairs, Sorted)
+    ; Sorted = [] ).
+
+-- Insertion sort descending by semver
+type sort_semver_desc  list (pair semver string) -> list (pair semver string) -> o.
+sort_semver_desc([], []).
+sort_semver_desc([X | Xs], Out) :-
+    sort_semver_desc(Xs, SXs), insert_semver_desc(X, SXs, Out).
+type insert_semver_desc  pair semver string -> list (pair semver string) -> list (pair semver string) -> o.
+insert_semver_desc(X, [], [X]).
+insert_semver_desc(pr(V1, R1), [pr(V2, R2) | Rest], Out) :-
+    ( semver_ge(V1, V2) -> Out = [pr(V1, R1), pr(V2, R2) | Rest]
+    ; insert_semver_desc(pr(V1, R1), Rest, Rest1), Out = [pr(V2, R2) | Rest1] ).
+
+type checkout_commit  string -> string -> string -> string -> o.
+checkout_commit(Name, Mirror, Rev, Dest) :-
+    Dest = checkout_dir(Name, Rev),
+    Ready = path_join(Dest, ".doxa-ready"),
+    ( is_dir(Dest), file_exists(Ready) -> true
+    ; ( is_dir(Dest) -> remove_all(Dest) ; true ),
+      mkdir_p(Dest),
+      -- archive to a temp tar then extract
+      Tar = path_join(doxa_home, "tmp-" ^ first12(Rev) ^ ".tar"),
+      run_cmd_in(Mirror, "git", ["archive", "--format=tar", "-o", Tar, Rev], C1, O1),
+      ( C1 = 0 -> true ; die("git archive failed for " ^ Name ^ "@" ^ first12(Rev) ^ ": " ^ trim(O1)) ),
+      run_cmd("tar", ["-xf", Tar, "-C", Dest], C2, O2),
+      remove_all(Tar),
+      ( C2 = 0 -> true ; die("tar extract failed for " ^ Name ^ ": " ^ trim(O2)) ),
+      write_file(Ready, Rev ^ "\n") ).
+
+-- ---------------------------------------------------------------------------
+-- Conflict-aware backtracking SemVer dependency resolver
+
+kind req_item ::= req_item string dep_spec string.  -- name, spec, base_dir
+
+type dep_names  list dep_entry -> list string -> o.
+dep_names(Deps, Names) :-
+    map(D\ N\ sigma S\ D = dep_entry(N, S), Deps, Names0),
+    sort(Names0, Names).
+
+type candidates_for  string -> dep_spec -> string -> int -> list resolved -> o.
+candidates_for(Name, dep_path_spec(Rel, Req), BaseDir, _, Cands) :-
+    P = resolve_rel(BaseDir, Rel),
+    ( is_dir(P) -> true ; die("dependency '" ^ Name ^ "': path not found: " ^ P) ),
+    load_manifest(P, manifest(_, VerS, _, Deps, _)),
+    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
+    ( matches_req(Ver, Req) ->
+        dep_names(Deps, DNs),
+        Cands = [resolved(Name, Ver, "path+" ^ P, P, "", "", DNs)]
+    ; Cands = [] ).
+candidates_for(Name, dep_git_spec(Url, Kind, Ref, Req), _, Refresh, Cands) :-
+    ensure_git_mirror(Url, Refresh, Mirror),
+    Src = "git+" ^ Url,
+    ( (Kind = "rev" ; Kind = "tag" ; Kind = "branch") ->
+        resolve_git_rev(Mirror, Kind, Ref, Rev),
+        checkout_commit(Name, Mirror, Rev, P),
+        load_manifest(P, manifest(_, VerS, _, Deps, _)),
+        ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
+        ( matches_req(Ver, Req) ->
+            pkg_checksum(P, Ck), dep_names(Deps, DNs),
+            Cands = [resolved(Name, Ver, Src, P, Rev, Ck, DNs)]
+        ; Cands = [] )
+    ; list_semver_tags(Mirror, Tagged),
+      ( Tagged = [] ->
+          resolve_git_rev(Mirror, "head", "HEAD", Rev),
+          checkout_commit(Name, Mirror, Rev, P),
+          load_manifest(P, manifest(_, VerS, _, Deps, _)),
+          ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
+          ( matches_req(Ver, Req) ->
+              pkg_checksum(P, Ck), dep_names(Deps, DNs),
+              Cands = [resolved(Name, Ver, Src, P, Rev, Ck, DNs)]
+          ; Cands = [] )
+      ; findall(Cand\ sigma V\ sigma Rev\ sigma P\ sigma VerS\ sigma Deps\ sigma Ver\ sigma Ck\ sigma DNs\
+            (member(pr(V, Rev), Tagged),
+             matches_req(V, Req),
+             checkout_commit(Name, Mirror, Rev, P),
+             load_manifest(P, manifest(_, VerS, _, Deps, _)),
+             ( parse_semver(VerS, Ver) -> true ; Ver = V ),
+             pkg_checksum(P, Ck), dep_names(Deps, DNs),
+             Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs)),
+            Cands) ) ).
+
+type compatible_spec  resolved -> dep_spec -> string -> o.
+compatible_spec(resolved(_, Ver, Src, _, _, _, _), dep_path_spec(Rel, Req), BaseDir) :-
+    Src = "path+" ^ resolve_rel(BaseDir, Rel),
+    matches_req(Ver, Req).
+compatible_spec(resolved(_, Ver, Src, _, Rev, _, _), dep_git_spec(Url, Kind, Ref, Req), _) :-
+    Src = "git+" ^ Url,
+    ( Kind = "rev" -> starts_with(Ref, Rev) ; true ),
+    matches_req(Ver, Req).
+
+type solve_deps  list req_item -> list req_item -> list resolved -> int -> list resolved -> o.
+solve_deps([], _, Chosen, _, Chosen).
+solve_deps([req_item(Name, Spec, BaseDir) | Rest], SeenReqs, Chosen, Refresh, Out) :-
+    AllReqs = [req_item(Name, Spec, BaseDir) | SeenReqs],
+    ( once((member(Existing, Chosen), Existing = resolved(Name, _, _, _, _, _, _))) ->
+        compatible_spec(Existing, Spec, BaseDir),
+        solve_deps(Rest, AllReqs, Chosen, Refresh, Out)
+    ; candidates_for(Name, Spec, BaseDir, Refresh, Cands),
+      member(Cand, Cands),
+      all(R\ (R = req_item(RN, RS, RBD), (RN = Name -> compatible_spec(Cand, RS, RBD) ; true)), AllReqs),
+      Cand = resolved(_, _, _, CP, _, _, _),
+      load_manifest(CP, manifest(_, _, _, SubDeps, _)),
+      map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, CP)), SubDeps, SubReqs),
+      append(Rest, SubReqs, NextQ),
+      solve_deps(NextQ, AllReqs, [Cand | Chosen], Refresh, Out) ).
+
+type resolve_graph  string -> manifest -> int -> list resolved -> o.
+resolve_graph(Root, manifest(_, _, _, Deps, _), Refresh, Resolved) :-
+    map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, Root)), Deps, InitQ),
+    ( once(solve_deps(InitQ, [], [], Refresh, Resolved)) -> true
+    ; die("failed to resolve a compatible dependency graph (conflicting version or source requirements)") ).
+
+-- ---------------------------------------------------------------------------
+-- Lockfile-verified fetching
+
+type find_resolved  list resolved -> string -> resolved -> o.
+find_resolved(Pkgs, Name, R) :- member(R, Pkgs), R = resolved(Name, _, _, _, _, _, _).
+
+type ensure_fetched  string -> manifest -> int -> int -> list resolved -> o.
+ensure_fetched(_, manifest(_, _, _, [], _), _, _, []).
+ensure_fetched(Root, Man, ForceResolve, Refresh, Resolved) :-
+    Man = manifest(_, _, _, Deps, _), not(Deps = []),
+    ( ForceResolve = 0, load_lockfile(Root, LockPkgs),
+      all(D\ (D = dep_entry(DN, _), find_resolved(LockPkgs, DN, _)), Deps),
+      map(hydrate_locked, LockPkgs, Hydrated),
+      all(D\ (D = dep_entry(DN, DS), find_resolved(Hydrated, DN, R), compatible_spec(R, DS, Root)), Deps) ->
+        Resolved = Hydrated
+    ; resolve_graph(Root, Man, Refresh, Resolved),
+      write_lockfile(Root, Resolved) ).
+
+type hydrate_locked  resolved -> resolved -> o.
+hydrate_locked(resolved(Name, Ver, Src, Path, Rev, Ck, Deps), Out) :-
+    ( starts_with("path+", Src) ->
+        is_dir(Path), Out = resolved(Name, Ver, Src, Path, "", "", Deps)
+    ; starts_with("git+", Src) ->
+        Url = drop_prefix("git+", Src),
+        ensure_git_mirror(Url, 0, Mirror),
+        checkout_commit(Name, Mirror, Rev, P),
+        pkg_checksum(P, ActualCk),
+        ( not(Ck = ""), not(ActualCk = Ck) ->
+            die("checksum mismatch for " ^ Name ^ "@" ^ show_semver(Ver)
+                ^ " (" ^ first12(Rev) ^ "): expected " ^ Ck ^ ", got " ^ ActualCk)
+        ; Out = resolved(Name, Ver, Src, P, Rev, ActualCk, Deps) ) ).
+
+-- ---------------------------------------------------------------------------
+-- Compiler invocation
+
+type find_doxac  string -> o.
+find_doxac(Doxac) :-
+    ( getenv("DOXAC", E), not(E = "") -> Doxac = E
+    ; ( file_exists("doxac/build/doxac") -> Doxac = "doxac/build/doxac"
+      ; run_cmd("which", ["doxac"], 0, Out), Doxac = trim(Out), not(Doxac = "") -> true
+      ; die("doxac not found; set DOXAC or add doxac to PATH") ) ).
+
+type include_flags  string -> list resolved -> list string -> o.
+include_flags(Root, Resolved, Flags) :-
+    findall(F\ sigma R\ sigma P\
+        (member(R, Resolved), R = resolved(_, _, _, P, _, _, _),
+         DS = path_join(P, "src"), is_dir(DS),
+         (F = "-I" ; F = DS)),
+        DepFlags),
+    Flags = ["-I", path_join(Root, "src") | DepFlags].
+
+type build_project  string -> manifest -> list string -> string -> o.
+build_project(Root, Man, ExtraArgs, OutBin) :-
+    Man = manifest(Name, _, Main, _, BFlags),
+    ( Main = "" -> die("doxa.toml names no main module: this is a library package") ; true ),
+    ensure_fetched(Root, Man, 0, 0, Resolved),
+    find_doxac(Doxac),
+    OutDir = path_join(Root, "build"), mkdir_p(OutDir),
+    OutBin = path_join(OutDir, Name),
+    include_flags(Root, Resolved, Inc),
+    append([path_join(Root, Main), "-o", OutBin], Inc, A1),
+    append(A1, BFlags, A2),
+    append(A2, ExtraArgs, AllArgs),
+    run_cmd_in(Root, Doxac, AllArgs, Code, Out),
+    ( not(Out = "") -> print(Out) ; true ),
+    ( Code = 0 -> true ; halt(Code) ).
+
+-- ---------------------------------------------------------------------------
+-- Commands
+
+type cmd_new  list string -> o.
+cmd_new(Args) :-
+    ( memb("--lib", Args) -> IsLib = 1 ; IsLib = 0 ),
+    filter(A\ not(starts_with("-", A)), Args, Pos),
+    ( Pos = [Name | _] -> true ; die("usage: doxa new <name> [--lib]") ),
+    ( valid_pkg_name(Name) -> true ; die("a name must start with a-z and contain only a-z, 0-9, and _") ),
+    ( file_exists(Name) -> die(Name ^ " already exists") ; true ),
+    mkdir_p(path_join(Name, "src")), mkdir_p(path_join(Name, "tests")),
+    ( IsLib = 1 ->
+        write_manifest(Name, manifest(Name, "0.1.0", "", [], [])),
+        write_file(path_join(Name, "src/" ^ Name ^ ".doxa"),
+                   "-- Library module " ^ Name ^ "\nmodule " ^ Name ^ ".\n"),
+        printf("    Created library package `%s`\n", [s(Name)])
+    ; write_manifest(Name, manifest(Name, "0.1.0", "src/" ^ Name ^ ".doxa", [], [])),
+      write_file(path_join(Name, "src/" ^ Name ^ ".doxa"),
+                 "-- " ^ Name ^ "\nmodule " ^ Name ^ ".\n\ntype main o.\nmain :- print \"Hello from " ^ Name ^ "!\\n\".\n"),
+      printf("    Created binary package `%s`; try: cd %s && doxa run\n", [s(Name), s(Name)]) ),
+    write_file(path_join(Name, ".gitignore"), "build/\n").
+
+type cmd_run  list string -> o.
+cmd_run(Args) :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    build_project(Root, Man, [], OutBin),
+    ( exec_replace(OutBin, Args) -> true ; io_error(E), die("exec failed: " ^ E) ).
+
+type cmd_check  o.
+cmd_check :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    ensure_fetched(Root, Man, 0, 0, Resolved),
+    Man = manifest(_, _, _, _, BFlags),
+    find_doxac(Doxac),
+    OutDir = path_join(Root, "build"), mkdir_p(OutDir),
+    include_flags(Root, Resolved, Inc),
+    list_dir(path_join(Root, "src"), Entries),
+    filter(E\ ends_with(".doxa", E), Entries, Srcs),
+    check_files(Root, Doxac, OutDir, Inc, BFlags, Srcs, 0, Bad),
+    ( Bad = 0 -> true ; halt(1) ).
+
+type check_files  string -> string -> string -> list string -> list string -> list string -> int -> int -> o.
+check_files(_, _, _, _, _, [], Bad, Bad).
+check_files(Root, Doxac, OutDir, Inc, BFlags, [F | Fs], Bad0, Bad) :-
+    append([path_join(path_join(Root, "src"), F), "-o", path_join(OutDir, "check")], Inc, A1),
+    append(A1, BFlags, A2), append(A2, ["--check"], AllArgs),
+    run_cmd_in(Root, Doxac, AllArgs, _, Out),
+    filter(L\ (not(trim(L) = ""), not(string_index("main module must define main", L, _))), lines_of(Out), Errs),
+    ( Errs = [] -> Bad1 = Bad0
+    ; print(join("\n", Errs) ^ "\n"), Bad1 = 1 ),
+    check_files(Root, Doxac, OutDir, Inc, BFlags, Fs, Bad1, Bad).
+
+type cmd_test  list string -> o.
+cmd_test(Args) :-
+    ( memb("--update", Args) -> Upd = 1 ; Upd = 0 ),
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    ensure_fetched(Root, Man, 0, 0, Resolved),
+    Man = manifest(_, _, _, _, BFlags),
+    find_doxac(Doxac),
+    OutDir = path_join(Root, "build/tests"), mkdir_p(OutDir),
+    include_flags(Root, Resolved, Inc),
+    list_dir(path_join(Root, "tests"), Entries),
+    filter(E\ ends_with(".doxa", E), Entries, Tests),
+    ( Tests = [] -> die("no tests found in tests/") ; true ),
+    run_tests(Root, Doxac, OutDir, Inc, BFlags, Upd, Tests, 0, 0, Pass, Fail),
+    printf("%d passed, %d failed\n", [i(Pass), i(Fail)]),
+    ( Fail = 0 -> true ; halt(1) ).
+
+type run_tests  string -> string -> string -> list string -> list string -> int -> list string -> int -> int -> int -> int -> o.
+run_tests(_, _, _, _, _, _, [], P, F, P, F).
+run_tests(Root, Doxac, OutDir, Inc, BFlags, Upd, [T | Ts], P0, F0, P, F) :-
+    TName = strip_ext(".doxa", T),
+    TBin  = path_join(OutDir, TName),
+    TExp  = path_join(path_join(Root, "tests"), TName ^ ".out"),
+    append([path_join(path_join(Root, "tests"), T), "-o", TBin], Inc, A1),
+    append(A1, BFlags, AllArgs),
+    run_cmd_in(Root, Doxac, AllArgs, CCode, COut),
+    ( CCode = 0 ->
+        run_cmd_in(Root, TBin, [], RCode, ROut),
+        ( RCode = 0 -> Got = ROut ; Got = ROut ^ "exit status " ^ int_to_string(RCode) ^ "\n" )
+    ; Got = COut ),
+    ( Upd = 1 -> write_file(TExp, Got) ; true ),
+    ( file_exists(TExp), read_file(TExp, Want) ->
+        ( Got = Want -> printf("ok    %s\n", [s(TName)]), P1 is P0 + 1, F1 = F0
+        ; printf("FAIL  %s\n", [s(TName)]), P1 = P0, F1 is F0 + 1 )
+    ; printf("FAIL  %s (missing %s.out; run `doxa test --update`)\n", [s(TName), s(TName)]),
+      P1 = P0, F1 is F0 + 1 ),
+    run_tests(Root, Doxac, OutDir, Inc, BFlags, Upd, Ts, P1, F1, P, F).
+
+type parse_add_opts
+    list string ->
+    string -> string -> string -> string -> string -> string ->
+    string -> string -> string -> string -> string -> string -> o.
+parse_add_opts([], P, G, T, R, B, V, P, G, T, R, B, V).
+parse_add_opts(["--path", Val | Rest], _, G, T, R, B, V, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, Val, G, T, R, B, V, P1, G1, T1, R1, B1, V1).
+parse_add_opts(["--git", Val | Rest], P, _, T, R, B, V, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, P, Val, T, R, B, V, P1, G1, T1, R1, B1, V1).
+parse_add_opts(["--tag", Val | Rest], P, G, _, R, B, V, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, P, G, Val, R, B, V, P1, G1, T1, R1, B1, V1).
+parse_add_opts(["--rev", Val | Rest], P, G, T, _, B, V, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, P, G, T, Val, B, V, P1, G1, T1, R1, B1, V1).
+parse_add_opts(["--branch", Val | Rest], P, G, T, R, _, V, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, P, G, T, R, Val, V, P1, G1, T1, R1, B1, V1).
+parse_add_opts(["--version", Val | Rest], P, G, T, R, B, _, P1, G1, T1, R1, B1, V1) :-
+    parse_add_opts(Rest, P, G, T, R, B, Val, P1, G1, T1, R1, B1, V1).
+
+type set_dep  list dep_entry -> dep_entry -> list dep_entry -> o.
+set_dep([], E, [E]).
+set_dep([dep_entry(N, _) | Rest], dep_entry(N, S), [dep_entry(N, S) | Rest]).
+set_dep([dep_entry(N1, S1) | Rest], E, [dep_entry(N1, S1) | Rest1]) :-
+    E = dep_entry(N2, _), not(N1 = N2), set_dep(Rest, E, Rest1).
+
+type remove_dep  list dep_entry -> string -> list dep_entry -> o.
+remove_dep([], _, []).
+remove_dep([dep_entry(N, _) | Rest], N, Rest).
+remove_dep([dep_entry(N1, S1) | Rest], N, [dep_entry(N1, S1) | Rest1]) :-
+    not(N1 = N), remove_dep(Rest, N, Rest1).
+
+type cmd_add  list string -> o.
+cmd_add([]) :- die("usage: doxa add <name-or-url> [--path P | --git URL [--tag T | --rev R | --branch B] | --version V]").
+cmd_add([Target | Opts]) :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF)),
+    parse_add_opts(Opts, "", "", "", "", "", "", DPath, DGit, Tag, Rev, Br, DVer),
+    ( DVer = "" -> Req = "*" ; Req = DVer ),
+    ( not(DPath = "") -> Name = Target, Spec = dep_path_spec(DPath, Req)
+    ; not(DGit  = "") -> Name = Target, make_git_spec(DGit, Tag, Rev, Br, Req, Spec)
+    ; ( string_index("://", Target, _) ; starts_with("git@", Target) ) ->
+        Name = pkg_name_from_url(Target), make_git_spec(Target, Tag, Rev, Br, Req, Spec)
+    ; is_dir(Target) ->
+        AbsT = resolve_rel(Cur, Target),
+        load_manifest(AbsT, manifest(Name, _, _, _, _)),
+        ( is_dir(path_join(AbsT, ".git")), Req = "*", Rev = "" ->
+            make_git_spec(AbsT, Tag, Rev, Br, Req, Spec)
+        ; Spec = dep_path_spec(AbsT, Req) )
+    ; die("cannot determine source for '" ^ Target ^ "'; pass --git URL or --path DIR") ),
+    set_dep(Deps, dep_entry(Name, Spec), Deps1),
+    Man1 = manifest(PN, PV, PM, Deps1, BF),
+    ( Spec = dep_git_spec(_, _, _, _) -> RefFlag = 1 ; RefFlag = 0 ),
+    ensure_fetched(Root, Man1, 1, RefFlag, Resolved),
+    write_manifest(Root, Man1),
+    find_resolved(Resolved, Name, resolved(RN, RV, RS, _, RRev, _, _)),
+    ( RRev = "" -> RevInfo = "" ; RevInfo = " @ " ^ first12(RRev) ),
+    printf("    Added %s v%s (%s%s)\n", [s(RN), s(show_semver(RV)), s(RS), s(RevInfo)]).
+
+type make_git_spec  string -> string -> string -> string -> string -> dep_spec -> o.
+make_git_spec(Url, Tag, Rev, Br, Req, Spec) :-
+    ( not(Rev = "") -> Spec = dep_git_spec(Url, "rev", Rev, Req)
+    ; not(Tag = "") -> Spec = dep_git_spec(Url, "tag", Tag, Req)
+    ; not(Br  = "") -> Spec = dep_git_spec(Url, "branch", Br, Req)
+    ; Spec = dep_git_spec(Url, "ver", "", Req) ).
+
+type cmd_remove  list string -> o.
+cmd_remove([]) :- die("usage: doxa remove <name>").
+cmd_remove([Name | _]) :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF)),
+    ( memb(dep_entry(Name, _), Deps) -> true ; die("dependency '" ^ Name ^ "' not found in doxa.toml") ),
+    remove_dep(Deps, Name, Deps1),
+    Man1 = manifest(PN, PV, PM, Deps1, BF),
+    write_manifest(Root, Man1),
+    resolve_graph(Root, Man1, 0, Resolved),
+    write_lockfile(Root, Resolved),
+    printf("    Removed %s\n", [s(Name)]).
+
+type cmd_fetch  o.
+cmd_fetch :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    ensure_fetched(Root, Man, 0, 0, Resolved),
+    length(Resolved, N),
+    printf("    Fetched %d package(s) into %s\n", [i(N), s(doxa_home)]).
+
+type cmd_update  o.
+cmd_update :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    ensure_fetched(Root, Man, 1, 1, Resolved),
+    length(Resolved, N),
+    printf("    Updated doxa.lock (%d package(s))\n", [i(N)]).
+
+type cmd_tree  o.
+cmd_tree :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
+    Man = manifest(PN, PV, _, Deps, _),
+    ensure_fetched(Root, Man, 0, 0, Resolved),
+    printf("%s v%s (%s)\n", [s(PN), s(PV), s(Root)]),
+    dep_names(Deps, TopNames),
+    show_tree(TopNames, Resolved, "", [], _).
+
+type show_tree  list string -> list resolved -> string -> list string -> list string -> o.
+show_tree([], _, _, Seen, Seen).
+show_tree([N | Rest], Resolved, Prefix, Seen0, Seen) :-
+    ( Rest = [] -> Branch = "└── ", NextPref = Prefix ^ "    "
+    ; Branch = "├── ", NextPref = Prefix ^ "│   " ),
+    find_resolved(Resolved, N, resolved(_, Ver, Src, _, Rev, _, SubDeps)),
+    ( Rev = "" -> RevInfo = "" ; RevInfo = " [" ^ first12(Rev) ^ "]" ),
+    ( memb(N, Seen0) ->
+        printf("%s%s%s v%s (%s)%s (*)\n", [s(Prefix), s(Branch), s(N), s(show_semver(Ver)), s(Src), s(RevInfo)]),
+        Seen1 = Seen0
+    ; printf("%s%s%s v%s (%s)%s\n", [s(Prefix), s(Branch), s(N), s(show_semver(Ver)), s(Src), s(RevInfo)]),
+      show_tree(SubDeps, Resolved, NextPref, [N | Seen0], Seen1) ),
+    show_tree(Rest, Resolved, Prefix, Seen1, Seen).
+
+type usage  o.
+usage :-
+    print("usage: doxa <command> [args]\n"),
+    print("  new <name> [--lib]   create a new binary or library package\n"),
+    print("  build [opts]         resolve, fetch, and compile\n"),
+    print("  run [args]           build and run the binary\n"),
+    print("  test [--update]      compile and run tests/*.doxa\n"),
+    print("  check                type-check src/*.doxa\n"),
+    print("  add <target> [opts]  add a dependency (--path, --git, --tag, --rev, --branch, --version)\n"),
+    print("  remove <name>        remove a dependency\n"),
+    print("  fetch                fetch locked dependencies into $DOXA_HOME\n"),
+    print("  update               re-resolve dependencies to latest matching\n"),
+    print("  tree                 print the resolved dependency tree\n"),
+    print("  fmt / doc            not implemented yet\n").
+
+type main  o.
+main :-
+    program_args(Args),
+    ( Args = [] -> usage
+    ; Args = ["help" | _] -> usage
+    ; Args = ["-h" | _] -> usage
+    ; Args = ["--help" | _] -> usage
+    ; Args = ["new" | R]    -> cmd_new(R)
+    ; Args = ["build" | R]  -> cwd(C), find_root(C, Rt), load_manifest(Rt, M), build_project(Rt, M, R, _)
+    ; Args = ["run" | R]    -> cmd_run(R)
+    ; Args = ["test" | R]   -> cmd_test(R)
+    ; Args = ["check" | _]  -> cmd_check
+    ; Args = ["add" | R]    -> cmd_add(R)
+    ; Args = ["remove" | R] -> cmd_remove(R)
+    ; Args = ["fetch" | _]  -> cmd_fetch
+    ; Args = ["update" | _] -> cmd_update
+    ; Args = ["tree" | _]   -> cmd_tree
+    ; Args = ["fmt" | _]    -> die("doxa fmt is not implemented yet")
+    ; Args = ["doc" | _]    -> die("doxa doc is not implemented yet")
+    ; usage, halt(2) ).

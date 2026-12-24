@@ -1,0 +1,205 @@
+-- toml: a clean TOML subset parser and serializer for Doxa.
+-- Supports tables ([section]), array-of-tables ([[section]]), strings,
+-- integers, booleans, string lists, inline tables, and # comments.
+module toml.
+accumulate lists.
+
+kind toml_val ::= tstr string
+                | tint int
+                | tbool int                      -- 1 = true, 0 = false
+                | tlist (list string)
+                | ttable (list (pair string toml_val)).
+
+kind toml_doc ::= toml_doc (list (pair string (list (pair string toml_val))))   -- named tables
+                           (list (pair string (list (pair string toml_val)))).  -- [[array]] tables
+
+-- Strip # comments outside double quotes
+type strip_comment  string -> string -> o.
+type strip_c_loop   string -> int -> int -> int -> string -> o.
+strip_comment(S, Out) :- strip_c_loop(S, 0, size(S), 0, Out).
+strip_c_loop(S, I, Len, _, Out) :- I >= Len, Out = S.
+strip_c_loop(S, I, Len, InQ, Out) :-
+    I < Len, byte_at(S, I, B),
+    ( B = 92, InQ = 1 ->                         -- backslash inside quote
+        I1 is I + 2, strip_c_loop(S, I1, Len, 1, Out)
+    ; B = 34 ->                                  -- '"'
+        InQ1 is 1 - InQ, I1 is I + 1, strip_c_loop(S, I1, Len, InQ1, Out)
+    ; B = 35, InQ = 0 ->                         -- '#' outside quote
+        Out = substring(S, 0, I)
+    ; I1 is I + 1, strip_c_loop(S, I1, Len, InQ, Out) ).
+
+-- Unquote a double-quoted string literal (handles \\, \", \n)
+type unquote_str  string -> string -> o.
+type unescape_str string -> int -> int -> string -> o.
+unquote_str(S, Out) :-
+    T = trim(S), Len = size(T),
+    if (Len >= 2, byte_at(T, 0, 34), byte_at(T, Len - 1, 34)) then
+        Inner = substring(T, 1, Len - 2),
+        unescape_str(Inner, 0, size(Inner), Out)
+    else
+        Out = T.
+
+unescape_str(S, I, Len, "") :- I >= Len.
+unescape_str(S, I, Len, Out) :-
+    I < Len, byte_at(S, I, B),
+    ( B = 92, I + 1 < Len, byte_at(S, I + 1, N) ->
+        ( N = 110 -> Ch = "\n"
+        ; N = 34  -> Ch = "\""
+        ; N = 92  -> Ch = "\\"
+        ; Ch = substring(S, I + 1, 1) ),
+        I1 is I + 2, unescape_str(S, I1, Len, Rest), Out = Ch ^ Rest
+    ; Ch = substring(S, I, 1),
+      I1 is I + 1, unescape_str(S, I1, Len, Rest), Out = Ch ^ Rest ).
+
+-- Escape a string for TOML output
+func toml_escape  string -> string.
+toml_escape(S) = "\"" ^ esc_loop(S, 0, size(S)) ^ "\"".
+
+func esc_loop  string -> int -> int -> string.
+esc_loop(_, I, Len) = "" :- I >= Len.
+esc_loop(S, I, Len) = Ch ^ esc_loop(S, I + 1, Len) :-
+    I < Len, byte_at(S, I, B),
+    ( B = 92 -> Ch = "\\\\"
+    ; B = 34 -> Ch = "\\\""
+    ; B = 10 -> Ch = "\\n"
+    ; Ch = substring(S, I, 1) ).
+
+-- Split a string by a single-char delimiter outside double quotes and braces
+type split_top  string -> int -> list string -> o.
+type split_t_loop string -> int -> int -> int -> int -> int -> int -> list string -> o.
+split_top(S, Delim, Parts) :-
+    split_t_loop(S, Delim, 0, 0, size(S), 0, 0, Parts).
+split_t_loop(S, _, Start, I, Len, _, _, [Piece]) :-
+    I >= Len, Piece = trim(substring(S, Start, Len - Start)).
+split_t_loop(S, Delim, Start, I, Len, InQ, Depth, Out) :-
+    I < Len, byte_at(S, I, B),
+    ( B = 92, InQ = 1 ->
+        I1 is I + 2, split_t_loop(S, Delim, Start, I1, Len, 1, Depth, Out)
+    ; B = 34 ->
+        InQ1 is 1 - InQ, I1 is I + 1, split_t_loop(S, Delim, Start, I1, Len, InQ1, Depth, Out)
+    ; InQ = 0, (B = 123 ; B = 91) ->             -- '{' or '['
+        D1 is Depth + 1, I1 is I + 1, split_t_loop(S, Delim, Start, I1, Len, 0, D1, Out)
+    ; InQ = 0, (B = 125 ; B = 93), Depth > 0 ->  -- '}' or ']'
+        D1 is Depth - 1, I1 is I + 1, split_t_loop(S, Delim, Start, I1, Len, 0, D1, Out)
+    ; InQ = 0, Depth = 0, B = Delim ->
+        Piece = trim(substring(S, Start, I - Start)),
+        I1 is I + 1, split_t_loop(S, Delim, I1, I1, Len, 0, 0, Rest),
+        Out = [Piece | Rest]
+    ; I1 is I + 1, split_t_loop(S, Delim, Start, I1, Len, InQ, Depth, Out) ).
+
+-- Parse key = value line
+type split_kv  string -> string -> string -> o.
+split_kv(Line, Key, Val) :-
+    string_index("=", Line, Eq),
+    Key = trim(substring(Line, 0, Eq)),
+    Val = trim(substring(Line, Eq + 1, size(Line) - Eq - 1)).
+
+-- Parse a TOML value
+type parse_toml_val  string -> toml_val -> o.
+parse_toml_val(Raw, Val) :-
+    T = trim(Raw), Len = size(T),
+    ( T = "true" -> Val = tbool(1)
+    ; T = "false" -> Val = tbool(0)
+    ; Len >= 2, byte_at(T, 0, 34), byte_at(T, Len - 1, 34) ->
+        unquote_str(T, U), Val = tstr(U)
+    ; Len >= 2, byte_at(T, 0, 91), byte_at(T, Len - 1, 93) ->     -- [...]
+        Inner = trim(substring(T, 1, Len - 2)),
+        ( Inner = "" -> Val = tlist([])
+        ; split_top(Inner, 44, RawItems),
+          filter(X\ not(X = ""), RawItems, Items),
+          map(unquote_str, Items, Strs),
+          Val = tlist(Strs) )
+    ; Len >= 2, byte_at(T, 0, 123), byte_at(T, Len - 1, 125) ->   -- {...}
+        Inner = trim(substring(T, 1, Len - 2)),
+        ( Inner = "" -> Val = ttable([])
+        ; split_top(Inner, 44, RawItems),
+          filter(X\ not(X = ""), RawItems, Items),
+          parse_inline_kvs(Items, Kvs),
+          Val = ttable(Kvs) )
+    ; string_to_int(T, N) -> Val = tint(N)
+    ; Val = tstr(T) ).
+
+type parse_inline_kvs  list string -> list (pair string toml_val) -> o.
+parse_inline_kvs([], []).
+parse_inline_kvs([Item | Rest], [pr(K, V) | Kvs]) :-
+    split_kv(Item, K, RV), parse_toml_val(RV, V),
+    parse_inline_kvs(Rest, Kvs).
+
+-- Parse a full TOML document
+type parse_toml  string -> toml_doc -> o.
+type parse_toml_lines
+    list string -> string -> int -> list (pair string toml_val) ->
+    list (pair string (list (pair string toml_val))) ->
+    list (pair string (list (pair string toml_val))) ->
+    toml_doc -> o.
+
+parse_toml(Text, Doc) :-
+    parse_toml_lines(lines_of(Text), "", 0, [], [], [], Doc).
+
+type flush_section
+    string -> int -> list (pair string toml_val) ->
+    list (pair string (list (pair string toml_val))) ->
+    list (pair string (list (pair string toml_val))) ->
+    list (pair string (list (pair string toml_val))) ->
+    list (pair string (list (pair string toml_val))) -> o.
+flush_section("", _, _, Tables, Arrays, Tables, Arrays).
+flush_section(Sec, 0, Kvs, Tables, Arrays, Tables1, Arrays) :-
+    not(Sec = ""), rev(Kvs, RKvs),
+    append(Tables, [pr(Sec, RKvs)], Tables1).
+flush_section(Sec, 1, Kvs, Tables, Arrays, Tables, Arrays1) :-
+    not(Sec = ""), rev(Kvs, RKvs),
+    append(Arrays, [pr(Sec, RKvs)], Arrays1).
+
+parse_toml_lines([], Sec, IsArr, Kvs, Tables, Arrays, toml_doc(Tables1, Arrays1)) :-
+    flush_section(Sec, IsArr, Kvs, Tables, Arrays, Tables1, Arrays1).
+parse_toml_lines([Raw | Rest], Sec, IsArr, Kvs, Tables, Arrays, Doc) :-
+    strip_comment(Raw, NoC), Line = trim(NoC), Len = size(Line),
+    ( Line = "" ->
+        parse_toml_lines(Rest, Sec, IsArr, Kvs, Tables, Arrays, Doc)
+    ; Len >= 4, byte_at(Line, 0, 91), byte_at(Line, 1, 91),
+      byte_at(Line, Len - 2, 93), byte_at(Line, Len - 1, 93) ->
+        NewSec = trim(substring(Line, 2, Len - 4)),
+        flush_section(Sec, IsArr, Kvs, Tables, Arrays, T1, A1),
+        parse_toml_lines(Rest, NewSec, 1, [], T1, A1, Doc)
+    ; Len >= 2, byte_at(Line, 0, 91), byte_at(Line, Len - 1, 93) ->
+        NewSec = trim(substring(Line, 1, Len - 2)),
+        flush_section(Sec, IsArr, Kvs, Tables, Arrays, T1, A1),
+        parse_toml_lines(Rest, NewSec, 0, [], T1, A1, Doc)
+    ; split_kv(Line, K, RV), parse_toml_val(RV, V) ->
+        parse_toml_lines(Rest, Sec, IsArr, [pr(K, V) | Kvs], Tables, Arrays, Doc)
+    ; parse_toml_lines(Rest, Sec, IsArr, Kvs, Tables, Arrays, Doc) ).
+
+-- Lookup helpers
+type toml_table  toml_doc -> string -> list (pair string toml_val) -> o.
+toml_table(toml_doc(Ts, _), Name, Kvs) :- memb(pr(Name, Kvs), Ts).
+
+type toml_array  toml_doc -> string -> list (list (pair string toml_val)) -> o.
+toml_array(toml_doc(_, As), Name, Out) :-
+    findall(Kvs\ member(pr(Name, Kvs), As), Out).
+
+type kv_get  list (pair string toml_val) -> string -> toml_val -> o.
+kv_get(Kvs, Key, Val) :- memb(pr(Key, Val), Kvs).
+
+type kv_str  list (pair string toml_val) -> string -> string -> o.
+kv_str(Kvs, Key, S) :- kv_get(Kvs, Key, tstr(S)).
+
+type kv_list  list (pair string toml_val) -> string -> list string -> o.
+kv_list(Kvs, Key, L) :- kv_get(Kvs, Key, tlist(L)).
+
+-- Format a TOML value
+func show_toml_val  toml_val -> string.
+show_toml_val(tstr(S))   = toml_escape(S).
+show_toml_val(tint(N))   = int_to_string(N).
+show_toml_val(tbool(1))  = "true".
+show_toml_val(tbool(0))  = "false".
+show_toml_val(tlist([])) = "[]".
+show_toml_val(tlist(Xs)) = "[" ^ join(", ", map_escape(Xs)) ^ "]".
+show_toml_val(ttable(Kvs)) = "{ " ^ join(", ", map_kv_inline(Kvs)) ^ " }".
+
+func map_escape  list string -> list string.
+map_escape([]) = [].
+map_escape([X | Xs]) = [toml_escape(X) | map_escape(Xs)].
+
+func map_kv_inline  list (pair string toml_val) -> list string.
+map_kv_inline([]) = [].
+map_kv_inline([pr(K, V) | Rest]) = [K ^ " = " ^ show_toml_val(V) | map_kv_inline(Rest)].

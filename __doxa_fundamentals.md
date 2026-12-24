@@ -432,6 +432,56 @@ and sets $u \preceq_K v \iff \sigma_K(u) \ge \sigma_K(v)$, automatically yieldin
 As documented in `ANALYSIS.md` (lines 97--99), Doxa realizes the rigid-sort layer directly through static `kind` declarations (`o`, `pair`, algebraic sorts, and agents parameterized by their ontology `agent P`), while full internal topos/sheaf/Kripke--Joyal semantics and FIPA "strongly translatable" ontology morphisms remain open theoretical extensions outside `doxac/lib/`.
 
 
+## Comparison of Doxa with Jason and JaCaMo — 2026-12-24 {serves="B K I D L" short="Doxa vs. Jason and JaCaMo"}
+
+**Doxa** and **Jason + JaCaMo** both build multi-agent systems with BDI and normative concepts, but they come from opposite traditions:
+
+- **JaCaMo** (Jason + CArtAgO + Moise) is an **engineering platform** for running distributed, reactive, organization-aware agents on the JVM.
+- **Doxa** is a **compiled, formally grounded logic programming language** centered on legal reasoning, argumentation, Kelsenian norms, and modal/epistemic/doxastic model checking.
+
+```{=latex}
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.37\linewidth}>{\raggedright\arraybackslash}p{0.37\linewidth}@{}}
+\caption{Architectural comparison of Doxa with Jason + JaCaMo.}\\
+\toprule
+\textbf{Dimension} & \textbf{Doxa} & \textbf{Jason + JaCaMo} \\
+\midrule
+\endhead
+Core paradigm & Higher-order logic programming ($\lambda$Prolog: \texttt{kind}, \texttt{type}, \texttt{func}, \texttt{x\textbackslash\ t}, \texttt{pi}, \texttt{sigma}, \texttt{=>}) + $\pi$-calculus & AgentSpeak(L) event-driven reactive BDI (\texttt{+!goal : context <- body}) + Java \\
+Execution / runtime & \textbf{Compiled to native code via LLVM} (\texttt{doxac}, C++ runtime \texttt{libdoxart.a}, CPS, GC, preemption, \texttt{--workers}); Lean 4 proofs for core models & \textbf{Interpreted on the JVM} (Java/Gradle ecosystem), mature tooling, distributed deployment \\
+BDI model & \textbf{Deliberative \& formal:} Atkinson value-based practical reasoning (\texttt{agents.doxa}), plus explicit logic libraries (\texttt{karo}, \texttt{bratman}, \texttt{cl}, \texttt{hybrid}) & \textbf{Procedural \& pragmatic:} event queue, plan library, intention stack, configurable selection functions (fast reactive cycle) \\
+Concurrency \& messaging & \textbf{$\pi$-calculus primitives as goals} (\texttt{!}, \texttt{?}, \texttt{nu}, \texttt{|}, \texttt{+}, \texttt{spawn}), typed synchronous channels, \texttt{processes}, TCP/TLS (\texttt{net}), \texttt{conversation} recorder & Built-in KQML/FIPA-like speech acts (\texttt{tell}, \texttt{untell}, \texttt{achieve}, \texttt{askOne}) over agent mailboxes, managed by the Jason runtime \\
+Normative / legal layer & \textbf{Kelsenian (\texttt{kelsen.doxa}):} norms as individuals, Grundnorm validity chains, precedence preorders, von Wright \textbf{OS0--OS4}, courses of conduct, sanctions (\texttt{upon}) & \textbf{Moise / ORA4MAS:} structural (roles/groups), functional (schemes/missions), and deontic (obligations/permissions with regimentation/sanctions) org specs \\
+Environment / shared state & Modeled via processes/channels or joint Kelsen/IHL worlds (\texttt{joint\_kelsen\_model}); no first-class artifact abstraction & \textbf{CArtAgO (first-class):} workspaces and artifacts with observable properties, operations, and signals \\
+Argumentation \& modal logic & \textbf{Built-in:} Atkinson presumptive argumentation (\texttt{atkinson}, \texttt{objections}), finite birelational IHL model checking (\texttt{ihl}), plausibility doxastic logic \& belief revision (\texttt{doxalogos}) & Not built in (must be encoded manually in AgentSpeak plans or Java internal actions) \\
+Type system \& ontologies & Static Hindley--Milner kinds/types (\texttt{agent P}, rigid sorts); FIPA ontology translation remains open in \texttt{PLAN.md} & Dynamically typed Prolog-like terms inside Jason; Java types in CArtAgO/internal actions \\
+Ecosystem \& maturity & Research language \& compiler; focused test suites, debugger (\texttt{doxa-lldb}), tracer (\texttt{--trace}), VS Code highlighting & Mature academic \& industrial MAS ecosystem with years of tooling, GUI inspectors, and published applications \\
+\bottomrule
+\end{longtable}
+}
+```
+
+### Where Doxa is stronger than Jason + JaCaMo
+
+1. **Formal verifiability and legal depth:** In JaCaMo, a norm in Moise checks operational compliance (did an agent fulfill a mission deadline?). In Doxa, `kelsen.doxa` models *why* a norm is valid (Grundnorm delegation), resolves *antinomies* via precedence, checks **OS0--OS4** deontic consistency, and compiles the order into a birelational IHL model (`kelsen_model`).
+2. **Argumentation, knowledge, and belief revision:** Doxa natively supports value-based practical argumentation (`atkinson.doxa`, `objections.doxa`), S5 intuitionistic knowledge (`ihl.doxa`), KD45/plausibility beliefs with radical/conservative upgrades (`doxalogos.doxa`), and FIPA `inform` sincerity checking (`truthful`, `mistaken`, `insincere`, `ungrounded`). Jason has flat belief bases (`+bel`, `-bel`) and no native modal/doxastic model checker.
+3. **Static typing and native performance:** Doxa checks kinds/types at compile time and emits native LLVM binaries with lightweight $\pi$-calculus concurrency and higher-order pattern unification.
+4. **First-class concurrency semantics:** Because $\pi$-calculus processes *are* Doxa goals, dynamic channel topologies (`nu c\ ...`) and mobility are native language features rather than runtime plumbing.
+
+### Where Jason + JaCaMo is stronger than Doxa
+
+1. **Operational BDI ergonomics:** Jason provides a battle-tested AgentSpeak(L) reasoning cycle (events $\to$ applicable plans $\to$ intention execution $\to$ failure recovery) out of the box. As `ANALYSIS.md` originally noted, Doxa leans more on formal BDI *logics* and deliberate search than a reactive plan-library engine.
+2. **First-class environments (CArtAgO):** JaCaMo cleanly separates *agents* (Jason), *shared environment/tools* (CArtAgO artifacts), and *organization* (Moise). In Doxa, shared environments are encoded manually as $\pi$-calculus server processes or joint transition models.
+3. **Organizational coordination (Moise):** Moise has rich runtime support for dynamic group formation, role adoption, mission commitments, and multi-agent scheme execution (e.g., for robotics, IoT, or enterprise workflows).
+4. **Interoperability and tooling:** JVM integration, external libraries, REST/MQTT/ROS bridges, and interactive inspectors make JaCaMo far easier to integrate into production software stacks today.
+
+### Bottom line
+
+- Use **Jason + JaCaMo** to **engineer and deploy** reactive, distributed multi-agent applications with rich shared environments (CArtAgO) and operational team/organization protocols (Moise).
+- Use **Doxa** for **native, statically typed, formally checkable** multi-agent systems where **legal reasoning, argumentation, normative validity/conflict resolution, and epistemic/doxastic semantics** are first-class citizens of the language.
+- Conceptually, the two are complementary: Doxa provides the formal *logic, argumentation, and jurisprudence* layer that JaCaMo lacks, while JaCaMo's CArtAgO artifact model and reactive plan-failure cycle are natural inspirations for future Doxa extensions.
+
+
 # Architecture of the Doxa Language Stack {short="Doxa Stack Architecture"}
 
 This chapter summarizes the full Doxa compiler, runtime, and standard-library stack in `../doxalang/doxac/` that operationalizes the findings above and underpins downstream applications such as the `doxa/` neuro-symbolic constitutional agent.
