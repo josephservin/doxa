@@ -1,13 +1,13 @@
 -- The earthquake of 19 September 2017 (M7.1, Puebla and Morelos): the scenario
 -- on real data, read from the CSV files of data/ (their sources: data/README.md).
 --
--- This is the first step of the simulation (PLAN.md): it reads the data into
--- terms, checks that the files agree with each other, and shows the scenario.
--- Nothing is planned yet.
+-- It reads the data into terms, checks that the files agree with each other, shows
+-- the scenario, and plans the mission of one team in the three towns, with the
+-- planner and the norms of kelsen (see "The mission" for what is assumed).
 --
 --   puebla2017 [folder of the data]      (default: data)
 module puebla2017.
-accumulate lists, csv.
+accumulate lists, csv, kelsen.
 
 -- town Id Name Population: of the 2010 census, the last one before the earthquake
 kind town ::= town string string int.
@@ -44,30 +44,105 @@ a_road R (road A B M S) :-
     csv_field "from" R A, csv_field "to" R B, int_field "metres" R M, int_field "seconds" R S.
 a_damaged R (damaged T C) :- csv_field "town" R T, csv_field "confidence" R C.
 
--- unknown Towns Hospitals Roads Damage Us: the places named by the roads and the
--- damage that are not in the files of towns and hospitals, and the towns
--- without a road to some hospital
-type unknown  list town -> list hospital -> list road -> list damaged -> list string -> o.
-unknown Ts Hs Rs Ds Us :-
+-- unknown Towns Hospitals Roads Damage Closed Us: the places named by the roads, the
+-- damage and the closures that are not in the files of towns and hospitals, and
+-- the towns without a road to some hospital
+type unknown  list town -> list hospital -> list road -> list damaged -> list string -> list string -> o.
+unknown Ts Hs Rs Ds Cl Us :-
     findall (T\ sigma N\ sigma P\ member (town T N P) Ts) TIds,
     findall (C\ sigma N\ sigma L\ member (hospital C N L) Hs) HIds,
     solutions (U\ ( sigma B\ sigma M\ sigma S\ (member (road U B M S) Rs, not (member U TIds))
                   ; sigma A\ sigma M\ sigma S\ (member (road A U M S) Rs, not (member U TIds), not (member U HIds))
                   ; sigma C\ (member (damaged U C) Ds, not (member U TIds))
+                  ; (member U Cl, not (member U HIds))
                   ; sigma T\ sigma C\ (member T TIds, member C HIds,
                       not (sigma M\ sigma S\ member (road T C M S) Rs), U = T ^ " to " ^ C) )) Us.
 
-type show_town  list hospital -> list road -> list damaged -> town -> o.
-show_town Hs Rs Ds (town T N P) :-
+type show_town  list hospital -> list road -> list damaged -> list string -> town -> o.
+show_town Hs Rs Ds Cl (town T N P) :-
     findall (C\ member (damaged T C) Ds) Cs, length Cs K,
     solutions (C\ member C Cs) Kinds,
     printf "\n%s: %d people, %d structures seen damaged (confidence: %s)\n" [s N, i P, i K, s (join ", " Kinds)],
     -- the hospitals by time of travel
     solutions (X\ sigma C\ sigma H\ sigma L\ sigma M\ sigma S\
-        (member (hospital C H L) Hs, member (road T C M S) Rs, X = pr S (pr M H))) Near,
+        (member (hospital C H L) Hs, member (road T C M S) Rs,
+         X = pr S (pr M (if member C Cl then H ^ "  (evacuated)" else H)))) Near,
     forall (member I [1, 2, 3, 4])
         ( nth I Near (pr S (pr M H)) -> printf "  %3d min %4d km  %s\n" [i ((S + 30) div 60), i ((M + 500) div 1000), s H]
         ; true ).
+
+-- ---------------------------------------------------------------------------
+-- The mission
+--
+-- One team, one action at a time. In each town it assesses the damage, then
+-- rescues, then takes the injured to the nearest hospital that is not closed.
+--
+-- From the data: the towns, the damage, the hospitals, the times of travel.
+-- From the sources:
+--   help_T    the authority that learns of an emergency must give help immediately
+--             (Ley General de Proteccion Civil, art. 21, second paragraph)
+--   survey_T  the whole area is assessed first, to plan the rest (INSARAG
+--             Guidelines, vol. III, annex B20, level 1). A guideline, not a law
+-- Assumed, since neither says it in numbers:
+--   "immediately" is within 2 actions of the assessment; "first" is within as many
+--   actions as there are towns; what it costs to break them (given to show_plan);
+--   the mission in a town is worth its number of damaged structures (nobody knows
+--   the injured), though Cholula's was estimated otherwise (data/README.md).
+-- Not in the plan: an action counts one, whether it takes minutes or hours. The
+-- driving that a plan needs is only shown, so that one sees what is missing.
+
+kind fact ::= assessed string | rescued string | in_hospital string.
+
+-- site Town Worth Hospital Seconds: how far the hospital is
+kind site ::= site string int string int.
+
+type site_of  list hospital -> list road -> list damaged -> list string -> town -> site -> o.
+site_of Hs Rs Ds Cl (town T _ _) (site T V H S) :-
+    findall (D\ sigma C\ (member (damaged T C) Ds, D = T)) Xs, length Xs V,
+    solutions (X\ sigma C\ sigma N\ sigma L\ sigma M\ sigma Sec\
+        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr Sec N)) (pr S H :: _).
+
+-- mission Sites HelpCost SurveyCost O K: the norms, and the team that plans
+type mission  list site -> int -> int -> lorder fact -> agent fact -> o.
+mission Sites Help Survey (lorder Ns nil Ls [pr "ley" "proteccion_civil", pr "guia" "insarag"]) K :-
+    findall (T\ sigma V\ sigma H\ sigma S\ member (site T V H S) Sites) Ts, length Ts Many,
+    findall (A\ sigma T\ (member T Ts,
+        ( A = action ("assess " ^ T) [cond (assessed T) (-1.0)] [effect (assessed T) 1.0]
+        ; A = action ("rescue " ^ T) [cond (assessed T) 1.0, cond (rescued T) (-1.0)] [effect (rescued T) 1.0]
+        ; A = action ("transfer " ^ T) [cond (rescued T) 1.0, cond (in_hospital T) (-1.0)] [effect (in_hospital T) 1.0] ))) As,
+    findall (D\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
+        D = desire T (lit (in_hospital T) 1.0) active V)) Ds,
+    findall (N\ sigma T\ (member T Ts,
+        ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) 2) (all_of nil) Help
+        ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) Many) (all_of nil) Survey ))) Ns,
+    findall (L\ sigma T\ (member T Ts, (L = pr "ley" ("help " ^ T) ; L = pr "guia" ("survey " ^ T)))) Ls,
+    findall (B\ sigma T\ (member T Ts, (B = belief (assessed T) (-1.0) ; B = belief (rescued T) (-1.0)
+                                      ; B = belief (in_hospital T) (-1.0)))) W,
+    K = agent "team" W As Ds nil nil nil.
+
+-- driving Rs Sites Plan S: the seconds on the road, from the first town on; the way
+-- back from the hospital is taken to be as long as the way there
+type driving       list road -> list site -> list string -> int -> o.
+type driving_from  list road -> list site -> string -> list string -> int -> o.
+driving Rs Sites Plan S :- ( Plan = (A :: _) -> [_, T] = split " " A, driving_from Rs Sites T Plan S ; S = 0 ).
+driving_from Rs Sites At Plan S :-
+    ( Plan = (A :: As) ->
+        [What, T] = split " " A,
+        ( At = T -> S1 = 0 ; once (member (road At T _ S1) Rs) ),
+        ( What = "transfer" -> once (member (site T _ _ H) Sites), S2 = 2 * H ; S2 = 0 ),
+        driving_from Rs Sites T As S3, S = S1 + S2 + S3
+    ; S = 0 ).
+
+type show_plan  list road -> list site -> int -> int -> int -> o.
+show_plan Rs Sites N Help Survey :-
+    mission Sites Help Survey O K,
+    printf "  %d actions, help %d, survey %d: " [i N, i Help, i Survey],
+    ( choose O K N (outcome Plan Rd Bs U) ->
+        driving Rs Sites Plan S, map (B\ X\ sigma T\ B = pr X T) Bs Broken,
+        printf "utility %d\n      %s\n      completes %s; breaks %s; %d h %02d min of driving\n"
+            [i U, s (join ", " Plan), s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken),
+             i (S div 3600), i ((S mod 3600) div 60)]
+    ; print "no town can be completed\n" ).
 
 main :-
     program_args Args,
@@ -78,9 +153,18 @@ main :-
     load Dir "hospitals.csv" a_hospital Hs,
     load Dir "roads.csv" a_road Rs,
     load Dir "damage.csv" a_damaged Ds,
-    unknown Ts Hs Rs Ds Us,
+    load Dir "closures.csv" (R\ C\ csv_field "clues" R C) Cl,
+    unknown Ts Hs Rs Ds Cl Us,
     ( Us = [] -> true ; printf "the files do not agree on: %s\n" [s (join ", " Us)], halt 1 ),
     length Ts NT, length Hs NH, length Rs NR, length Ds ND,
     printf "%s\n%d towns, %d hospitals, %d roads, %d damaged structures\n"
         [s (join "; " Quakes), i NT, i NH, i NR, i ND],
-    forall (member T Ts) (show_town Hs Rs Ds T).
+    forall (member T Ts) (show_town Hs Rs Ds Cl T),
+
+    map (site_of Hs Rs Ds Cl) Ts Sites,
+    print "\nThe mission of one team: for each town, assess it, rescue, take the injured to hospital\n",
+    forall (member (site Id V H _) Sites) (printf "  %-8s worth %4d, to %s\n" [s Id, i V, s H]),
+    print "\nWith less time than the mission needs (help late costs 20, a town surveyed late 10)\n",
+    forall (member N [3, 5, 6, 7, 9]) (show_plan Rs Sites N 20 10),
+    print "\nWith 9 actions, when the norms weigh otherwise\n",
+    forall (member (pr A B) [pr 10 20, pr 0 0, pr 2000 10, pr 10 2000]) (show_plan Rs Sites 9 A B).

@@ -13,7 +13,21 @@ always on the same data.
 | `towns.csv` | a town: INEGI codes, centre, population in 2010 and 2020 | INEGI, *Principales resultados por localidad* (ITER), censuses of 2010 and 2020 |
 | `damage.csv` | a structure that looks damaged from a satellite, with the confidence and the date of the image | UNITAR-UNOSAT, `EQ20170919MEX`, through HDX (CC BY-SA); Cholula by IGG-UNAM |
 | `hospitals.csv` | a public general hospital open on the day of the earthquake: the four nearest to each town | Secretaría de Salud, CLUES catalogue of November 2026 |
+| `closures.csv` | a hospital out of service after the earthquake, with who reported it. Written by hand, not by `build.py` | El Financiero, 21 September 2017 |
 | `roads.csv` | the way by road from a town to another town or a hospital, in metres and seconds | OSRM on OpenStreetMap (© OpenStreetMap contributors, ODbL) |
+
+## The norms
+
+`puebla2017.doxa` plans with two. How many actions they allow and what breaking
+them costs are assumptions: neither source gives a number.
+
+- *Help at once*: "la primera autoridad que tome conocimiento de ésta, deberá
+  proceder a la inmediata prestación de ayuda" (Ley General de Protección Civil,
+  art. 21, second paragraph; read in the texts of 19 January 2018 and 21 December
+  2023, of which the first marks no reform of that paragraph).
+- *Assess the whole area first*: "Preliminary survey of the affected areas for the
+  purpose of developing the Sectorisation plan [...] and overall plan of action"
+  (INSARAG Guidelines, vol. III, annex B20, level 1). A guideline, not a law.
 
 ## What the data does not say
 
@@ -31,7 +45,11 @@ always on the same data.
   IMSS-Bienestar and have two records: the older is kept. Hospitals without a date
   of opening are left out, among them the IMSS hospital San Alejandro in Puebla
   (`PLIMS000224`, closed in 2020). The catalogue has no number of beds, and does
-  not say whether the earthquake put a hospital out of service.
+  not say whether the earthquake put a hospital out of service: `closures.csv` has
+  the one found so far, the general hospital of Jojutla, evacuated because of its
+  damage. The same report says that at least ten hospitals in Morelos were affected,
+  without naming them, so others here may have been too. The IMSS hospital in
+  Zacatepec was working on 29 September (Quadratín).
 - **Roads** are those of today without traffic, not those of that day, when some
   were closed.
 - **Aftershocks** are not here: the USGS lists none within 100 km in the month

@@ -72,9 +72,15 @@ The previous version of Doxa is archived in
   1. The scenario: done (2026-12-23). Jojutla, Atzala and Cholula: damaged
      structures, population, hospitals open that day, times by road, in
      [case_study/earthquake/data/](case_study/earthquake/data/README.md) (sources
-     and limits there), read and checked by `puebla2017.doxa`. Still to choose:
-     the norms (INSARAG, Sphere; not checked yet). The data has no number of
-     people trapped or injured, nor beds: those will be assumptions.
+     and limits there), read and checked by `puebla2017.doxa`. The data has
+     no number of people trapped or injured, nor beds.
+     The planner runs on it (2026-12-23): one team, three towns, nine actions, the
+     hospitals that were not closed, and two norms that pull apart: help at once
+     (Ley General de Protección Civil, art. 21) and assess the whole area first
+     (INSARAG). With the time limits assumed, one team cannot comply with both, and
+     their costs decide which one it breaks. Plans that complete the same three
+     towns take from 3 h 55 min to 10 h 44 min on the road, which the planner does
+     not see, because an action counts one whatever it lasts. So step 3 comes next.
 
   Next:
   2. A planner that scales: a first step done (2026-12-23), in Doxa: `choose` and
