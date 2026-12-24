@@ -1,6 +1,6 @@
-# Doxa — status and roadmap
+# Edoxa — status and roadmap
 
-Doxa is a logic programming language for agents, based on the π-calculus:
+Edoxa is a logic programming language for agents, based on the π-calculus:
 
 - λProlog-style logic (Miller & Nadathur): kinds, types, clauses,
   abstractions, `pi`, `sigma`, `=>`;
@@ -8,58 +8,58 @@ Doxa is a logic programming language for agents, based on the π-calculus:
 - agent blocks for Atkinson-style agents;
 - compiled with LLVM.
 
-The grammar is in [doxagrammar.md](doxagrammar.md).
+The grammar is in [edoxagrammar.md](edoxagrammar.md).
 
 ## Status
 
 | Item | State |
 |---|---|
 | Analysis of *LanguageInLaw.pdf* | done: [ANALYSIS.md](ANALYSIS.md) |
-| Grammar (λProlog + π-calculus + agents) | done: [doxagrammar.md](doxagrammar.md) |
-| Lexer and term reader for the grammar | done (`doxac/src/lexer`, `doxac/src/reader`) |
-| Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`doxac/src/front`) |
-| Name resolution and type checking for kinds and types | done (`doxac/src/check`) |
-| Mode and determinism inference (replacing declarations) | done (`doxac/src/check/infer.cpp`) |
-| LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`doxac/src/codegen`, `doxac/runtime`) |
-| Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
+| Grammar (λProlog + π-calculus + agents) | done: [edoxagrammar.md](edoxagrammar.md) |
+| Lexer and term reader for the grammar | done (`edoxac/src/lexer`, `edoxac/src/reader`) |
+| Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`edoxac/src/front`) |
+| Name resolution and type checking for kinds and types | done (`edoxac/src/check`) |
+| Mode and determinism inference (replacing declarations) | done (`edoxac/src/check/infer.cpp`) |
+| LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`edoxac/src/codegen`, `edoxac/runtime`) |
+| Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`edoxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
-| Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (211), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (12) |
+| Miller & Nadathur ch. 11 in Edoxa | done (`edoxac/examples/miller.edoxa`); same output as before |
+| Tests | done: `edoxac/tests/run.sh` (211), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (12) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
 | The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | A headquarters for the earthquake: a Go web application (Tailwind) that runs the compiled program with a JSON trace and replays the missions (messages, plan, goals, norms with deadlines, beliefs, sanctions) | done (2026-12-22): [case_study/earthquake/hq/](case_study/earthquake/hq/), §10 of the case document |
-| Language reference and technical report | done: [doxac/docs/reference.md](doxac/docs/reference.md), [docs/Doxa-Technical-Report.md](docs/Doxa-Technical-Report.md) |
-| System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`doxac/src/front`; modules `kelsen`, `ihl`) |
-| Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`doxac/lib/ihl.doxa`, `doxac/lib/kelsen.doxa`; `doxac/tests/multiagent_ihl_test.doxa`) |
-| Communication between agents: a sender must know what it says (`comm_ihl_model`, `comm_problems`); the steps of the model come from the messages that agents received (module `conversation`) | done (`doxac/lib/ihl.doxa`, `doxac/lib/conversation.doxa`; `doxac/tests/comm_test.doxa`, `conversation_test.doxa`) |
-| The deontic system OS (OS0–OS4, von Wright; from Mascardi, Martelli & Sterling 2003): O, P, F by the meaning of a state, exceptions, conflicts of several norms | done (`doxac/lib/kelsen.doxa`; `doxac/tests/deontic_test.doxa`) |
-| The model K after precedence and exceptions (frame `resolved`): an action complies with the order just when every state of the model allows it | done (`doxac/lib/kelsen.doxa`; `doxac/tests/frames_test.doxa`) |
-| A course of conduct (`conduct`): what an agent may do after what it has done, what it has broken for good and what it must still do; sanctions (`norm ... upon N`) for the delicts, and for the organs that do not apply them | done (`doxac/lib/kelsen.doxa`, `doxac/src/front`; `doxac/tests/sanctions_test.doxa`) |
-| Norms about actions: "a or b", a duty to refrain, actions not to be done together; what has been left undone (`breaches`); a conflict forbids nothing that has no part in it | done (`doxac/lib/kelsen.doxa`, `doxac/src/front`; `doxac/tests/actions_test.doxa`) |
-| *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson/pierson_post.doxa`): 69 comparisons, all `ok` |
-| Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/pierson/conference.doxa](case_study/pierson/conference.doxa) and §9 of the case document; not in `pierson_post.doxa` by decision |
-| Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/doxalang.md](dokumentation/doxalang.md), [doxagrammar.md](doxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
-| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__doxa_fundamentals.md`, `HANDOFF.md` |
-| Higher-order pattern unification, with scoped `pi` constants | done (`doxac/runtime/term.cpp`; `doxac/tests/patterns.doxa`, `doxac/examples/miller_patterns.doxa`) |
-| Garbage collection and constant-stack last calls | done (`doxac/runtime/heap.cpp`, `doxac/src/codegen`; `doxac/tests/memory.doxa`) |
-| `int` and `real` as machine numbers, native entries | done (`doxac/src/codegen/codegen.cpp`; `doxac/tests/numbers.doxa`; times in report §5.5) |
-| Matching of constructors in place, selection of the clause, results of recursive predicates inferred | done (`doxac/src/codegen/codegen.cpp`, `doxac/src/check/infer.cpp`; `doxac/tests/matching.doxa`; comparison with SWI-Prolog in report §5.5) |
-| Collections shared by the workers | done (`doxac/runtime/heap.cpp`, `sched.cpp`; times in report §6.2) |
-| Preemption (`--quantum`) and parallel processes (`--workers`) | done (`doxac/runtime/sched.cpp`; `doxac/tests/fair.doxa`, `parallel.doxa`) |
-| Input, files, string splitting, program arguments | done (`builtin`; `doxac/tests/files.doxa`) |
-| Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `doxac/tests/faults.doxa`, `network.doxa`, `data.doxa`) |
-| Strings that know their length (`byte_at`, `string_index_from`, code points, `to_utf8`); HTTP/1.1 client over TCP and TLS; CSV (RFC 4180, UTF-8, Latin-1, Windows-1252) | done 2026-12-22 (`doxac/runtime/net.cpp`, `csv.cpp`; `http`, `csv`; `doxac/tests/text.doxa`, `http_client.doxa`); a scan of 2.3 MB a byte at a time went from 160 s to 0.2 s |
-| `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`doxac/src/codegen/codegen.cpp` `foreignNative`, `doxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
-| Debugger: `doxac -g`, and LLDB with commands that follow clauses and processes | done (`doxac/debug`; `doxac/tests/debugger.sh`) |
-| Tracer: `doxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`doxac/runtime/tools.cpp`; `doxac/tests/debugger/ports.doxa`) |
-| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.doxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`doxac/runtime/tools.cpp`, `doxa_site` set before each call by code compiled with `-g`; `doxac/tests/debugger/steps.txt`; reference §13.7) |
+| Language reference and technical report | done: [edoxac/docs/reference.md](edoxac/docs/reference.md), [docs/Edoxa-Technical-Report.md](docs/Edoxa-Technical-Report.md) |
+| System and model blocks (Kelsenian norms, IHL models with `@a(F)`) | done (`edoxac/src/front`; modules `kelsen`, `ihl`) |
+| Multi-agent IHL models: labelled transitions, per-agent knowledge, communication as refinement (`mkstate`, `iedge`, `ieq`, `iknow`, `comm_step`, `comm_ihl_model`); joint Kelsen models | done (`edoxac/lib/ihl.edoxa`, `edoxac/lib/kelsen.edoxa`; `edoxac/tests/multiagent_ihl_test.edoxa`) |
+| Communication between agents: a sender must know what it says (`comm_ihl_model`, `comm_problems`); the steps of the model come from the messages that agents received (module `conversation`) | done (`edoxac/lib/ihl.edoxa`, `edoxac/lib/conversation.edoxa`; `edoxac/tests/comm_test.edoxa`, `conversation_test.edoxa`) |
+| The deontic system OS (OS0–OS4, von Wright; from Mascardi, Martelli & Sterling 2003): O, P, F by the meaning of a state, exceptions, conflicts of several norms | done (`edoxac/lib/kelsen.edoxa`; `edoxac/tests/deontic_test.edoxa`) |
+| The model K after precedence and exceptions (frame `resolved`): an action complies with the order just when every state of the model allows it | done (`edoxac/lib/kelsen.edoxa`; `edoxac/tests/frames_test.edoxa`) |
+| A course of conduct (`conduct`): what an agent may do after what it has done, what it has broken for good and what it must still do; sanctions (`norm ... upon N`) for the delicts, and for the organs that do not apply them | done (`edoxac/lib/kelsen.edoxa`, `edoxac/src/front`; `edoxac/tests/sanctions_test.edoxa`) |
+| Norms about actions: "a or b", a duty to refrain, actions not to be done together; what has been left undone (`breaches`); a conflict forbids nothing that has no part in it | done (`edoxac/lib/kelsen.edoxa`, `edoxac/src/front`; `edoxac/tests/actions_test.edoxa`) |
+| *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson/pierson_post.edoxa`): 69 comparisons, all `ok` |
+| Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/pierson/conference.edoxa](case_study/pierson/conference.edoxa) and §9 of the case document; not in `pierson_post.edoxa` by decision |
+| Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/edoxalang.md](dokumentation/edoxalang.md), [edoxagrammar.md](edoxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
+| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__edoxa_fundamentals.md`, `HANDOFF.md` |
+| Higher-order pattern unification, with scoped `pi` constants | done (`edoxac/runtime/term.cpp`; `edoxac/tests/patterns.edoxa`, `edoxac/examples/miller_patterns.edoxa`) |
+| Garbage collection and constant-stack last calls | done (`edoxac/runtime/heap.cpp`, `edoxac/src/codegen`; `edoxac/tests/memory.edoxa`) |
+| `int` and `real` as machine numbers, native entries | done (`edoxac/src/codegen/codegen.cpp`; `edoxac/tests/numbers.edoxa`; times in report §5.5) |
+| Matching of constructors in place, selection of the clause, results of recursive predicates inferred | done (`edoxac/src/codegen/codegen.cpp`, `edoxac/src/check/infer.cpp`; `edoxac/tests/matching.edoxa`; comparison with SWI-Prolog in report §5.5) |
+| Collections shared by the workers | done (`edoxac/runtime/heap.cpp`, `sched.cpp`; times in report §6.2) |
+| Preemption (`--quantum`) and parallel processes (`--workers`) | done (`edoxac/runtime/sched.cpp`; `edoxac/tests/fair.edoxa`, `parallel.edoxa`) |
+| Input, files, string splitting, program arguments | done (`builtin`; `edoxac/tests/files.edoxa`) |
+| Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `edoxac/tests/faults.edoxa`, `network.edoxa`, `data.edoxa`) |
+| Strings that know their length (`byte_at`, `string_index_from`, code points, `to_utf8`); HTTP/1.1 client over TCP and TLS; CSV (RFC 4180, UTF-8, Latin-1, Windows-1252) | done 2026-12-22 (`edoxac/runtime/net.cpp`, `csv.cpp`; `http`, `csv`; `edoxac/tests/text.edoxa`, `http_client.edoxa`); a scan of 2.3 MB a byte at a time went from 160 s to 0.2 s |
+| `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`edoxac/src/codegen/codegen.cpp` `foreignNative`, `edoxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
+| Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
+| Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cpp`; `edoxac/tests/debugger/ports.edoxa`) |
+| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cpp`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
-| `make install`: a toolchain that can be moved, with `doxa-lldb` | done (`doxac/tests/install.sh`) |
+| `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |
-| VS Code extension 0.3.0: highlighting checked against the lexer of `doxac` | done (`vscode-doxa/`) |
+| VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac` | done (`vscode-edoxa/`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
-The previous version of Doxa is archived in
+The previous version of Edoxa is archived in
 `archive/k-v1.tar.gz`.
 
 ## Later
@@ -72,28 +72,28 @@ The previous version of Doxa is archived in
   1. The scenario: done (2026-12-23). Jojutla, Atzala and Cholula: damaged
      structures, population, hospitals open that day, times by road, in
      [case_study/earthquake/data/](case_study/earthquake/data/README.md) (sources
-     and limits there), read and checked by `puebla2017.doxa`. The data has
+     and limits there), read and checked by `puebla2017.edoxa`. The data has
      no number of people trapped or injured, nor beds.
      Two norms that pull apart: help at once (Ley General de Protección Civil,
      art. 21) and assess the whole area first (INSARAG).
 
   Next:
-  2. A planner that scales: a first step done (2026-12-23), in Doxa: `choose` and
+  2. A planner that scales: a first step done (2026-12-23), in Edoxa: `choose` and
      `choose_after` (`kelsen`) visit each state once instead of weighing every
      sequence, and give the same plan (checked against `best_plans_after` on
-     20,000 random problems; `doxac/tests/planner_test.doxa` runs 300). The paper's
+     20,000 random problems; `edoxac/tests/planner_test.edoxa` runs 300). The paper's
      problem with 8 actions: 8.3 s before, 1.5 ms now. Independent sites
      still multiply the states
-     ([planner/sites.doxa](case_study/earthquake/planner/sites.doxa), 3 actions
+     ([planner/sites.edoxa](case_study/earthquake/planner/sites.edoxa), 3 actions
      each, time for 2 of 3 of them): 5 sites 0.2 s, 6 1.5 s, 7 11 s. clingo, with a
      plain encoding (`sites.lp`), used only to compare: the same utilities; 0.04 s,
      0.7 s, and no proof of the optimum after 20 s. So clingo does not remove the
-     limit, and Doxa does not depend on it. Enough for three towns; for dozens of
+     limit, and Edoxa does not depend on it. Enough for three towns; for dozens of
      sites, plan each town by itself or accept a good plan without proof;
   3. Actions that take time: done (2026-12-23), module `schedules`
      (`choose_schedule`), after the definitions of Shams et al. Checked against all
      schedules, made one by one, on 20,000 random problems
-     (`doxac/tests/schedules_test.doxa` runs 600). `puebla2017.doxa` plans with it,
+     (`edoxac/tests/schedules_test.edoxa` runs 600). `puebla2017.edoxa` plans with it,
      with the times of travel. Found: with the times assumed, one team in Jojutla
      needs 19 h for the three towns, and cannot comply with both norms.
      A worth that falls with time: done (2026-12-23), `choose_fading`, checked in the
@@ -116,10 +116,10 @@ The previous version of Doxa is archived in
      norm; less than 1 s in steps of 5 minutes.
      Planning again in the middle: done (2026-12-23), `choose_again`: what was done until
      now, what is under way, and news that change facts (roads and hospitals are facts in
-     `puebla2017.doxa`). Checked against all the ways to go on, on 700 random problems
+     `puebla2017.edoxa`). Checked against all the ways to go on, on 700 random problems
      with news and delays; without news, planning again at any time loses nothing.
-     Headquarters and teams as agents: done (2026-12-23), `field2017.doxa` (the scenario is
-     shared with `puebla2017.doxa` in `mission2017.doxa`). Each knows only what it has seen
+     Headquarters and teams as agents: done (2026-12-23), `field2017.edoxa` (the scenario is
+     shared with `puebla2017.edoxa` in `mission2017.edoxa`). Each knows only what it has seen
      or been told; the same events are carried out with headquarters told at once, by radio,
      and without radio. What closes, and when, are arguments. Found: when both roads
      out of Jojutla close at 1:00, with the radio all three towns are helped by 13:50; without
@@ -132,8 +132,8 @@ The previous version of Doxa is archived in
      what they did and know. Checked on 72 cases, with three rules broken on purpose. Found,
      in the case above: with messages an hour late Cholula is helped by 14:50, with silence
      until 8:00 by 14:40.
-     News that may be false: done (2026-12-23), `rumour2017.doxa` (the agents are now in
-     `field.doxa`, shared with `field2017.doxa`). Headquarters hear a rumour and how often its source is
+     News that may be false: done (2026-12-23), `rumour2017.edoxa` (the agents are now in
+     `field.edoxa`, shared with `field2017.edoxa`). Headquarters hear a rumour and how often its source is
      right, and keep how likely it is (Bayes; two sources that contradict each other are
      weighed together). They compare the plan that relies on the road or hospital with the one that
      does without it, each in both cases, the trip in vain included. Checked on 29
@@ -146,7 +146,7 @@ The previous version of Doxa is archived in
      estimate; the teams do not hear rumours, and a trip that succeeds does not
      tell headquarters that a rumour was false.
      Breaking off an action under way: done (2026-12-23), `choose_or_break`. Checked against
-     all the ways to go on, on more than 300 random problems. In `field.doxa` a team turns back when
+     all the ways to go on, on more than 300 random problems. In `field.edoxa` a team turns back when
      headquarters tell it in time that its road has closed or its hospital is evacuated; the way
      back is as long as what it has driven, and a rescue that is left is lost. What an action
      relies on must now hold until half way, not only at the start. Checked on 16 closures and
@@ -159,25 +159,25 @@ The previous version of Doxa is archived in
      `hq/static/field.html`: what closes or what is said, when, and the radio are chosen in the page.
      The missions of 2017 in clingo, to compare: done (2026-12-24),
      [planner/compare.sh](case_study/earthquake/planner/compare.sh), with a general encoding
-     (`mission2017.lp`) and facts written by Doxa from the same data (`mission_facts.doxa`).
-     In steps of 5 minutes all 14 cases (12 of `puebla2017.doxa`, and three and four teams from
-     Jojutla) have the same utility, end and number of actions, and Doxa's judge accepts
-     clingo's plans. Time, Doxa's search and all of clingo 5.8.2 with `--opt-strategy=bb,inc`: one team
+     (`mission2017.lp`) and facts written by Edoxa from the same data (`mission_facts.edoxa`).
+     In steps of 5 minutes all 14 cases (12 of `puebla2017.edoxa`, and three and four teams from
+     Jojutla) have the same utility, end and number of actions, and Edoxa's judge accepts
+     clingo's plans. Time, Edoxa's search and all of clingo 5.8.2 with `--opt-strategy=bb,inc`: one team
      up to 0.1 s and 0.01 to 4 s (up to 6.5 s with other seeds); two teams 1.4 and 1.7 s, about 1 to 3 s;
      four teams 28 s and 1 s. By minutes: one team up to 0.1 s, and clingo with one thread
      no proof in 60 s for 4 of 7; two teams 16 and 23 s, clingo 16 s and no proof in 60 s (34 s with
      4 threads). With its default strategy clingo has no proof in 20 s for 9 of the 12.
-     So Doxa is better with fine steps and one team, clingo with more teams, where the
-     search in Doxa grows fast: equal teams that start in the same place are not yet treated
+     So Edoxa is better with fine steps and one team, clingo with more teams, where the
+     search in Edoxa grows fast: equal teams that start in the same place are not yet treated
      as interchangeable, which may be the reason (to check). Not tried: clingo-dl, made for times.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
-     - in `field.doxa`: a team sent to look whether a rumour is true, and what a trip that
+     - in `field.edoxa`: a team sent to look whether a rumour is true, and what a trip that
        succeeds says about it;
      - durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
-  reader in Doxa (`doxac/tests/csv_doxa.doxa`, argument `bench`) against the
+  reader in Edoxa (`edoxac/tests/csv_edoxa.edoxa`, argument `bench`) against the
   one in C++. Plain and mixed fields now take about as long as in C++ (490 to
   55 ms, 405 to 75 ms); quoted fields 655 to 170 ms, still 2–3 times C++. The
   steps, their numbers, what was tried and dropped, and what remains: report
@@ -199,22 +199,22 @@ The previous version of Doxa is archived in
   - show a variable of the clause by its name (`p X`): the tracer knows the
     arguments of a call but not the variables of the clause that runs; `-g`
     could give each clause a table of its slots, as it does for LLDB;
-  - stop at a line (`b ports.doxa:15`) as well as at a predicate;
+  - stop at a line (`b ports.edoxa:15`) as well as at a predicate;
   - the place of each call in `--trace` too, behind an option, since it makes
     the lines longer;
-  - replace the Python of `doxa_lldb.py` (show terms with a C++ function of the
+  - replace the Python of `edoxa_lldb.py` (show terms with a C++ function of the
     runtime, called from LLDB commands), for crashes in the runtime;
   - a Debug Adapter Protocol server on top of `--debug`, for VS Code.
 - **From the LLVM toolkit, not yet used** (noted 2026-12-23):
   - a JIT (LLVM's ORC): an interactive prompt that compiles and runs a query at
     once, as `?-` does in Prolog. Needs the LLVM context, builder and module,
-    now global variables of the compiler (`doxac/src/codegen/codegen.h`), to
+    now global variables of the compiler (`edoxac/src/codegen/codegen.h`), to
     become an object made for each query; the same change would let modules be
     compiled in parallel;
   - compiling for the machine that builds the program (its CPU, as
     `-march=native`) instead of a generic one: a small gain for programs that
     are not moved to another machine, behind an option.
-- The rest of the chapter's programme, as Doxa libraries:
+- The rest of the chapter's programme, as Edoxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);
   - Kelsenian norms (a precedence preorder, conflict resolution): done
@@ -228,7 +228,7 @@ The previous version of Doxa is archived in
     norms for autonomous software agents* (converted in
     `doxastic/literature/md/`):
     1. *Done (2026-12-22):* `norm n obliges|forbids who does a within N after c`
-       (`instances` in `kelsen`, reference §14; `tests/deadlines_test.doxa`).
+       (`instances` in `kelsen`, reference §14; `tests/deadlines_test.edoxa`).
        Permissions make no exceptions to these norms, and an instance already
        violated stands against nothing more, as in the paper.
        **Norms triggered by an action, with a deadline:** ⟨o|f, a_con, a_sub, dl, c⟩,
@@ -238,7 +238,7 @@ The previous version of Doxa is archived in
        after give_notice`. This removes the limit "the order of actions".
     2. *Done (2026-12-22):* `norm n ... costing 5`, `desire d when f worth 18`;
        `weigh`, `plans`, `best_plans` and `choose` in `kelsen` (reference §14;
-       `tests/choice_test.doxa`, with the paper's disaster scenario: 43, their answer
+       `tests/choice_test.edoxa`, with the paper's disaster scenario: 43, their answer
        set 3). Each action takes one step, and a plan may be a loss, as in the paper;
        the BDI loop (`deliberate`) does not use it yet.
        **Breaking a norm as a choice with a cost:** a sanction (or a norm) carries a
@@ -260,12 +260,12 @@ The previous version of Doxa is archived in
   done (2026-12-22) for closures written at the call (reference §13.2); a
   closure held in a variable, or captured by a lambda, is still nondet.
 - Debugger: breakpoints from VS Code through `lldb-dap`: done (2026-12-22),
-  *Doxa: Debug File* and launch configurations of type `doxa`
-  (`vscode-doxa/test/debugger.js`).
+  *Edoxa: Debug File* and launch configurations of type `edoxa`
+  (`vscode-edoxa/test/debugger.js`).
 - Shipping to other computers: done (2026-12-22). `make dist` makes a package with
-  LLVM inside `doxac`, which needs only the system's C++ compiler
+  LLVM inside `edoxac`, which needs only the system's C++ compiler
   (`tests/dist.sh`; Linux in containers with `tests/linux-dist.sh`, arm64 and
-  x86-64); `Formula/doxa.rb` makes the repository a Homebrew tap (`--HEAD`,
+  x86-64); `Formula/edoxa.rb` makes the repository a Homebrew tap (`--HEAD`,
   until there is a release). Remaining: a tagged release with packages, and a
   stable URL in the formula; macOS packages need the macOS of Homebrew's LLVM.
 - `--profile` of compiled programs: done (2026-12-22): samples each worker every
@@ -292,7 +292,7 @@ chapter; [ANALYSIS.md](ANALYSIS.md) lists them as a gap.
 
 Proposed steps, in this order:
 
-1. **Declared translations** between two kinds, e.g. `citron` ↦ `lemon`. Doxa
+1. **Declared translations** between two kinds, e.g. `citron` ↦ `lemon`. Edoxa
    checks that every concept is translated and that no two become the same, and,
    on finite examples, that the conclusions still hold.
 2. **Translation on receipt:** an agent understands a message written in the
@@ -311,7 +311,7 @@ Open questions:
   or only believe it? Belief would allow for agents that are honestly mistaken.
   (To check against the FIPA specification, SC00037.)
 - Similarity between concepts (Wu-Palmer, Appendix B of the
-  [manual](dokumentation/doxalang.md)) is another way to match vocabularies. A score
+  [manual](dokumentation/edoxalang.md)) is another way to match vocabularies. A score
   does not say whether a legal conclusion still holds after the translation; it
   could at most suggest translations for a person to confirm.
 
@@ -319,8 +319,8 @@ Open questions:
 
 *Status: only an idea, to look at later; nothing is decided or implemented.*
 
-Doxa runs the agents; an ASP solver, such as clingo, does the searches over
-many combinations, which Doxa programs have to write themselves. Where it could help:
+Edoxa runs the agents; an ASP solver, such as clingo, does the searches over
+many combinations, which Edoxa programs have to write themselves. Where it could help:
 
 - **Argumentation:** which sets of arguments can be accepted together (Dung's
   extensions, value-based frameworks).
@@ -330,17 +330,17 @@ many combinations, which Doxa programs have to write themselves. Where it could 
 
 To look at first:
 
-- which of these the project needs, on a real example. Doxa does not need a solver
+- which of these the project needs, on a real example. Edoxa does not need a solver
   to be correct: its search can do all of this, but it learns nothing from a
   failed branch. So measure first: write the disaster scenario of Shams et al.
-  (2017, Appendix A: 7 actions, 2 goals, 2 norms) in Doxa, and compare the plans
+  (2017, Appendix A: 7 actions, 2 goals, 2 norms) in Edoxa, and compare the plans
   and the time, as the length of plans grows, with their ASP encoding (§4.2, about
-  50 lines, with proofs that it finds exactly the right plans). Only if Doxa is
+  50 lines, with proofs that it finds exactly the right plans). Only if Edoxa is
   too slow at the sizes legal examples need, a solver, as an optional module for
-  the search alone; judging and explaining stay in Doxa;
+  the search alone; judging and explaining stay in Edoxa;
 - how to connect the two: the solver as a library called through `foreign`, or as
   a separate program;
-- how terms go over: ASP works on finite sets of facts, without Doxa's functions and
+- how terms go over: ASP works on finite sets of facts, without Edoxa's functions and
   bound variables;
 - an answer set is a whole solution, not a proof: how an agent would explain
   a conclusion it got from the solver.
@@ -352,8 +352,8 @@ monotonic; ASP is nonmonotonic, which is what suits it to rules with exceptions.
 
 *Status: only an idea; nothing is decided or implemented.*
 
-The compiler infers modes and determinism (`doxac/src/check/infer.cpp`), and
-declarations were dropped for Doxa code. Inference reports what the clauses
+The compiler infers modes and determinism (`edoxac/src/check/infer.cpp`), and
+declarations were dropped for Edoxa code. Inference reports what the clauses
 happen to do; it cannot report what the programmer meant. If two clauses of
 `lookup` overlap by mistake, `lookup` is inferred `nondet` without a warning,
 and the cost shows up elsewhere: choice points left behind in an agent's loop,
@@ -381,8 +381,8 @@ Why a separate `mode` line, and not a suffix on `type`
 - determinism depends on the mode (`code` can be `semidet` in `(in, out)` and
   `nondet` in `(out, in)`), and a suffix cannot say which mode it means;
 - `foreign` already writes modes and determinism this way
-  (`foreign "doxa_str_to_int" string_to_int (in, out) semidet : ...`), so the
-  parser can reuse it; `mode` is the only new keyword (no Doxa code uses it as
+  (`foreign "edoxa_str_to_int" string_to_int (in, out) semidet : ...`), so the
+  parser can reuse it; `mode` is the only new keyword (no Edoxa code uses it as
   a name);
 - Mercury also separates `:- pred` (the type) from `:- mode`.
 
@@ -399,7 +399,7 @@ Steps, each useful by itself:
    and 2: are its `nondet` procedures mostly accidents or intended searches?
    Step 4 only if mostly accidents.
    *Done (2026-12-22).* Dumps of all tests and examples, with the library
-   read as ordinary modules (`-I doxac/lib/.`): in `agents`, `kelsen`, `ihl`
+   read as ordinary modules (`-I edoxac/lib/.`): in `agents`, `kelsen`, `ihl`
    and `doxalogos`, 485 procedures are `nondet`. 299 of them only pass on the
    cause of a callee; the root causes are 45 predicates, and none of those
    read was an accident:
@@ -431,10 +431,10 @@ Steps, each useful by itself:
 
 4. **`mode` declarations**, with the errors of 1 and 2 as their explanation.
    *Done (2026-12-22), with `semidet` and `nondet` only* (reference §13.2;
-   `examples/determinism.doxa`; tests `modes`, `errors/mode_check`,
+   `examples/determinism.edoxa`; tests `modes`, `errors/mode_check`,
    `errors/mode_syntax`):
    ```
-   lk.doxa:2: error: lookup/2 is declared semidet, but in mode (in, out) it is nondet:
+   lk.edoxa:2: error: lookup/2 is declared semidet, but in mode (in, out) it is nondet:
      the clauses at lines 3 and 5 both match lookup("a", _)
    ```
 
@@ -455,49 +455,49 @@ To look at in step 4:
 
 *Status: roadmap items; not yet started.*
 
-Doxa is already a **general-purpose agent logic language** at the core (LLVM
+Edoxa is already a **general-purpose agent logic language** at the core (LLVM
 compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
 π-calculus concurrency, TCP/TLS, JSON, maps/arrays, file I/O, plus agent,
 normative, epistemic, and doxastic libraries). To be practical for everyday
 general-purpose use, these gaps must be addressed:
 
 1. **Ecosystem and package manager:** the Cargo-model CLI is now **self-hosted
-   in Doxa itself** ([doxac/tools/doxa_cli.doxa](doxac/tools/doxa_cli.doxa),
-   compiled to native binary `doxac/build/doxa`, using the new pure-Doxa
-   [doxac/lib/toml.doxa](doxac/lib/toml.doxa) and runtime OS/process/SHA-256
-   builtins in `doxac/runtime/builtins.cpp` and `doxac/lib/builtin.doxa`). It
+   in Edoxa itself** ([edoxac/tools/edoxa_cli.edoxa](edoxac/tools/edoxa_cli.edoxa),
+   compiled to native binary `edoxac/build/edoxa`, using the new pure-Edoxa
+   [edoxac/lib/toml.edoxa](edoxac/lib/toml.edoxa) and runtime OS/process/SHA-256
+   builtins in `edoxac/runtime/builtins.cpp` and `edoxac/lib/builtin.edoxa`). It
    provides `new [--lib]`, `build`, `run`, `test [--update]`, `check`, `add`,
-   `remove`, `fetch`, `update`, `tree`, `doxa.toml` (with legacy `doxa.project`
-   fallback), deterministic `doxa.lock` with SHA-256 tamper checking, a SemVer
-   backtracking transitive resolver, and a global `$DOXA_HOME` git cache.
-   (The Python prototype remains at [doxac/tools/doxa](doxac/tools/doxa).)
+   `remove`, `fetch`, `update`, `tree`, `edoxa.toml` (with legacy `edoxa.project`
+   fallback), deterministic `edoxa.lock` with SHA-256 tamper checking, a SemVer
+   backtracking transitive resolver, and a global `$EDOXA_HOME` git cache.
+   (The Python prototype remains at [edoxac/tools/edoxa](edoxac/tools/edoxa).)
    Still needed: a sparse HTTP index/registry later, plus ready-made libraries
    (an HTTP server, SQL/databases, regex, compression, crypto, web UIs). An
    HTTP client exists (module `http`, reference §14.5).
 
-   *To look at for the `doxa` manager:*
+   *To look at for the `edoxa` manager:*
    - **Vocabulary & naming (checked 2026-12-24):** `doxeme` (unit/package, like
      Rust's crate), `syndoxa` (full composed program, or plain *program*), and
      `paradox` (conflict/error when doxemes contradict). `doxeme` and `syndoxa`
      are free on GitHub/npm/PyPI/domains; `endoxa` is taken on PyPI (an AI
-     belief-revision library), and `Doxa` itself is crowded (`mirror-shades/doxa`
+     belief-revision library), and `Edoxa` itself is crowded (`mirror-shades/doxa`
      Zig tetralemma language, `Doxahq/doxa`, `doxa-cli`/`doxa-ai`/`doxapy` on
-     PyPI, `doxa.dev`/`doxa.so`). `Edoxa` and `Doxalang` are both clean.
+     PyPI, `doxa.dev`/`doxa.so`). `Edoxa` and `Edoxalang` are both clean.
    - **Explicit assumptions & `paradox` checking on composition:** let each
-     doxeme (in `doxa.toml` under `[assumes]` and/or in source syntax) declare
+     doxeme (in `edoxa.toml` under `[assumes]` and/or in source syntax) declare
      its assumptions, e.g. `assumes currency = MXN`, `assumes tax = 0.16`.
-     Before composing doxemes into a `syndoxa`, `doxa_cli.doxa` checks that all
+     Before composing doxemes into a `syndoxa`, `edoxa_cli.edoxa` checks that all
      assumptions agree and rejects contradictions (e.g. `currency = MXN` vs.
      `currency = USD`) with a `paradox` error. Same principle across layers:
-     package composition (`doxa_cli.doxa`), norm antinomies (`kelsen.doxa`),
-     and belief consistency (`doxalogos.doxa`).
+     package composition (`edoxa_cli.edoxa`), norm antinomies (`kelsen.edoxa`),
+     and belief consistency (`doxalogos.edoxa`).
 2. **Packaging and portability:** `make dist` already makes a package with LLVM
-   inside `doxac`, which needs only the system's C++ compiler, and
-   `Formula/doxa.rb` installs with Homebrew (`--HEAD`). Remaining: a tagged
+   inside `edoxac`, which needs only the system's C++ compiler, and
+   `Formula/edoxa.rb` installs with Homebrew (`--HEAD`). Remaining: a tagged
    release with packages, a stable URL in the formula, and tests on Linux run
    automatically on every commit (now by hand, `tests/linux-dist.sh`).
 3. **FFI and interoperability:** calling C and system libraries cleanly needs to
-   be a first-class workflow so Doxa can reuse existing ecosystems instead of
+   be a first-class workflow so Edoxa can reuse existing ecosystems instead of
    reimplementing everything.
 4. **IDE and developer tooling:** VS Code currently has syntax highlighting
    (`0.3.0`), not a full LSP server (hover types, go-to-definition,
@@ -520,6 +520,6 @@ release + Linux CI**, **(3) minimal HTTP server/CLI/SQL story**, and **(4) an LS
 server**.
 
 ## Testing
-- As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/pierson/__pierson_post_case.md; put the scripts and all sources in case_study/.
+- As an example of the Edoxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/pierson/__pierson_post_case.md; put the scripts and all sources in case_study/.
 - Also we need to take into account all paper form Atkinson-.pdf to compare the answer
 

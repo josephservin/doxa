@@ -1,0 +1,155 @@
+-- The earthquake of 19 September 2017 (M7.1, Puebla and Morelos): what the programs on it
+-- share. The data of data/ (sources: data/README.md) as terms, and the mission of
+-- the teams in the three towns: what is assumed, the norms, the actions.
+--   puebla2017.edoxa  checks and shows the data, and plans the mission
+--   field2017.edoxa   headquarters and teams as agents that carry it out
+module mission2017.
+accumulate lists, csv, kelsen, schedules.
+
+-- town Id Name Population: of the 2010 census, the last one before the earthquake
+kind town ::= town string string int.
+-- hospital Clues Name Level: a public general hospital open that day
+kind hospital ::= hospital string string int.
+-- road From To Metres Seconds: from a town to a town or a hospital
+kind road ::= road string string int int.
+-- damaged Town Confidence: a structure that looks damaged from a satellite
+kind damaged ::= damaged string string.
+
+-- load Dir File Read Xs: each record of the file, read with Read. A record that
+-- cannot be read stops the program: a scenario with holes is worse than none.
+type load  string -> string -> (list (pair string string) -> A -> o) -> list A -> o.
+load Dir File Read Xs :-
+    F = Dir ^ "/" ^ File,
+    ( read_csv F Rows -> csv_records Rows Recs, map (read_record F Read) Recs Xs
+    ; io_error E, printf "cannot read %s: %s\n" [s F, s E], halt 1, Xs = [] ).
+
+type read_record  string -> (list (pair string string) -> A -> o) -> list (pair string string) -> A -> o.
+read_record F Read R X :-
+    ( once (Read R Y) -> X = Y
+    ; printf "%s: a bad record: %s\n" [s F, s (term_to_string R)], halt 1, fail ).
+
+type int_field  string -> list (pair string string) -> int -> o.
+int_field N R I :- csv_field N R V, string_to_int V I.
+
+type a_town      list (pair string string) -> town -> o.
+type a_hospital  list (pair string string) -> hospital -> o.
+type a_road      list (pair string string) -> road -> o.
+type a_damaged   list (pair string string) -> damaged -> o.
+a_town R (town T N P) :- csv_field "town" R T, csv_field "name" R N, int_field "population_2010" R P.
+a_hospital R (hospital C N L) :- csv_field "clues" R C, csv_field "name" R N, int_field "level" R L.
+a_road R (road A B M S) :-
+    csv_field "from" R A, csv_field "to" R B, int_field "metres" R M, int_field "seconds" R S.
+a_damaged R (damaged T C) :- csv_field "town" R T, csv_field "confidence" R C.
+
+-- ---------------------------------------------------------------------------
+-- The mission
+--
+-- One team or more, each doing one thing at a time. In each town a team assesses the damage,
+-- then one rescues, then one takes the injured to the nearest hospital that is not closed,
+-- and comes back; between towns it drives. Two teams do not do the same work together: it
+-- would not go faster (we have no figure). What one learns all know. Times are in minutes.
+--
+-- From the data: the towns, the damage, the hospitals, the times of travel (the way
+-- back from a hospital is taken to be as long as the way there).
+-- From the sources:
+--   help_T    the authority that learns of an emergency must give help immediately
+--             (Ley General de Proteccion Civil, art. 21, second paragraph)
+--   survey_T  the whole area is assessed first, to plan the rest (INSARAG
+--             Guidelines, vol. III, annex B20, level 1). A guideline, not a law
+--   survival  of the people trapped by the earthquake of 1990 in the Philippines, those
+--             found alive were 88% on day 1, 35% on day 2, 9% on day 3 and none from day
+--             4 on (data/README.md). So the worth of the mission in a town falls with the
+--             time when its injured are in hospital
+-- Assumed, since no source says it in numbers (kind assumed):
+--   how long it takes to assess a town and to rescue in it, the same in each; how
+--   soon help is "immediate" and how soon a survey is "first"; what it costs to
+--   break either; where the teams start; and that the mission in a town is worth its
+--   number of damaged structures (nobody knows the injured), though Cholula's was
+--   estimated otherwise (data/README.md). Also that each day's survival is that of its
+--   middle, with straight lines between; that it holds for Mexico; that the teams are there
+--   from the first minute; and that nobody is out before the rescue in a town ends.
+
+-- at Team Town
+kind fact ::= at string string | assessed string | rescued string | in_hospital string
+    -- the road From To is open; the hospital works
+    | open string string | working string
+    -- never the case
+    | never.
+
+-- site Town Worth Near: the two nearest hospitals that work, and the minutes to each
+kind site ::= site string int (list (pair string int)).
+
+-- assumed Assess Rescue HelpWithin SurveyWithin HelpCost SurveyCost
+kind assumed ::= assumed int int int int int int.
+
+func minutes  int -> int.
+minutes S = (S + 30) div 60.
+
+type site_of  list hospital -> list road -> list damaged -> list string -> town -> site -> o.
+site_of Hs Rs Ds Cl (town T _ _) (site T V Near) :-
+    findall (D\ sigma C\ (member (damaged T C) Ds, D = T)) Xs, length Xs V,
+    solutions (X\ sigma C\ sigma N\ sigma L\ sigma M\ sigma Sec\
+        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr (minutes Sec) N)) (pr S1 H1 :: pr S2 H2 :: _), Near = [pr H1 S1, pr H2 S2].
+
+-- tasks_of Roads Sites Assumed M Xs: the actions of the team M, and how long each lasts
+type tasks_of  list road -> list site -> assumed -> string -> list (pair (action fact) int) -> o.
+tasks_of Rs Sites (assumed Assess Rescue _ _ _ _) M Xs :-
+    findall (T\ sigma V\ sigma Near\ member (site T V Near) Sites) Ts,
+    findall (X\ sigma T\ sigma V\ sigma Near\ (member (site T V Near) Sites,
+        ( X = pr (action ("assess " ^ T) [cond (at M T) 1.0, cond (assessed T) (-1.0)] [effect (assessed T) 1.0]) Assess
+        ; X = pr (action ("rescue " ^ T) [cond (at M T) 1.0, cond (assessed T) 1.0, cond (rescued T) (-1.0)]
+                         [effect (rescued T) 1.0]) Rescue
+        ; sigma H\ sigma S\ (member (pr H S) Near,
+              X = pr (action ("transfer " ^ T ^ " to " ^ H) [cond (working H) 1.0, cond (at M T) 1.0, cond (rescued T) 1.0, cond (in_hospital T) (-1.0)]
+                         [effect (in_hospital T) 1.0]) (2 * S))
+        ; sigma U\ sigma Me\ sigma Sec\ (member U Ts, member (road T U Me Sec) Rs,
+              X = pr (action ("drive to " ^ U ^ " from " ^ T) [cond (open T U) 1.0, cond (at M T) 1.0] [effect (at M T) (-1.0), effect (at M U) 1.0])
+                     (minutes Sec)) ))) Xs.
+
+-- mission Roads Sites Assumed Starts O K Teams Durations: the norms, the agent whose plan it is,
+-- the teams (Starts: pairs of a team and its town), and how long each action lasts
+type mission  list road -> list site -> assumed -> list (pair string string) -> lorder fact -> agent fact ->
+              list (team fact) -> list (pair string int) -> o.
+mission Rs Sites As Starts O K Teams Lasts :-
+    As = assumed _ _ HelpIn SurveyIn Help Survey,
+    findall (T\ sigma V\ sigma Near\ member (site T V Near) Sites) Ts,
+    map (B\ X\ sigma M\ sigma T\ sigma Xs\ (B = pr M T, tasks_of Rs Sites As M Xs, X = pr M Xs)) Starts Works,
+    map (X\ Y\ sigma M\ sigma Xs\ sigma Acts\ (X = pr M Xs, map (Z\ A\ sigma D\ Z = pr A D) Xs Acts, Y = team M Acts)) Works Teams,
+    -- an action lasts the same for every team
+    solutions (L\ sigma M\ sigma Xs\ sigma N\ sigma P\ sigma E\ sigma D\ (member (pr M Xs) Works, member (pr (action N P E) D) Xs, L = pr N D)) Lasts,
+    findall (D\ sigma T\ sigma V\ sigma Near\ (member (site T V Near) Sites,
+        D = desire T (lit (in_hospital T) 1.0) active (V * 100))) Ds,
+    findall (N\ sigma T\ (member T Ts,
+        ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) HelpIn) (all_of nil) Help
+        ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) SurveyIn) (all_of nil) Survey ))) Ns,
+    findall (L\ sigma T\ (member T Ts, (L = pr "ley" ("help " ^ T) ; L = pr "guia" ("survey " ^ T)))) Ls,
+    findall (B\ sigma T\ (member T Ts, ((sigma M\ sigma T0\ (member (pr M T0) Starts, B = belief (at M T) (if T = T0 then 1.0 else -1.0))) ; B = belief (assessed T) (-1.0)
+                                      ; B = belief (rescued T) (-1.0) ; B = belief (in_hospital T) (-1.0)))) W0,
+    solutions (B\ ( sigma T\ sigma U\ sigma Me\ sigma Sec\ (member T Ts, member U Ts, member (road T U Me Sec) Rs, B = belief (open T U) 1.0)
+                  ; sigma T\ sigma V\ sigma Near\ sigma H\ sigma S\ (member (site T V Near) Sites, member (pr H S) Near, B = belief (working H) 1.0) )) W1,
+    append W0 W1 W,
+    O = lorder Ns nil Ls [pr "ley" "proteccion_civil", pr "guia" "insarag"],
+    K = agent "team" W nil Ds nil nil nil.
+
+-- survival: the points of the curve, in minutes (12, 36, 60 and 84 hours)
+type survival  list (pair int int) -> o.
+survival [pr 0 100, pr 720 88, pr 2160 35, pr 3600 9, pr 5040 0].
+
+-- worth ::= the same at any time, or as many as survive
+kind worth ::= constant | as_survival.
+
+func clock  int -> string.
+clock M = format "%d:%02d" [i (M div 60), i (M mod 60)].
+
+-- planned Unit Roads Sites Assumed Worth Starts O K Teams Durations Fades: what the planner needs,
+-- in units of so many minutes. What an action lasts is rounded up; Unit must divide the
+-- limits of the norms and the points of the curve. Worths and costs are counted in
+-- hundredths, so that a few minutes make a difference
+type planned  int -> list road -> list site -> assumed -> worth -> list (pair string string) ->
+              lorder fact -> agent fact -> list (team fact) -> list (pair string int) -> list fades -> o.
+planned Unit Rs Sites As Worth Starts O K Teams Lasts Fs :-
+    As = assumed Assess Rescue HelpIn SurveyIn Help Survey,
+    mission Rs Sites (assumed Assess Rescue (HelpIn div Unit) (SurveyIn div Unit) (Help * 100) (Survey * 100)) Starts O K Teams Minutes,
+    map (X\ Y\ sigma A\ sigma M\ sigma D\ (X = pr A M, D is (M + Unit - 1) div Unit, Y = pr A D)) Minutes Lasts,
+    survival Curve, map (X\ Y\ sigma T\ sigma P\ sigma T1\ (X = pr T P, T1 is T div Unit, Y = pr T1 P)) Curve Points,
+    findall (F\ sigma T\ sigma V\ sigma Near\ (Worth = as_survival, member (site T V Near) Sites, F = fades T Points)) Fs.

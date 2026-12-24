@@ -1,0 +1,30 @@
+-- maps: finite maps from ground keys to values. put_map makes a new map and
+-- leaves the old one as it was; every operation on one key takes logarithmic
+-- time. Maps with the same entries are equal.
+module maps.
+
+kind map  type -> type -> type.
+
+foreign "edoxa_map_empty" empty_map (out) : map K V -> o.
+-- put_map K V M M2: M2 is M with the value V for K
+foreign "edoxa_map_put" put_map (in, in, in, out) : K -> V -> map K V -> map K V -> o.
+-- get_map K M V: V is the value of K; fails if there is none
+foreign "edoxa_map_get"    get_map (in, in, out) semidet : K -> map K V -> V -> o.
+foreign "edoxa_map_remove" remove_map (in, in, out) : K -> map K V -> map K V -> o.
+foreign "edoxa_map_size"   map_size : map K V -> int.
+-- in the order of the keys
+foreign "edoxa_map_to_list" map_to_list (in, out) : map K V -> list (pair K V) -> o.
+foreign "edoxa_map_keys"    map_keys (in, out) : map K V -> list K -> o.
+foreign "edoxa_map_values"  map_values (in, out) : map K V -> list V -> o.
+
+-- when a key occurs twice, the last value counts
+type list_to_map  list (pair K V) -> map K V -> o.
+list_to_map L M :- empty_map M0, put_all L M0 M.
+
+type put_all  list (pair K V) -> map K V -> map K V -> o.
+put_all nil M M.
+put_all (pr K V :: L) M0 M :- put_map K V M0 M1, put_all L M1 M.
+
+-- update_map K P D M M2: the value V of K (D if there is none) becomes W, P V W
+type update_map  K -> (V -> V -> o) -> V -> map K V -> map K V -> o.
+update_map K P D M0 M :- (get_map K M0 X -> V = X ; V = D), P V W, put_map K W M0 M.

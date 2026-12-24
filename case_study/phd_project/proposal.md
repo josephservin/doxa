@@ -16,7 +16,7 @@ A good plan must therefore weigh three things together: what the team wants to a
 
 ## The starting point
 
-You would start from a working prototype, not from an empty page. It is written in Doxa, a compiled logic programming language for agents developed in this project. It plans for several teams whose actions take time and whose duties have deadlines, and it plans again when something changes. Each team and the headquarters know only what they have seen or been told.
+You would start from a working prototype, not from an empty page. It is written in Edoxa, a compiled logic programming language for agents developed in this project. It plans for several teams whose actions take time and whose duties have deadlines, and it plans again when something changes. Each team and the headquarters know only what they have seen or been told.
 
 The main case has two teams and three towns in Puebla and Morelos. The towns, hospitals, travel times and damage come from 2017 data. The road closures, the rumours, and some durations and costs are assumed.
 
@@ -65,13 +65,13 @@ The last two questions are open on purpose. They are where we expect you to take
 | Year 2 | Proofs of the main properties; comparison with answer set programming and with the norm-governed planner of Gasparini et al., on their harbour protection scenario as well as ours | Paper on the theory and the planner |
 | Year 3 | The worth of information; larger scenarios, with advice from emergency services if we can arrange it | Paper on information and duties; thesis |
 
-We would judge the work by its proofs, by comparison with other methods on shared problems, and by how the plans hold up when the assumed numbers change. The theory should not depend on Doxa, and you may use other tools.
+We would judge the work by its proofs, by comparison with other methods on shared problems, and by how the plans hold up when the assumed numbers change. The theory should not depend on Edoxa, and you may use other tools.
 
 ## Who we are looking for
 
 You have, or will soon have, a master’s degree in computer science, artificial intelligence, logic, mathematics or a related field. You enjoy both proofs and programming, because the project needs both.
 
-Experience with logic programming, planning or probability helps. Knowledge of Doxa, law or disaster response is not expected. Reading Spanish would be useful for the Mexican sources.
+Experience with logic programming, planning or probability helps. Knowledge of Edoxa, law or disaster response is not expected. Reading Spanish would be useful for the Mexican sources.
 
 ## How to apply
 

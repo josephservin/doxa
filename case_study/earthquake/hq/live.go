@@ -1,6 +1,6 @@
 package main
 
-// GET /api/live?workers=W&quantum=Q&pace=P runs earthquake.doxa and streams it
+// GET /api/live?workers=W&quantum=Q&pace=P runs earthquake.edoxa and streams it
 // as Server-Sent Events while it runs:
 //
 //	event: start   {"workers":W,"quantum":Q,"pace":P}

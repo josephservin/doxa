@@ -6,8 +6,8 @@ PATH="$HOME/.elan/bin:$PATH"
 command -v lake > /dev/null || { echo "Lean is not installed (https://lean-lang.org)"; exit 2; }
 lake build || exit 1
 cat > .lake/axioms.lean <<'L'
-import DoxaProofs
-open Doxa
+import EdoxaProofs
+open Edoxa
 #print axioms Cps.ans_sound
 #print axioms Cps.ans_complete
 #print axioms Cps.cps_correct

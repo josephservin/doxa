@@ -1,5 +1,5 @@
 ---
-title: "The earthquake: normative practical reasoning by a team of agents in Doxa"
+title: "The earthquake: normative practical reasoning by a team of agents in Edoxa"
 subtitle: "A case study after Shams, De Vos, Padget & Vasconcelos (2017)"
 geometry: margin=2.3cm
 header-includes:
@@ -8,7 +8,7 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,fontsize=\small,commandchars=\\\{\}}
 ---
 
-*Test case of the Doxa language. Sources: this folder, [case_study/earthquake/](./).
+*Test case of the Edoxa language. Sources: this folder, [case_study/earthquake/](./).
 Run it with `sh case_study/earthquake/run.sh`.*
 
 ## Contents
@@ -19,7 +19,7 @@ Run it with `sh case_study/earthquake/run.sh`.*
 4. The implementation, part by part
 5. The results, with the program's actual output
 6. Verification
-7. Modelling choices, and where Doxa differs from the paper
+7. Modelling choices, and where Edoxa differs from the paper
 8. Files and how to run them
 9. What comes next
 10. The headquarters: watching a mission
@@ -94,9 +94,9 @@ paper encodes all this in Answer Set Programming; its Appendix B shows three
 answer sets: the hospital alone (25); both goals with n1 violated twice
 (25 + 18 − 5 − 5 = 33); and both goals with no violation (43), the optimum.
 
-### 1.3 The question for Doxa
+### 1.3 The question for Edoxa
 
-Can Doxa state the same problem in its own terms (agents, norms, a legal order),
+Can Edoxa state the same problem in its own terms (agents, norms, a legal order),
 find the same optimal plan, and explain it? And can it go further than the paper,
 whose single agent plans *for* groups of people, by making those groups agents
 that act, learn and tell each other what has changed?
@@ -153,7 +153,7 @@ problem needs: goals with a value, norms with a cost, and who knows what, when.
 
 ## 3. How the problem is solved
 
-The solution has four layers. Each uses a part of Doxa that exists for its own
+The solution has four layers. Each uses a part of Edoxa that exists for its own
 sake, not for this case study.
 
 **(a) The norms are a legal order.** The two norms of the paper are written in a
@@ -223,7 +223,7 @@ one worker or eight, and with short time slices.
 
 ## 4. The implementation, part by part
 
-The program is [earthquake.doxa](earthquake.doxa) (440 lines). Line numbers
+The program is [earthquake.edoxa](earthquake.edoxa) (440 lines). Line numbers
 below refer to it. The excerpts leave out the calls to `trace` and `snapshot`,
 which write the trace for the headquarters (§10) and print nothing.
 
@@ -494,9 +494,9 @@ The case study uses, from the modules `agents` and `kelsen`:
 | `best_plans`, `best_plans_after`, `choose_after` | the best plans of at most N actions, from the start or from a conduct |
 | `worth_of(K, D, V)`, `cost_of(O, N, C)` | the worth of a desire; the cost of a norm |
 
-`costing`, `worth` and `best_plans_after` were added to Doxa for this line of
+`costing`, `worth` and `best_plans_after` were added to Edoxa for this line of
 work (PLAN.md, Shams items 1 and 2); they are tested on their own in
-`doxac/tests/choice_test.doxa` and `doxac/tests/deadlines_test.doxa`.
+`edoxac/tests/choice_test.edoxa` and `edoxac/tests/deadlines_test.edoxa`.
 
 ## 5. The results, with the program's actual output
 
@@ -511,7 +511,7 @@ program prints it.
   answer set 1: hospital                                      25  paper  25  ok
   answer set 2: hospital and camp, n1 broken twice            33  paper  33  ok
   answer set 3: hospital and camp                             43  paper  43  ok
-  the plans Doxa finds:
+  the plans Edoxa finds:
     at most 4 actions, best: [get_medicine]
   best plan of 4 actions: the hospital only (as answer set 1)  25  paper  25  ok
     at most 5 actions, 3 best plans, the first: [detect_shock, evacuate, get_medicine, secure, build_shelter]
@@ -527,7 +527,7 @@ program prints it.
 - With at most 4 actions, both goals cannot be had: the camp needs 4 actions
   (shock, evacuate, secure, build) and the hospital one more. The best plan is
   the hospital alone, 25, like answer set 1.
-- With 5 actions, Doxa finds three best plans, each worth 43, like answer set 3:
+- With 5 actions, Edoxa finds three best plans, each worth 43, like answer set 3:
   both goals, no norm broken. In each, one action (`get_medicine`) is put
   between the detection of the shock (step 1) and the building of the shelter
   (step 5), so that the building falls *outside* n1's window of 3. This is the
@@ -701,15 +701,15 @@ changed.
 Result: `6 passed, 0 failed`.
 
 The library features the case study rests on are tested on their own in the
-compiler's suite (`doxac/tests/run.sh`): `choice_test` (costs, worth, the best
+compiler's suite (`edoxac/tests/run.sh`): `choice_test` (costs, worth, the best
 plans, plans after a conduct), `deadlines_test` (instances of norms with a
 deadline), `kelsen_test` and `deontic_test` (validity, precedence, deontic
 status), and the error test `choice_costs` (what `costing` and `worth` accept).
 
-## 7. Modelling choices, and where Doxa differs from the paper
+## 7. Modelling choices, and where Edoxa differs from the paper
 
 1. **One action, one step.** The paper's actions last 1 to 5 time units and may
-   run concurrently; its time is that of states. Doxa's norms with a deadline
+   run concurrently; its time is that of states. Edoxa's norms with a deadline
    count *actions*: the time of an action is its place in the conduct, and
    `within 3` means "in the next 3 actions". The optimal plan (43) and the
    hospital-only plan (25) are the same in both models; answer set 2 (n1 broken
@@ -744,7 +744,7 @@ status), and the error test `choice_costs` (what `costing` and `worth` accept).
    The paper's norms bind the agent that plans for the groups. Here they bind
    the mission as a whole: the conduct is that of the coordinator, whatever crew
    did each action, and the sanctions are due by the coordinator. Norms
-   addressed to a crew (`engineers does build_shelter`) are possible in Doxa, but
+   addressed to a crew (`engineers does build_shelter`) are possible in Edoxa, but
    then each crew's own conduct would be judged.
 9. **One coordinator decides.** The crews obey if they can; they do not weigh
    the norms themselves. Crews with goals of their own, who negotiate, are the
@@ -754,7 +754,7 @@ status), and the error test `choice_costs` (what `costing` and `worth` accept).
 
 | File | What it is |
 |---|---|
-| [earthquake.doxa](earthquake.doxa) | the program: Part 1 (the paper), Parts 2 and 3 (the team, the law) |
+| [earthquake.edoxa](earthquake.edoxa) | the program: Part 1 (the paper), Parts 2 and 3 (the team, the law) |
 | [expected/earthquake.out](expected/earthquake.out) | its output |
 | [run.sh](run.sh) | builds and runs it, and makes the four checks of §6 |
 | [hq/](hq/) | the headquarters, a web application in Go (§10) |
@@ -764,18 +764,18 @@ status), and the error test `choice_costs` (what `costing` and `worth` accept).
 ```sh
 sh case_study/earthquake/run.sh            # 4 passed, 0 failed
 sh case_study/earthquake/run.sh --update   # accept a new output on purpose
-doxac/build/doxac case_study/earthquake/earthquake.doxa --run   # just run it
+edoxac/build/edoxac case_study/earthquake/earthquake.edoxa --run   # just run it
 ```
 
-The library: `doxac/lib/kelsen.doxa` (norms, deadlines, costs, plans, sanctions)
-and `doxac/lib/agents.doxa` (beliefs, actions, desires, inboxes). The language:
-`doxac/docs/reference.md` §11 (system blocks) and §14 (the module `kelsen`),
-and `doxagrammar.md` §7.
+The library: `edoxac/lib/kelsen.edoxa` (norms, deadlines, costs, plans, sanctions)
+and `edoxac/lib/agents.edoxa` (beliefs, actions, desires, inboxes). The language:
+`edoxac/docs/reference.md` §11 (system blocks) and §14 (the module `kelsen`),
+and `edoxagrammar.md` §7.
 
 ## 9. What comes next
 
 - **Durations and concurrency.** Crews working at the same time, with actions
-  that last, would bring Doxa to the paper's model of time, and would let the
+  that last, would bring Edoxa to the paper's model of time, and would let the
   medics and the engineers work in parallel. Norms with a deadline would then
   count time units, not actions.
 - **Crews with goals of their own.** Each crew weighing its own norms and goals
@@ -783,7 +783,7 @@ and `doxagrammar.md` §7.
   multi-agent setting the paper leaves for future work.
 - **Learning from refusals**, and beliefs about what may happen (§7, 6 and 7).
 - **The ASP comparison** (PLAN.md, "To decide"): the same scenario, longer
-  horizons, Doxa's search against the paper's AnsProlog encoding.
+  horizons, Edoxa's search against the paper's AnsProlog encoding.
 
 ## 10. The headquarters: watching a mission
 
@@ -796,7 +796,7 @@ cd case_study/earthquake/hq && go run .    # then open http://127.0.0.1:8090
 ```
 
 **The trace.** When the environment variable `EARTHQUAKE_TRACE` names a file,
-`earthquake.doxa` appends to it one JSON object a line (the module `json`):
+`earthquake.edoxa` appends to it one JSON object a line (the module `json`):
 
 | `ev` | when | what it carries |
 |---|---|---|
@@ -816,7 +816,7 @@ was asked of the crew by a message after the messages that changed it, so the
 trace, like the output, does not depend on the schedule (check `trace`, §6).
 Without the variable the program asks nothing more and writes nothing.
 
-**The server** (`main.go`, `trace.go`) compiles `earthquake.doxa` with `doxac`
+**The server** (`main.go`, `trace.go`) compiles `earthquake.edoxa` with `edoxac`
 when the program is missing or older than its source, runs it with the trace on,
 reads the trace into missions, and serves them as JSON (`GET /api/run`).
 `POST /api/run?workers=8&quantum=50` runs the program again under another

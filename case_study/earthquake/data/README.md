@@ -1,6 +1,6 @@
 # The earthquake of 19 September 2017: data
 
-Three places hit by the M7.1 earthquake, for `../puebla2017.doxa`: Jojutla
+Three places hit by the M7.1 earthquake, for `../puebla2017.edoxa`: Jojutla
 (Morelos), Atzala (Puebla), and San Andrés and San Pedro Cholula (Puebla).
 Downloaded on 23 December 2026. All files are UTF-8, longitudes and latitudes in
 WGS84 degrees. `python3 build.py` makes them again (it needs GDAL's `ogr2ogr`);
@@ -18,7 +18,7 @@ always on the same data.
 
 ## The norms
 
-`puebla2017.doxa` plans with two. How much time they allow and what breaking them
+`puebla2017.edoxa` plans with two. How much time they allow and what breaking them
 costs are assumptions, as are the hours to assess a town and to rescue in it: neither
 source gives a number. The program prints what it assumes.
 

@@ -3,7 +3,7 @@
   answer set 1: hospital                                      25  paper  25  ok
   answer set 2: hospital and camp, n1 broken twice            33  paper  33  ok
   answer set 3: hospital and camp                             43  paper  43  ok
-  the plans Doxa finds:
+  the plans Edoxa finds:
     at most 4 actions, best: [get_medicine]
   best plan of 4 actions: the hospital only (as answer set 1)  25  paper  25  ok
     at most 5 actions, 3 best plans, the first: [detect_shock, evacuate, get_medicine, secure, build_shelter]

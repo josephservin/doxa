@@ -243,7 +243,7 @@ async function ask() {
     S.map ||= await getJSON("/api/places");
     S.run = run; S.mi = Math.min(1, run.missions.length - 1); S.t = 0;
     if (run.program === "rumour2017") S.mi = 0;
-    $("program").textContent = `${run.program}.doxa`;
+    $("program").textContent = `${run.program}.edoxa`;
     $("report").textContent = run.report;
     $("runinfo").textContent = `computed in ${(run.millis / 1000).toFixed(1)} s`;
     setProjection(); fillWhat(); show();

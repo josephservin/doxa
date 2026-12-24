@@ -15,8 +15,8 @@ colorlinks: true
 > language. The language was then built from the sources named in the
 > revised brief: λProlog (Miller & Nadathur) for the logic, the π-calculus
 > for concurrency, Atkinson & Bench-Capon for the agent theory, and
-> LLVM for compilation. Which elements of the chapter Doxa now
-> realises is listed in [What Doxa realises](#what-doxa-realises-of-the-chapter)
+> LLVM for compilation. Which elements of the chapter Edoxa now
+> realises is listed in [What Edoxa realises](#what-edoxa-realises-of-the-chapter)
 > at the end of this file. (The technical report that used to hold this, in
 > its §2.4, is being rewritten.)
 
@@ -54,7 +54,7 @@ It is enough to **start** a language, as long as the missing parts are filled in
 2. **Operational semantics / execution model.** This is the biggest gap. There is no reasoning cycle, no plan library, no event or trigger model, no intention selection and no belief update. These are what turn a BDI *logic* into a BDI *programming language* (compare AgentSpeak(L)/Jason, GOAL, 2APL). The chapter notes that PRS lacks semantics (p. 84), but it does not give one of its own.
 3. **Desire and intention operators.** Only Bel is defined. Goal and Int need to be taken from Cohen & Levesque or from Rao & Georgeff.
 4. **Action language.** Actions are accessibility relations $\prec_a$, but nothing says how an action's preconditions or effects are specified.
-5. **Norm syntax and conflict handling.** The Kelsenian precedence relation is the right tool for resolving conflicts between norms, but the chapter gives no rule for using it. Violations and sanctions are not covered. (Doxa adds both: `violations`, `breaches`, and sanctions attached to delicts with `upon`, after Kelsen.)
+5. **Norm syntax and conflict handling.** The Kelsenian precedence relation is the right tool for resolving conflicts between norms, but the chapter gives no rule for using it. Violations and sanctions are not covered. (Edoxa adds both: `violations`, `breaches`, and sanctions attached to delicts with `upon`, after Kelsen.)
 6. **Communication.** FIPA is the guiding standard, but the chapter covers only the FIPA *ontology* spec. There are no message primitives (inform, request, …, as in FIPA-ACL).
 7. **Decidable fragment.** First-order intuitionistic hybrid modal logic is undecidable. The language needs a restricted core, such as geometric/Horn rules over finite domains, that can actually run.
 8. **Ontology mapping.** The French/English fruit example (p. 85) names "strongly translatable" ontologies, but the chapter gives no definition of a translation between kinds.
@@ -85,13 +85,13 @@ Some of these may be artefacts of PDF text extraction, so each should be checked
 | Messaging | FIPA-ACL Communicative Act Library, SC00037 (not cited) |
 | Legal case encoding | Atkinson & Bench-Capon 2005 (cited) |
 
-## What Doxa realises of the chapter
+## What Edoxa realises of the chapter
 
 The chapter's formalism for defining agents, element by element. The
-libraries are pure Doxa modules in `doxac/lib/`, used with `accumulate`, and are
-described in [dokumentation/doxalang.md](dokumentation/doxalang.md).
+libraries are pure Edoxa modules in `edoxac/lib/`, used with `accumulate`, and are
+described in [dokumentation/edoxalang.md](dokumentation/edoxalang.md).
 
-| Element of the chapter | Page | In Doxa | Status |
+| Element of the chapter | Page | In Edoxa | Status |
 |---|---|---|---|
 | Many-sorted first-order language: types, relation and function symbols, constants | 80 | `kind`, `type`, predicates and functions (λProlog, higher-order) | realised |
 | Geometric formulas / axioms ∀(φ → ψ) as the executable fragment | 80 | clauses (hereditary Harrop formulas) | realised (another fragment) |
@@ -107,4 +107,4 @@ described in [dokumentation/doxalang.md](dokumentation/doxalang.md).
 | Ontology as kinds; sorts 1, PROP, X × Y | 85, 88 | `kind` declarations, `o`, `pair`; agents typed by their ontology | realised (□φ is not a term of type o) |
 | FIPA ontologies, "strongly translatable" | 85 | — (see Appendix B of the manual) | not realised: waits for the knowledge-graph analysis |
 | Topos / sheaf / Kripke-Joyal semantics | 86–88 | — | not realised: a research question |
-| *Pierson v. Post* | 83 | `atkinson/pierson.doxa`; `kelsen_test.doxa` | realised |
+| *Pierson v. Post* | 83 | `atkinson/pierson.edoxa`; `kelsen_test.edoxa` | realised |

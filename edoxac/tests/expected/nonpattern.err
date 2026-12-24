@@ -1,0 +1,4 @@
+_1 a a
+Edoxa runtime error: equations outside the higher-order pattern fragment are still open at the end:
+  _1 c1 c1 = f c1 c1
+exit status 1

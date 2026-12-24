@@ -1,0 +1,407 @@
+-- Headquarters and teams as agents that carry out the mission of mission2017.edoxa: what the
+-- programs field2017.edoxa (roads and hospitals that close, the radio) and rumour2017.edoxa
+-- (news that may be false) share.
+--
+-- Each agent is a process with an inbox, and knows only what it has seen or been told. What
+-- is the case is known to one process alone, the land: it has the clock and the radio, and
+-- the agents act through it. What an action relies on (an open road, a hospital that works) must
+-- hold until half way. If it does not, the team finds it out there, and comes back with nothing
+-- done. Who hears of it sooner turns back sooner: an action under way can be broken off.
+module field.
+accumulate lists, kelsen, json, schedules, mission2017.
+
+-- ===========================================================================
+-- What is said
+
+-- radio Told Late Back: whether headquarters are told at once of what happens; how much later one
+-- hears what is said; and when there is contact (what is said before is lost, but for
+-- the first orders, which are given before anybody leaves)
+kind radio ::= radio yes_no int int.
+
+-- what an agent hears from the land
+kind tidings ::= start                                     -- to headquarters: make a plan
+             | orders (list job) (list (news fact))      -- the plan, and what headquarters know
+             | report string (list job) (list (news fact))  -- a team: what it has done and will do, and what it knows
+             | rumour string yes_no (list fact) real     -- Who says that they have ended (yes) or have not, and is right so often
+             | contact                                   -- the radio works again
+             | happened (list (news fact))               -- (told at once)
+             | blocked (news fact)                       -- what you rely on is not so
+             | ended                                     -- your action has ended
+             | woken                                     -- it is the time you asked for
+             | over.
+-- what an agent asks of the land; each with the time it is, as an answer to listen
+kind call ::= act string string                          -- Team, Action: begin it now
+            | break_it string                            -- Team: it breaks off what it does
+            | say string tidings                           -- to that agent, by radio
+            | wake string int                            -- Agent, Time
+            | note string string                       -- to be told of the run: Who, What
+            | listen.                                    -- nothing more to do until I hear something
+-- heard Now Event
+kind heard ::= heard int tidings.
+
+-- What everybody knows of the mission: the order, the agent whose plan it is, the teams with
+-- their actions, how long these last, how the worth falls, when it ends
+kind setup ::= setup (lorder fact) (agent fact) (list (team fact)) (list (pair string int)) (list fades) int.
+
+-- A trip in vain takes its time and has no effect. It is in the teams for the sake of
+-- their history: its condition never holds, so nobody plans it
+func in_vain  string.
+in_vain = "in vain".
+
+-- ===========================================================================
+-- The land
+--
+-- One agent acts at a time: the land gives it an event, and does what it asks until it
+-- listens. Then it goes on to the next event. So the run is the same however the
+-- processes are scheduled.
+
+-- coming Time Rank Number To Event: Rank: first what happens, then what is said, then the rest
+kind coming ::= coming int int int string tidings.
+-- land_state Now Number Queue Log Notes (the last first)
+kind land_state ::= land_state int int (list coming) (list job) (list noted).
+-- noted Time Who What
+kind noted ::= noted int string string.
+-- went Log Notes: how the mission went
+kind went ::= went (list job) (list noted).
+
+type land  setup -> radio -> list (news fact) -> list (pair string (channel heard)) -> channel call -> channel went -> land_state -> o.
+land Up Radio Truth Boxes Calls Done (land_state Now I Q Log Ns) :-
+    ( Q = [coming T _ _ To Ev | Q1] ->
+        once (member (pr To Box) Boxes), Box ! heard T Ev,
+        serve Up Radio Truth Calls (land_state T I Q1 Log Ns) St, land Up Radio Truth Boxes Calls Done St
+    ; forall (member (pr _ Box) Boxes) (Box ! heard Now over), rev Ns Notes, Done ! went Log Notes ).
+
+-- serve ... St St1: what the agent that has just heard something asks for, until it listens
+type serve    setup -> radio -> list (news fact) -> channel call -> land_state -> land_state -> o.
+type fulfil   setup -> radio -> list (news fact) -> call -> land_state -> land_state -> o.
+type enter    int -> int -> string -> tidings -> land_state -> land_state -> o.
+serve Up Radio Truth Calls St0 St :-
+    Calls ? C, ( C = listen -> St = St0 ; once (fulfil Up Radio Truth C St0 St1), serve Up Radio Truth Calls St1 St ).
+enter T Rank To Ev (land_state Now I Q Log Ns) (land_state Now I1 Q1 Log Ns) :- I1 is I + 1, sort [coming T Rank I To Ev | Q] Q1.
+
+-- (headquarters think when all that is said at the time has been heard, before anybody goes on)
+fulfil _ _ _ (wake M T) St0 St :- Rank = (if M = "hq" then 1 else 2), enter T Rank M woken St0 St.
+fulfil _ _ _ (note Who What) (land_state Now I Q Log Ns) (land_state Now I Q Log [noted Now Who What | Ns]).
+fulfil _ Radio _ (say M Ev) St0 St :-
+    St0 = land_state Now _ _ _ _,
+    -- the first orders are given before anybody leaves
+    Radio = radio _ Late Back,
+    ( Now = 0 -> enter 0 1 M Ev St0 St ; Now < Back -> St = St0 ; T is Now + Late, enter T 1 M Ev St0 St ).
+fulfil (setup _ K Ts Lasts _ _) _ Truth (act M A) St0 St :-
+    St0 = land_state Now I Q Log Ns, world K W, lasts Lasts A D, E is Now + D, act_of Ts M A (action _ Pre _),
+    -- what will be the case half way
+    Half is Now + D div 2, filter (X\ sigma T\ sigma N\ sigma P\ (X = news T N P, T =< Half)) Truth Xs,
+    filter (J\ sigma N\ sigma B\ sigma F\ sigma C\ (J = job N B F C, F =< Now)) Log Js, states_of Ts W Xs Js Ws, rev Ws (pr _ V :: _),
+    ( once (member (cond P X) Pre, not (sat_s V [cond P X])) ->
+        X1 is 0.0 - X, Log1 = [job M Now E in_vain | Log],
+        enter Half 0 M (blocked (news Half (says P X1) [effect P X1])) (land_state Now I Q Log1 Ns) St1
+    ; St1 = land_state Now I Q [job M Now E A | Log] Ns ),
+    enter E 2 M ended St1 St.
+fulfil _ _ _ (break_it M) (land_state Now I Q Log Ns) St :-
+    once (member (job M B E A) Log, E > Now), Gone is Now - B, D is E - B,
+    -- (only a trip can be in vain already: the road back is as long as what it has done)
+    ( A = in_vain -> Back = Gone ; way_back A Gone D Back ), End is Now + Back,
+    map (J\ J1\ (if J = job M B E A then J1 = job M B End in_vain else J1 = J)) Log Log1,
+    filter (X\ not (sigma T\ sigma R\ sigma I1\ sigma Ev\ sigma Y\ (X = coming T R I1 M Ev, (Ev = ended ; Ev = blocked Y)))) Q Q1,
+    enter End 2 M ended (land_state Now I Q1 Log1 Ns) St.
+
+-- says P X: how one says that P is the case (X > 0) or is not
+func says  fact -> real -> string.
+says P X = N :-
+    ( P = open A B, X < 0.0 -> N = "the road from " ^ A ^ " to " ^ B ^ " is closed"
+    ; P = working H, X < 0.0 -> N = "the hospital is evacuated: " ^ H
+    ; P = open A B, X > 0.0 -> N = "the road from " ^ A ^ " to " ^ B ^ " is open"
+    ; P = working H, X > 0.0 -> N = "the hospital works: " ^ H
+    ; P = assessed T, X > 0.0 -> N = T ^ " has been assessed already"
+    ; P = rescued T, X > 0.0 -> N = T ^ " has been rescued already"
+    ; P = in_hospital T, X > 0.0 -> N = "the injured of " ^ T ^ " are in hospital already"
+    ; N = (if X < 0.0 then "it is not so: " else "it is so: ") ^ term_to_string P ).
+
+-- ===========================================================================
+-- To plan again, from what one knows
+
+-- way_back A Elapsed D Back: a team that breaks off the action A, which lasts D, after the time Elapsed
+-- is free again after the time Back: on the road it turns round; elsewhere it stops at once, and
+-- what it did is lost. Not after the injured are delivered: the rest of the way is the way back
+type way_back  string -> int -> int -> int -> o.
+way_back A Elapsed D Back :-
+    ( is_trip "drive to " A -> Back = Elapsed
+    ; is_trip "transfer " A -> Elapsed =< D div 2, Back = Elapsed
+    ; Back = 0 ).
+type is_trip  string -> string -> o.
+is_trip S A :- split S A = ("" :: _ :: _).
+
+-- turned Ts Now Xs Jobs Jobs1: a job under way that relies on what is known not to be so, is in vain. If
+-- the team has not found it out yet (half way), it turns back now
+type turned  list (team fact) -> int -> list (news fact) -> list job -> list job -> o.
+turned Ts Now Xs Js Js1 :-
+    map (J\ J1\ sigma M\ sigma B\ sigma E\ sigma A\ sigma Half\ sigma Pre\ sigma Post\ sigma P\ sigma T\ sigma E1\
+        (J = job M B E A, Half is B + (E - B) div 2,
+         ( B < Now, E > Now, not (A = in_vain), act_of Ts M A (action _ Pre Post), once (member (cond P 1.0) Pre, is_over Xs P T, T =< Half) ->
+             E1 = (if Now =< Half then Now + Now - B else E), J1 = job M B E1 in_vain
+         ; J1 = J ))) Js Js1.
+
+-- replan Up Me Now Jobs News Jobs1: what was to start before Now has happened as planned, for all
+-- one knows. Headquarters ("hq") plan for all, and may have a team break off what it does; a team that is alone, only for itself: the others
+-- will do what they were ordered, so that is taken as done, and only it may do more
+type replan  setup -> string -> int -> list job -> list (news fact) -> list job -> o.
+replan (setup O K Ts Lasts Fs H) Me Now Js Xs Js1 :-
+    filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B < Now)) Js Past0,
+    (if Me = "hq" then turned Ts Now Xs Past0 Past else Past = Past0),
+    findall (X\ sigma M\ sigma B\ sigma E\ sigma A\ sigma Back\ sigma End\
+        (Me = "hq", member (job M B E A) Past, E > Now, not (A = in_vain), way_back A (Now - B) (E - B) Back, End is Now + Back, X = break_off M End in_vain)) Breaks,
+    ( Me = "hq" -> Ts1 = Ts, Xs1 = Xs, Rest = []
+    ; filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B >= Now, not (M = Me))) Js Rest,
+      findall (E\ sigma M\ sigma B\ sigma F\ sigma A\ sigma Pre\ sigma Post\ (member (job M B F A) Rest, act_of Ts M A (action _ Pre Post), member E Post)) Es,
+      append Xs [news Now "the others do as they were ordered" Es] Xs1,
+      map (T\ T1\ sigma M\ sigma As\ sigma Bs\ (T = team M As,
+              (if M = Me then T1 = T
+               else (map (A\ B\ sigma N\ sigma Pre\ sigma Post\ (A = action N Pre Post, B = action N (cond never 1.0 :: Pre) Post)) As Bs, T1 = team M Bs)))) Ts Ts1 ),
+    ( choose_or_break O K Ts1 Lasts Fs H (history Now Past Xs1) Breaks (joint Js2 _ _ _) -> append Js2 Rest Js1
+    ; append Past Rest Js1 ).
+
+-- vain M Now Jobs Jobs1: the job of M under way at the time Now is in vain
+type vain  string -> int -> list job -> list job -> o.
+vain M Now Js Js1 :-
+    map (J\ J1\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job N B E A, (if (N = M, B < Now, E > Now) then J1 = job N B E in_vain else J1 = J))) Js Js1.
+
+-- jobs_of M Jobs Mine Others
+type jobs_of  string -> list job -> list job -> list job -> o.
+jobs_of M Js Mine Others :-
+    filter (J\ sigma B\ sigma E\ sigma A\ J = job M B E A) Js Mine, filter (J\ not (sigma B\ sigma E\ sigma A\ J = job M B E A)) Js Others.
+
+-- unknown_to Xs Ys Zs: the news Ys that are not among Xs
+type unknown_to  list (news fact) -> list (news fact) -> list (news fact) -> o.
+unknown_to Xs Ys Zs :- filter (Y\ sigma T\ sigma N\ sigma P\ (Y = news T N P, not (sigma T1\ sigma P1\ member (news T1 N P1) Xs))) Ys Zs.
+
+type news_names  list (news fact) -> string -> o.
+news_names Xs S :- map (X\ N\ sigma T\ sigma P\ X = news T N P) Xs Ns, S = join "; " Ns.
+
+-- ===========================================================================
+-- Rumours
+--
+-- doubt Ps P: that the facts Ps have ended, all or none, has the probability P. Before anybody
+-- says anything it is 1/2 (assumed: nothing speaks for it or against it); each source
+-- multiplies the odds by R / (1 - R), as if the sources did not depend on each other
+kind doubt ::= doubt (list fact) real.
+-- trust: what headquarters do with a doubt: they take what is more likely for certain; they wait
+-- until somebody finds it out; or they weigh what each plan would be worth
+kind trust ::= believe | ignore | weigh_it.
+
+type heed  list fact -> yes_no -> real -> list doubt -> list doubt -> real -> o.
+heed Ps Says R Dbs0 (doubt Ps P :: Dbs1) P :-
+    ( member (doubt Ps P1) Dbs0 -> P0 = P1 ; P0 = 0.5 ), filter (X\ not (sigma Q\ X = doubt Ps Q)) Dbs0 Dbs1,
+    A = P0 * (if Says = yes then R else 1.0 - R), B = (1.0 - P0) * (if Says = yes then 1.0 - R else R), P is A / (A + B).
+
+func percent  real -> int.
+percent P = floor (P * 100.0 + 0.5).
+
+type rumoured  list fact -> yes_no -> string -> o.
+rumoured Ps Says What :- map (P\ N\ N = says P (if Says = yes then -1.0 else 1.0)) Ps Ns, What = join "; " Ns.
+
+-- settled Doubts News Doubts1 News1: when one of the facts of a doubt is known to have ended, all have
+type settled  list doubt -> list (news fact) -> list doubt -> list (news fact) -> o.
+type is_over  list (news fact) -> fact -> int -> o.
+is_over Xs P T :- once (sigma N\ sigma Es\ (member (news T N Es) Xs, member (effect P (-1.0)) Es)).
+settled Dbs Xs Dbs1 Xs1 :-
+    filter (D\ sigma Ps\ sigma P\ (D = doubt Ps P, not (some (Q\ sigma T\ is_over Xs Q T) Ps))) Dbs Dbs1,
+    findall (X\ sigma Ps\ sigma P\ sigma Q\ sigma T\ sigma Q1\
+        (member (doubt Ps P) Dbs, once (member Q1 Ps, is_over Xs Q1 T), member Q Ps, not (sigma T1\ is_over Xs Q T1), X = news T (says Q (-1.0)) [effect Q (-1.0)])) Ys,
+    append Xs Ys Xs1.
+
+-- supposing Now Ps Xs: the news Xs that the facts Ps have ended
+type supposing  int -> list fact -> list (news fact) -> o.
+supposing Now Ps Xs :- map (P\ X\ X = news Now (says P (-1.0)) [effect P (-1.0)]) Ps Xs.
+
+-- foresee Up Now Jobs News World U: what the plan Jobs will be worth, if the facts World have ended and
+-- News is all that is known (or supposed): the first that relies on one of them finds it out,
+-- and headquarters plan again. (With one doubt this is what will happen, if the radio works;
+-- with several it is an estimate, as what is supposed of the others is kept)
+type foresee  setup -> int -> list job -> list (news fact) -> list fact -> int -> o.
+foresee Up Now Js Xs World U :-
+    Up = setup O K Ts _ Fs _,
+    findall (X\ sigma M\ sigma B\ sigma E\ sigma A\ sigma Pre\ sigma Post\ sigma P\ sigma Half\
+        (member (job M B E A) Js, Half is B + (E - B) div 2, Half >= Now, not (A = in_vain), act_of Ts M A (action _ Pre Post), once (member P World, member (cond P 1.0) Pre), X = pr Half (pr M P))) Troubles, sort Troubles Sorted,
+    ( Sorted = [pr T (pr M _) | _] ->
+        vain M T Js Js0, supposing T World Ys, append Xs Ys Xs1, once (replan Up "hq" T Js0 Xs1 Js1), foresee Up T Js1 Xs1 nil U
+    ; weigh_history O K Ts Fs Xs Js (joint _ _ _ U) ).
+
+-- option Supposed Jobs Worth: a plan that takes the facts Supposed to have ended, and its expected
+-- worth (in hundredths)
+kind option ::= option (list fact) (list job) real.
+
+-- options Up Now Jobs News Doubts Os: one for each choice of the doubts to be taken for true
+type options  setup -> int -> list job -> list (news fact) -> list doubt -> list option -> o.
+type choice_of  list doubt -> list fact -> real -> o.
+choice_of nil nil 1.0.
+choice_of (doubt Ps P :: Ds) Qs R :- choice_of Ds Qs1 R1, ( Qs = Qs1, R = R1 * (1.0 - P) ; append Ps Qs1 Qs, R = R1 * P ).
+options Up Now Js Xs Dbs Os :-
+    findall (W\ sigma Ps\ sigma P\ (choice_of Dbs Ps P, W = pr Ps P)) Worlds,
+    map (W\ X\ sigma Ps\ sigma P0\ sigma Ys\ sigma Xs1\ sigma Js1\ sigma V\
+            (W = pr Ps P0, supposing Now Ps Ys, append Xs Ys Xs1, once (replan Up "hq" Now Js Xs1 Js1),
+             foldl (W1\ V0\ V1\ sigma Qs\ sigma P\ sigma U\ (W1 = pr Qs P, foresee Up Now Js1 Xs1 Qs U, V1 is V0 + P * int_to_real U)) Worlds 0.0 V,
+             X = option Ps Js1 V)) Worlds Os.
+
+-- decide Up Trust Doubts Now Jobs News Jobs1 Why
+type decide  setup -> trust -> list doubt -> int -> list job -> list (news fact) -> list job -> string -> o.
+decide Up Trust Dbs Now Js Xs Js1 Why :-
+    ( (Dbs = nil ; Trust = ignore) -> replan Up "hq" Now Js Xs Js1, Why = ""
+    ; Trust = believe ->
+        foldl (D\ L0\ L\ sigma Ps\ sigma P\ (D = doubt Ps P, (if P > 0.5 then append L0 Ps L else L = L0))) Dbs nil Qs,
+        supposing Now Qs Ys, append Xs Ys Xs1, replan Up "hq" Now Js Xs1 Js1, Why = ""
+    ; options Up Now Js Xs Dbs Os, Os = (First :: Rest),
+      foldl (X\ B0\ B\ sigma Ps\ sigma Ks\ sigma V\ sigma Ps0\ sigma Ks0\ sigma V0\
+                (X = option Ps Ks V, B0 = option Ps0 Ks0 V0, (if V > V0 + 0.000001 then B = X else B = B0))) Rest First (option Best Js1 _),
+      map (X\ N\ sigma Ps\ sigma Ks\ sigma V\ (X = option Ps Ks V, N = format "%s %.2f" [s (if Ps = nil then "relying on it" else "as if it were so"), r (V / 100.0)])) Os Ns,
+      Why = "expects " ^ join ", " Ns ^ (if Best = nil then ": relies on it" else ": plans as if it were so") ).
+
+-- ===========================================================================
+-- Headquarters: hq ... Jobs News New: what the teams do, for all it knows; what it knows; and whether
+-- it has learned something since it planned
+
+type hq         setup -> trust -> list doubt -> int -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
+type give       setup -> channel call -> list job -> list (news fact) -> o.
+hq Up Trust Dbs Late In Land Js Xs New :-
+    In ? heard Now Ev,
+    ( Ev = over -> true
+    ; ( Ev = start -> Dbs1 = Dbs, Up = setup O K Ts Lasts Fs H, choose_teams O K Ts Lasts Fs H (joint Js1 _ _ _), Xs1 = Xs, New1 = no, give Up Land Js1 Xs1
+      ; Ev = happened News -> news_names News Said, Land ! note "hq" ("is told: " ^ Said),
+          append Xs News Xs0, settled Dbs Xs0 Dbs1 Xs1, Js1 = Js, New1 = yes, Land ! wake "hq" Now
+      ; Ev = rumour Who Says Ps R -> heed Ps Says R Dbs Dbs0 P, settled Dbs0 Xs Dbs1 Xs1, Js1 = Js, New1 = yes, Land ! wake "hq" Now,
+          rumoured Ps Says What, Land ! note "hq" (format "%s says that %s: that it is so is now %d%% likely" [s Who, s What, i (percent (if Says = yes then P else 1.0 - P))])
+      ; Ev = report M Ks Ys ->
+          -- what the team says of itself is better than what one thought it did
+          unknown_to Xs Ys Zs, append Xs Zs Xs0, settled Dbs Xs0 Dbs1 Xs1, jobs_of M Ks Mine _, jobs_of M Js Old Others, append Mine Others Js1, sort Mine S1, sort Old S2,
+          ( Zs = nil -> true ; news_names Zs Said, Land ! note "hq" ("hears from " ^ M ^ ": " ^ Said) ),
+          ( (Zs = nil, S1 = S2) -> New1 = New ; New1 = yes, Land ! wake "hq" Now )
+      ; (Ev = woken, New = yes) ->
+          -- the orders will be heard later: until then the teams go on as they do
+          Then is Now + Late, once (decide Up Trust Dbs Then Js Xs Js1 Why), Xs1 = Xs, Dbs1 = Dbs, ( Why = "" -> true ; Land ! note "hq" Why ), New1 = no,
+          Land ! note "hq" "plans again, and gives new orders", give Up Land Js1 Xs
+      ; Js1 = Js, Xs1 = Xs, New1 = New, Dbs1 = Dbs ),
+      Land ! listen, hq Up Trust Dbs1 Late In Land Js1 Xs1 New1 ).
+give (setup _ _ Ts _ _ _) Land Js Xs :- forall (member (team M _) Ts) (Land ! say M (orders Js Xs)).
+
+-- ===========================================================================
+-- A team: Jobs is the plan as it knows it, News what it knows; Busy whether it is doing something
+
+type crew  setup -> string -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
+crew Up Me In Land Js Xs Busy :-
+    In ? heard Now Ev,
+    ( Ev = over -> true
+    ; ( Ev = orders Ks Ys -> Busy0 = Busy, unknown_to Ys Xs Zs,
+          ( Zs = nil ->
+              -- what it has done it knows better itself
+              Xs1 = Ys, jobs_of Me Js Mine0 _, jobs_of Me Ks Mine1 Others,
+              -- to break off what it does: the orders have it in vain, and it has not
+              map (J\ J1\ sigma B\ sigma E\ sigma A\ sigma E1\
+                  (J = job Me B E A, ( B < Now, E > Now, not (A = in_vain), once (member (job Me B E1 in_vain) Mine1), E1 >= Now ->
+                                         J1 = job Me B E1 in_vain, Land ! note Me ("breaks off: " ^ A), Land ! break_it Me
+                                     ; J1 = J ))) Mine0 Mine,
+              filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B < Now)) Mine Done,
+              filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B >= Now)) Mine1 ToDo,
+              append Done ToDo Js0, append Js0 Others Js1
+          ; Js1 = Js, Xs1 = Xs, Land ! note Me "gets orders that do not know what it knows, and keeps to its plan" )
+      ; Ev = blocked X -> X = news _ Said _, Busy0 = Busy, vain Me Now Js Js0, append Xs [X] Xs1,
+          Land ! note Me ("finds out: " ^ Said),
+          once (replan Up Me Now Js0 Xs1 Js1), Land ! say "hq" (report Me Js1 Xs1)
+      ; Ev = contact -> Js1 = Js, Xs1 = Xs, Busy0 = Busy, Land ! say "hq" (report Me Js Xs)
+      ; Js1 = Js, Xs1 = Xs, Busy0 = (if Ev = ended then no else Busy) ),
+      ( Busy0 = yes -> Busy1 = yes
+      -- there may be other orders in the same moment: first hear them all
+      ; Ev = orders _ _ -> Land ! wake Me Now, Busy1 = no
+      ; next_job Me Now Land Js1 Busy1 ),
+      Land ! listen, crew Up Me In Land Js1 Xs1 Busy1 ).
+
+-- next_job Me Now Land Jobs Busy: begins the next job of the plan, if it is time
+type next_job  string -> int -> channel call -> list job -> yes_no -> o.
+next_job Me Now Land Js Busy :-
+    findall (X\ sigma B\ sigma E\ sigma A\ (member (job Me B E A) Js, B >= Now, X = pr B A)) Xs, sort Xs Ys,
+    ( Ys = [pr B A | _] -> ( B = Now -> Land ! act Me A, Land ! note Me A, Busy = yes ; Land ! wake Me B, Busy = no )
+    ; Busy = no ).
+
+-- ===========================================================================
+-- The mission, carried out
+
+-- carry_out Up Title Radio Truth: and print how it went
+type carry_out  setup -> string -> radio -> list (news fact) -> o.
+carry_out Up Title Radio Truth :- run_mission Up ignore nil Radio Truth W, print_went Up Title Truth W.
+
+-- run_mission Up Trust Rumours Radio Truth W: Rumours: pairs of a time and what headquarters hear then
+type run_mission  setup -> trust -> list (pair int tidings) -> radio -> list (news fact) -> went -> o.
+run_mission Up Trust Rumours Radio Truth W :-
+    Up = setup _ _ Ts _ _ _, map (T\ M\ sigma As\ T = team M As) Ts Ms, new_channel Calls, new_channel Done,
+    map (M\ X\ sigma C\ (new_channel C, X = pr M C)) ("hq" :: Ms) Boxes, Radio = radio Told Late Back,
+    forall (member (pr M C) Boxes) (if M = "hq" then spawn (hq Up Trust nil Late C Calls nil nil no) else spawn (crew Up M C Calls nil nil no)),
+    findall (X\ ( X = coming 0 0 0 "hq" start
+                ; sigma T\ sigma N\ sigma Es\ sigma Rest\ (Told = yes, Truth = (news T N Es :: Rest), X = coming T 0 1 "hq" (happened Truth))
+                ; sigma M\ (Back > 0, Back =< 288, member M Ms, X = coming Back 0 2 M contact)
+                ; sigma T\ sigma Ev\ (member (pr T Ev) Rumours, X = coming T 0 3 "hq" Ev) )) Q0, sort Q0 Q,
+    spawn (land Up Radio Truth Boxes Calls Done (land_state 0 4 Q nil nil)), Done ? W.
+
+-- by_time Log Js; worth_went Up Truth W U
+type by_time     list job -> list job -> o.
+type worth_went  setup -> list (news fact) -> went -> int -> o.
+by_time Log Js :- map (J\ X\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, X = pr B J)) Log Ps, sort Ps SPs, map (X\ J\ sigma B\ X = pr B J) SPs Js.
+worth_went (setup O K Ts _ Fs _) Truth (went Log _) U :- by_time Log Js, weigh_history O K Ts Fs Truth Js (joint _ _ _ U).
+
+type print_went  setup -> string -> list (news fact) -> went -> o.
+print_went Up Title Truth (went Log Notes) :-
+    printf "\n%s\n" [s Title], forall (member (noted T Who What) Notes) (printf "    %5s  %-6s %s\n" [s (clock (T * 5)), s Who, s What]),
+    Up = setup O K Ts _ Fs _, by_time Log Js,
+    filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, not (A = in_vain))) Js Useful, length Js N, length Useful N1, Vain is N - N1,
+    -- (teams that do not hear of each other could do the same work at the same time)
+    forall (nth I1 Js (job M1 B1 E1 A1), nth I2 Js (job M2 B2 E2 A2), I1 < I2, B1 < E2, B2 < E1,
+            act_of Ts M1 A1 X1, act_of Ts M2 A2 X2, once (M1 = M2 ; in_conflict X1 X2))
+        (printf "    in conflict: %s, %s and %s, %s\n" [s M1, s A1, s M2, s A2]),
+    weigh_history O K Ts Fs Truth Js (joint _ Rd Bs U), map (X\ Y\ sigma I\ X = pr Y I) Bs Broken,
+    foldl (J\ E0\ E1\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, E1 is max E0 E)) Js 0 End,
+    printf "    completes %s; ends at %s; %d in vain; breaks %s; utility %d.%02d\n"
+        [s (join ", " Rd), s (clock (End * 5)), i Vain, s (if Broken = nil then "nothing" else join ", " Broken), i (U div 100), i (U mod 100)],
+    trace_went Up Title Truth Notes Js Rd Bs End U.
+
+-- ===========================================================================
+-- The trace, for the headquarters (hq/)
+--
+-- One JSON object a line, appended to the file that FIELD_TRACE names: first the roads and the
+-- hospitals of the scenario, then each mission that is printed. Times are in minutes, the worth in
+-- hundredths. Without FIELD_TRACE nothing is written; what is printed is the same.
+
+type trace       list (pair string json) -> o.
+trace Ms :- ( getenv "FIELD_TRACE" F -> json_to_string (jobj Ms) T, append_file F (T ^ "\n") ; true ).
+
+type trace_places  agent fact -> o.
+trace_places K :-
+    world K W, findall (X\ sigma A\ sigma B\ sigma C\ (member (belief (open A B) C) W, X = jarr [jstr A, jstr B])) Rs,
+    findall (X\ sigma H\ sigma C\ (member (belief (working H) C) W, X = jstr H)) Hs,
+    trace [pr "ev" (jstr "places"), pr "roads" (jarr Rs), pr "hospitals" (jarr Hs)].
+
+type trace_went  setup -> string -> list (news fact) -> list noted -> list job -> list string -> list (pair string int) -> int -> int -> o.
+trace_went (setup _ _ Ts _ _ _) Title Truth Notes Js Rd Bs End U :-
+    map (X\ Y\ sigma T\ sigma N\ sigma Es\ sigma T1\ (X = news T N Es, T1 is T * 5, Y = jobj [pr "t" (jint T1), pr "what" (jstr N)])) Truth JTruth,
+    map (X\ Y\ sigma T\ sigma Who\ sigma What\ sigma T1\ (X = noted T Who What, T1 is T * 5, Y = jobj [pr "t" (jint T1), pr "who" (jstr Who), pr "what" (jstr What)])) Notes JNotes,
+    -- (of a job in vain, what the team had begun)
+    map (J\ Y\ sigma M\ sigma B\ sigma E\ sigma A\ sigma A1\ sigma B1\ sigma E1\
+        (J = job M B E A, B1 is B * 5, E1 is E * 5,
+         ( A = in_vain -> once (member (noted B M A1) Notes, act_of Ts M A1 _) ; A1 = A ),
+         Y = jobj [pr "team" (jstr M), pr "from" (jint B1), pr "to" (jint E1), pr "action" (jstr A1), pr "vain" (jint (if A = in_vain then 1 else 0))])) Js JJobs,
+    map (X\ Y\ Y = jstr X) Rd JRd, map (X\ Y\ sigma I\ sigma N\ (X = pr I N, Y = jstr I)) Bs JBs, Ends is End * 5,
+    trace [pr "ev" (jstr "mission"), pr "title" (jstr Title), pr "truth" (jarr JTruth), pr "notes" (jarr JNotes), pr "jobs" (jarr JJobs),
+           pr "completes" (jarr JRd), pr "breaks" (jarr JBs), pr "ends" (jint Ends), pr "worth" (jint U)].
+
+-- closes K What Ps: the facts of the scenario that end: a road, or the hospitals with What in the name
+type closes  agent fact -> string -> list fact -> o.
+closes K What Ps :-
+    world K W,
+    ( split "-" What = [A, B], member (belief (open A B) _) W -> Ps = [open A B, open B A]
+    ; findall (P\ sigma H\ sigma C\ (P = working H, member (belief P C) W, not (split What H = [_]))) Hs, Hs = _ :: _ -> Ps = Hs
+    ; printf "no such road or hospital in the scenario: %s\n" [s What], halt 1, Ps = nil ).
+
+-- the_setup Dir Up: from the data: two teams in Jojutla, units of 5 minutes, 24 hours
+type the_setup  string -> setup -> o.
+the_setup Dir (setup O K Ts Lasts Fs 288) :-
+    load Dir "towns.csv" a_town Towns, load Dir "hospitals.csv" a_hospital Hs, load Dir "roads.csv" a_road Rs,
+    load Dir "damage.csv" a_damaged Ds, load Dir "closures.csv" (R\ C\ csv_field "clues" R C) Cl,
+    map (site_of Hs Rs Ds Cl) Towns Sites,
+    planned 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] O K Ts0 Lasts Fs,
+    map (T\ T1\ sigma M\ sigma As\ (T = team M As, T1 = team ("team " ^ M) (action in_vain [cond never 1.0] nil :: As))) Ts0 Ts.

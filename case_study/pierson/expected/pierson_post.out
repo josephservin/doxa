@@ -208,7 +208,7 @@ Towards a Formal Language in Law
         defeated by "where there is malicious interference by the defendant: find for plaintiff, condemning immoral behaviour" (Arg8; value: public benefit)
         defeated by "where there is malicious interference by the defendant: do not find for defendant, which would condone it" (Arg9; value: public benefit)
 
-  Note: every word of this section is a string written in pierson_post.doxa: the texts of the
+  Note: every word of this section is a string written in pierson_post.edoxa: the texts of the
   arguments, the phrase tables decision_words, value_words, level_question and role_words,
   the names of the agents, arguments and values, and the sentence templates. The program
   chooses and combines them from the rulings it computed; it adds no other words.

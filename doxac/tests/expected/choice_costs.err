@@ -1,5 +1,0 @@
-choice_costs.doxa:6: error: a permission cannot be broken: costing goes with obliges and forbids
-choice_costs.doxa:7: error: costing takes a number, 0 or more: what breaking the norm costs, not cheap
-choice_costs.doxa:8: error: costing takes a number, 0 or more: what breaking the norm costs, not 2.5
-choice_costs.doxa:13: error: worth takes a number greater than 0: what reaching the desire is worth, not 0
-choice_costs.doxa:14: error: worth takes a number greater than 0: what reaching the desire is worth, not much

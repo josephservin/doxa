@@ -1,0 +1,71 @@
+-- The earthquake of 19 September 2017: news that may be false. Headquarters and two teams
+-- (field.edoxa) carry out the mission of mission2017.edoxa when somebody says that a road is
+-- closed or a hospital evacuated. (The rumours, and how often each source is right, are
+-- invented.) To act on it costs a detour if it is false; not to, a trip in vain if it is true.
+--
+-- Headquarters can take what is more likely for certain (believe), wait until somebody finds it
+-- out (ignore), or weigh what each plan would be worth in both cases, the trip in vain
+-- and what one would do then included (weigh).
+--
+--   rumour2017 [folder of the data [minute [what [percent]]]]
+--     (default: data 240 ZACATEPEC 70: when, what is said to have closed, and how often who
+--     says it is right)
+module rumour2017.
+accumulate lists, kelsen, schedules, mission2017, field.
+
+-- the_truth At Ps Truth: the news that the facts Ps ended at the time At
+type the_truth  int -> list fact -> list (news fact) -> o.
+the_truth At Ps Truth :- supposing At Ps Truth.
+
+type trust_name  trust -> string -> o.
+trust_name believe "believe".
+trust_name ignore "ignore".
+trust_name weigh_it "weigh".
+
+-- compare Up At Ps R: each attitude, when the rumour is true and when it is false
+type compare  setup -> int -> list fact -> real -> o.
+compare Up At Ps R :-
+    printf "\n  %-10s %10s %10s %10s\n" [s "", s "if true", s "if false", s "expected"],
+    the_truth At Ps Truth, Says = [pr At (rumour "a voice on the radio" yes Ps R)], By_radio = radio no 0 0,
+    forall (member Trust [believe, ignore, weigh_it])
+        ( run_mission Up Trust Says By_radio Truth W1, worth_went Up Truth W1 U1,
+          run_mission Up Trust Says By_radio nil W2, worth_went Up nil W2 U2,
+          V is (R * int_to_real U1 + (1.0 - R) * int_to_real U2) / 100.0, trust_name Trust N,
+          printf "  %-10s %10.2f %10.2f %10.2f\n" [s N, r (int_to_real U1 / 100.0), r (int_to_real U2 / 100.0), r V] ).
+
+-- how_sure Up At Name Ps: how likely it has to be that Ps have ended, for it to be worth planning as if
+-- they had
+type how_sure  setup -> int -> string -> list fact -> o.
+how_sure Up At Name Ps :-
+    Up = setup O K Ts Lasts Fs H, once (choose_teams O K Ts Lasts Fs H (joint Js _ _ _)),
+    supposing At Ps Ys, once (replan Up "hq" At Js nil Js1), once (replan Up "hq" At Js Ys Js2),
+    foresee Up At Js1 nil Ps T1, foresee Up At Js1 nil nil F1, foresee Up At Js2 Ys Ps T2, foresee Up At Js2 Ys nil F2,
+    -- relying on it: T1 if it has ended, F1 if not; as if it had ended: T2, F2
+    Loss is F1 - F2, Gain is T2 - T1,
+    ( Gain =< 0 -> S = (if Loss =< 0 then "makes no difference" else "never")
+    ; Loss =< 0 -> S = "always"
+    ; S = format "from %d%% on" [i (percent (int_to_real Loss / int_to_real (Loss + Gain)))] ),
+    printf "  %-34s %10.2f %10.2f   %s\n" [s Name, r (int_to_real Loss / 100.0), r (int_to_real Gain / 100.0), s S].
+
+main :-
+    program_args Args, ( Args = [Dir | _] -> true ; Dir = "data" ), the_setup Dir Up, Up = setup _ K _ _ _ _,
+    ( Args = [_, A1 | _], string_to_int A1 A2 -> Minute = A2 ; Minute = 240 ), At is Minute div 5,
+    ( Args = [_, _, What | _] -> true ; What = "ZACATEPEC" ), closes K What Ps,
+    ( Args = [_, _, _, R1 | _], string_to_int R1 R2 -> Right = R2 ; Right = 70 ), R is int_to_real Right / 100.0,
+    trace_places K, rumoured Ps yes Said, By_radio = radio no 0 0, the_truth At Ps Truth,
+    printf "At %s a voice on the radio says that %s.\nIt is right %d times in 100.\n" [s (clock Minute), s Said, i Right],
+    print "\n1. What each attitude is worth\n", compare Up At Ps R,
+    Says = [pr At (rumour "a voice on the radio" yes Ps R)],
+    run_mission Up weigh_it Says By_radio Truth W1, print_went Up "2. Weighing it, when it is true" Truth W1,
+    run_mission Up weigh_it Says By_radio nil W2, print_went Up "3. Weighing it, when it is false" nil W2,
+    Later is At + 6,
+    run_mission Up weigh_it (append_to Says (pr Later (rumour "a doctor who is there" no Ps 0.9))) By_radio nil W3,
+    print_went Up "4. Half an hour later somebody who is right 9 times in 10 says that it is not so" nil W3,
+    printf "\n5. How likely it has to be, at %s, to plan as if it were so: what the detour costs if it\n   is false, and what it saves if it is true\n\n" [s (clock Minute)],
+    printf "  %-34s %10s %10s\n" [s "", s "costs", s "saves"],
+    forall (member (pr Name X) [pr "the hospital of Zacatepec" "ZACATEPEC", pr "the hospital of Izucar" "IZUCAR", pr "the hospital of Cholula" "GENERAL DE CHOLULA",
+                                pr "the road Jojutla - Cholula" "jojutla-cholula", pr "both roads out of Jojutla" "jojutla-cholula,jojutla-atzala"])
+        ( Xs = split "," X, map (closes K) Xs Fss, foldl (Y\ L0\ L\ append L0 Y L) Fss nil Qs, how_sure Up At Name Qs ).
+
+func append_to  list A -> A -> list A.
+append_to Xs X = Ys :- append Xs [X] Ys.

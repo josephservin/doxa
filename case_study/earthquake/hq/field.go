@@ -1,7 +1,7 @@
 package main
 
-// The missions on the data of 2017: field2017.doxa (roads and hospitals that close, and
-// the radio) and rumour2017.doxa (news that may be false).
+// The missions on the data of 2017: field2017.edoxa (roads and hospitals that close, and
+// the radio) and rumour2017.edoxa (news that may be false).
 //
 //	GET /api/places   the towns, hospitals and roads of ../data, for the map
 //	GET /api/field?program=field|rumour&minute=M&what=W&late=L&back=B&percent=P
@@ -40,7 +40,7 @@ type FieldRun struct {
 }
 
 type field struct {
-	dir, doxac string
+	dir, edoxac string
 	mu         sync.Mutex // one run at a time: each uses several processors
 	runs       map[string]*FieldRun
 }
@@ -86,10 +86,10 @@ func fieldArgs(q url.Values) (program string, args []string, err error) {
 	return program, args, err
 }
 
-// newest gives the time of the last change to a .doxa file in the directories.
+// newest gives the time of the last change to a .edoxa file in the directories.
 func newest(dirs ...string) (t time.Time) {
 	for _, d := range dirs {
-		fs, _ := filepath.Glob(filepath.Join(d, "*.doxa"))
+		fs, _ := filepath.Glob(filepath.Join(d, "*.edoxa"))
 		for _, f := range fs {
 			if fi, err := os.Stat(f); err == nil && fi.ModTime().After(t) {
 				t = fi.ModTime()
@@ -102,8 +102,8 @@ func newest(dirs ...string) (t time.Time) {
 // build compiles the program if it is missing, or older than a module or the compiler.
 func (f *field) build(program string) (string, error) {
 	bin := filepath.Join(f.dir, "build", program+"-hq")
-	src := newest(f.dir, filepath.Join(f.dir, "..", "..", "doxac", "lib"))
-	if ci, err := os.Stat(f.doxac); err == nil && ci.ModTime().After(src) {
+	src := newest(f.dir, filepath.Join(f.dir, "..", "..", "edoxac", "lib"))
+	if ci, err := os.Stat(f.edoxac); err == nil && ci.ModTime().After(src) {
 		src = ci.ModTime()
 	}
 	if bi, err := os.Stat(bin); err == nil && bi.ModTime().After(src) {
@@ -112,11 +112,11 @@ func (f *field) build(program string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		return "", err
 	}
-	log.Printf("compiling %s.doxa", program)
-	cmd := exec.Command(f.doxac, program+".doxa", "-o", bin)
+	log.Printf("compiling %s.edoxa", program)
+	cmd := exec.Command(f.edoxac, program+".edoxa", "-o", bin)
 	cmd.Dir = f.dir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("doxac: %v\n%s", err, out)
+		return "", fmt.Errorf("edoxac: %v\n%s", err, out)
 	}
 	clear(f.runs)
 	return bin, nil

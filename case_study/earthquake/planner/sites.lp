@@ -1,4 +1,4 @@
-% the same problem as sites.doxa: s sites, h steps, one action at a time
+% the same problem as sites.edoxa: s sites, h steps, one action at a time
 site(1..s). kind(search;rescue;treat). time(1..h).
 { do(K,I,T) : kind(K), site(I) } 1 :- time(T).
 busy(T) :- do(_,_,T).

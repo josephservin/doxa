@@ -1,8 +1,8 @@
-% The mission of 2017 for clingo, to compare it with the planner of Doxa (schedules).
-% The facts come from mission_facts.doxa; compare.sh runs both.
+% The mission of 2017 for clingo, to compare it with the planner of Edoxa (schedules).
+% The facts come from mission_facts.edoxa; compare.sh runs both.
 %   clingo mission2017.lp FACTS                 the best utility
 %   clingo mission2017.lp FACTS -c ties=1       and of equal ones the plan that ends first, with
-%                                               the fewest actions, as Doxa does
+%                                               the fewest actions, as Edoxa does
 % The conditions of an action hold when it starts, its effects come when it ends.
 #const ties = 0.
 #defined past/4. #defined news/3.

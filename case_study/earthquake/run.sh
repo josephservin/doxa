@@ -1,28 +1,28 @@
 #!/bin/sh
 # The earthquake of Shams, De Vos, Padget & Vasconcelos (2017), with a team of
-# agents, solved in Doxa.
+# agents, solved in Edoxa.
 #
-#   ./run.sh            build earthquake.doxa with doxac, run it, and check
+#   ./run.sh            build earthquake.edoxa with edoxac, run it, and check
 #                       1. its output against expected/earthquake.out;
 #                       2. that every comparison with the paper is "ok";
 #                       3. that the output is the same however the processes
 #                          are scheduled (8 workers, short quanta)
 #                       4. that the trace for the headquarters (hq/) is the same
 #                          under both schedules
-#                       5. the scenario on the data of 2017 (puebla2017.doxa),
+#                       5. the scenario on the data of 2017 (puebla2017.edoxa),
 #                          and that data which do not agree are refused
-#                       6. headquarters and teams as agents (field2017.doxa),
+#                       6. headquarters and teams as agents (field2017.edoxa),
 #                          under both schedules; and that to be told at once is
 #                          never worse than to find out, whatever closes, also
 #                          when a team on the road has to turn back
-#                       7. news that may be false (rumour2017.doxa), under both
+#                       7. news that may be false (rumour2017.edoxa), under both
 #                          schedules; and that what headquarters foresee is what
 #                          happens, and to weigh a rumour never worse, on average,
 #                          than to believe or to ignore it
 #   ./run.sh --update   rewrite the files of expected/
 set -u
 cd "$(dirname "$0")" || exit 2
-DOXAC=../../doxac/build/doxac
+EDOXAC=../../edoxac/build/edoxac
 OUT=build
 mkdir -p "$OUT"
 pass=0; fail=0
@@ -34,9 +34,9 @@ check() { # name expected actual
   fi
 }
 
-if [ ! -x "$DOXAC" ]; then echo "building the compiler..."; make -C ../../doxac || exit 2; fi
+if [ ! -x "$EDOXAC" ]; then echo "building the compiler..."; make -C ../../edoxac || exit 2; fi
 
-"$DOXAC" earthquake.doxa -o "$OUT/earthquake" || exit 1
+"$EDOXAC" earthquake.edoxa -o "$OUT/earthquake" || exit 1
 "$OUT/earthquake" > "$OUT/earthquake.out" 2>&1
 [ "${1:-}" = "--update" ] && cp "$OUT/earthquake.out" expected/earthquake.out
 check earthquake expected/earthquake.out "$OUT/earthquake.out"
@@ -56,7 +56,7 @@ EARTHQUAKE_TRACE="$OUT/trace-schedule.jsonl" "$OUT/earthquake" --workers 8 --qua
 check trace "$OUT/trace.jsonl" "$OUT/trace-schedule.jsonl"
 
 # The earthquake of 19 September 2017: the scenario read from data/
-"$DOXAC" puebla2017.doxa -o "$OUT/puebla2017" || exit 1
+"$EDOXAC" puebla2017.edoxa -o "$OUT/puebla2017" || exit 1
 "$OUT/puebla2017" data > "$OUT/puebla2017.out" 2>&1
 [ "${1:-}" = "--update" ] && cp "$OUT/puebla2017.out" expected/puebla2017.out
 check puebla2017 expected/puebla2017.out "$OUT/puebla2017.out"
@@ -73,7 +73,7 @@ check refused expected/refused.out "$OUT/refused.out"
 
 # News that may be false: the case of the program, and others for the numbers only
 # (started now, looked at below)
-"$DOXAC" rumour2017.doxa -o "$OUT/rumour2017" || exit 1
+"$EDOXAC" rumour2017.edoxa -o "$OUT/rumour2017" || exit 1
 "$OUT/rumour2017" data > "$OUT/rumour2017.out" 2>&1 &
 "$OUT/rumour2017" data --workers 8 --quantum 50 > "$OUT/rumour2017-schedule.out" 2>&1 &
 i=0
@@ -84,7 +84,7 @@ done
 
 # Headquarters and teams as agents: the case of the program, and one in which only the
 # radio saves a town
-"$DOXAC" field2017.doxa -o "$OUT/field2017" || exit 1
+"$EDOXAC" field2017.edoxa -o "$OUT/field2017" || exit 1
 "$OUT/field2017" data > "$OUT/field2017-a.out" 2>&1 &
 "$OUT/field2017" data 60 jojutla-atzala,jojutla-cholula > "$OUT/field2017-b.out" 2>&1 &
 # (and one in which a road closes while a team is on it)

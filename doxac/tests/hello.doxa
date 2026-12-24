@@ -1,5 +1,0 @@
--- The smallest Doxa program.
-module hello.
-
-type main o.
-main :- print "Hello, world!\n".

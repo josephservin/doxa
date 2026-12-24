@@ -1,15 +1,15 @@
-# Atkinson's theory of practical reasoning in Doxa.
-# Requires the Doxa compiler (../doxac): cd ../doxac && make
-DOXAC ?= ../doxac/build/doxac
-RUNTIME = $(wildcard ../doxac/build/libdoxart.a) # linked into every program
+# Atkinson's theory of practical reasoning in Edoxa.
+# Requires the Edoxa compiler (../edoxac): cd ../edoxac && make
+EDOXAC ?= ../edoxac/build/edoxac
+RUNTIME = $(wildcard ../edoxac/build/libedoxart.a) # linked into every program
 PROGRAMS = diet pierson trains objections
 
 .PHONY: all test clean
 all: $(PROGRAMS:%=build/%)
 
-build/%: %.doxa atkinson.doxa ../doxac/lib/agents.doxa ../doxac/lib/lists.doxa $(DOXAC) $(RUNTIME)
+build/%: %.edoxa atkinson.edoxa ../edoxac/lib/agents.edoxa ../edoxac/lib/lists.edoxa $(EDOXAC) $(RUNTIME)
 	@mkdir -p build
-	$(DOXAC) $< -o $@
+	$(EDOXAC) $< -o $@
 
 test: all
 	@pass=0; fail=0; \

@@ -1,5 +1,5 @@
 // Earthquake HQ: a headquarters that watches the earthquake mission of
-// earthquake.doxa. The server compiles the Doxa program with doxac, runs it with
+// earthquake.edoxa. The server compiles the Edoxa program with edoxac, runs it with
 // EARTHQUAKE_TRACE set, reads the trace (trace.go) and serves it, with the
 // program's own printed report, to the page in static/.
 //
@@ -49,7 +49,7 @@ type Run struct {
 
 type hq struct {
 	dir    string // case_study/earthquake
-	doxac  string
+	edoxac  string
 	bin    string
 	mu     sync.Mutex
 	first  string
@@ -57,9 +57,9 @@ type hq struct {
 	builds int
 }
 
-// build compiles earthquake.doxa when the program is missing or older than it.
+// build compiles earthquake.edoxa when the program is missing or older than it.
 func (h *hq) build() error {
-	src := filepath.Join(h.dir, "earthquake.doxa")
+	src := filepath.Join(h.dir, "earthquake.edoxa")
 	si, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -71,11 +71,11 @@ func (h *hq) build() error {
 		return err
 	}
 	log.Printf("compiling %s", src)
-	cmd := exec.Command(h.doxac, src, "-o", h.bin)
+	cmd := exec.Command(h.edoxac, src, "-o", h.bin)
 	cmd.Dir = h.dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("doxac: %v\n%s", err, out)
+		return fmt.Errorf("edoxac: %v\n%s", err, out)
 	}
 	h.builds++
 	return nil
@@ -160,25 +160,25 @@ func intParam(r *http.Request, name string) int {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
-	dir := flag.String("dir", "..", "the case study directory, which holds earthquake.doxa")
-	doxac := flag.String("doxac", "", "the Doxa compiler (default: doxac/build/doxac of the repository)")
+	dir := flag.String("dir", "..", "the case study directory, which holds earthquake.edoxa")
+	edoxac := flag.String("edoxac", "", "the Edoxa compiler (default: edoxac/build/edoxac of the repository)")
 	flag.Parse()
 
 	d, err := filepath.Abs(*dir)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(d, "earthquake.doxa")); err != nil {
-		log.Fatalf("no earthquake.doxa in %s (use -dir)", d)
+	if _, err := os.Stat(filepath.Join(d, "earthquake.edoxa")); err != nil {
+		log.Fatalf("no earthquake.edoxa in %s (use -dir)", d)
 	}
-	c := *doxac
+	c := *edoxac
 	if c == "" {
-		c = filepath.Join(d, "..", "..", "doxac", "build", "doxac")
+		c = filepath.Join(d, "..", "..", "edoxac", "build", "edoxac")
 	}
 	if _, err := os.Stat(c); err != nil {
-		log.Fatalf("no Doxa compiler at %s: run make -C doxac, or use -doxac", c)
+		log.Fatalf("no Edoxa compiler at %s: run make -C edoxac, or use -edoxac", c)
 	}
-	h := &hq{dir: d, doxac: c, bin: filepath.Join(d, "build", "earthquake-hq")}
+	h := &hq{dir: d, edoxac: c, bin: filepath.Join(d, "build", "earthquake-hq")}
 
 	if _, err := h.run(context.Background(), 0, 0); err != nil {
 		log.Fatal(err)
@@ -194,7 +194,7 @@ func main() {
 		writeJSON(w, http.StatusOK, last)
 	})
 	mux.HandleFunc("GET /api/live", h.live)
-	(&field{dir: d, doxac: c, runs: map[string]*FieldRun{}}).routes(mux)
+	(&field{dir: d, edoxac: c, runs: map[string]*FieldRun{}}).routes(mux)
 	mux.HandleFunc("POST /api/run", func(w http.ResponseWriter, r *http.Request) {
 		run, err := h.run(r.Context(), intParam(r, "workers"), intParam(r, "quantum"))
 		if err != nil {

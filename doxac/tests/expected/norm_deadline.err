@@ -1,5 +1,0 @@
-norm_deadline.doxa:7: error: a permission has no deadline: within and after go with obliges and forbids
-norm_deadline.doxa:8: error: within takes a number of actions greater than 0: 0
-norm_deadline.doxa:9: error: a norm with within or after is about one action, after one action, not (pay ; leave)
-norm_deadline.doxa:10: error: a norm with within or after is about one action, after one action, not (rent , notice)
-norm_deadline.doxa:11: error: within and after are about actions: 'Who does Action within N after Action'

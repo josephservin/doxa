@@ -4,7 +4,7 @@
     python3 data/build.py        needs ogr2ogr (GDAL) and a network connection
 
 The downloads are kept in ../build/sources; delete that folder to fetch them again.
-The program that uses the data (../puebla2017.doxa) does not need this script.
+The program that uses the data (../puebla2017.edoxa) does not need this script.
 """
 import csv, json, math, re, subprocess, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -158,7 +158,7 @@ def main():
     if not f.exists():
         url = ("https://router.project-osrm.org/table/v1/driving/" + ";".join(f"{x:.6f},{y:.6f}" for x, y in points)
                + "?annotations=duration,distance&sources=" + ";".join(str(i) for i in range(len(TOWNS))))
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "doxa-case-study"}), timeout=60) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "edoxa-case-study"}), timeout=60) as r:
             f.write_bytes(r.read())
     table = json.loads(f.read_text())
     if len(table["distances"][0]) != len(names):

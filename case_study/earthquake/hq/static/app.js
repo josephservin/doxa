@@ -1,4 +1,4 @@
-// Earthquake HQ: replays the trace of earthquake.doxa, one event a frame.
+// Earthquake HQ: replays the trace of earthquake.edoxa, one event a frame.
 // The server (main.go) runs the compiled program and gives GET/POST /api/run.
 "use strict";
 
@@ -356,7 +356,7 @@ function renderVerdict(m, i) {
 }
 
 // ---------------------------------------------------------------- every message
-// The messages of the program (earthquake.doxa), as the trace shows them:
+// The messages of the program (earthquake.edoxa), as the trace shows them:
 // at the start the coordinator asks each crew what it can do (show); at each step
 // it asks the sensors what they detected (tick); an order is answered by done or
 // refused, after the crew has told the others each effect (inform); an event is

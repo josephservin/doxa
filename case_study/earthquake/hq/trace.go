@@ -1,6 +1,6 @@
 package main
 
-// The trace that earthquake.doxa writes when EARTHQUAKE_TRACE names a file:
+// The trace that earthquake.edoxa writes when EARTHQUAKE_TRACE names a file:
 // one JSON object a line, each with "ev". A line "run" begins a mission; the
 // lines up to the next "run" belong to it.
 

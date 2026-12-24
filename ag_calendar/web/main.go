@@ -18,7 +18,7 @@ import (
 //go:embed index.html
 var indexHTML string
 
-type doxaBridge struct {
+type edoxaBridge struct {
 	mu     sync.Mutex
 	bin    string
 	cmd    *exec.Cmd
@@ -26,11 +26,11 @@ type doxaBridge struct {
 	stdout *bufio.Scanner
 }
 
-func newDoxaBridge(bin string) *doxaBridge {
-	return &doxaBridge{bin: bin}
+func newEdoxaBridge(bin string) *edoxaBridge {
+	return &edoxaBridge{bin: bin}
 }
 
-func (b *doxaBridge) startLocked() error {
+func (b *edoxaBridge) startLocked() error {
 	if b.cmd != nil && b.cmd.Process != nil {
 		_ = b.stdin.Close()
 		_ = b.cmd.Process.Kill()
@@ -55,13 +55,13 @@ func (b *doxaBridge) startLocked() error {
 	return nil
 }
 
-func (b *doxaBridge) reset() error {
+func (b *edoxaBridge) reset() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.startLocked()
 }
 
-func (b *doxaBridge) call(payload any) (map[string]any, error) {
+func (b *edoxaBridge) call(payload any) (map[string]any, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -94,7 +94,7 @@ func (b *doxaBridge) call(payload any) (map[string]any, error) {
 		if strings.HasPrefix(line, "{") {
 			var out map[string]any
 			if err := json.Unmarshal([]byte(line), &out); err != nil {
-				return nil, fmt.Errorf("invalid json from doxa (%q): %w", line, err)
+				return nil, fmt.Errorf("invalid json from edoxa (%q): %w", line, err)
 			}
 			if len(logs) > 0 {
 				out["logs"] = logs
@@ -127,7 +127,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	bridge := newDoxaBridge(absBin)
+	bridge := newEdoxaBridge(absBin)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -246,10 +246,10 @@ func main() {
 				}
 			}()
 		}
-		log.Printf("Calendar Doxa Web UI listening on https://localhost%s (binary: %s)", *addr, absBin)
+		log.Printf("Calendar Edoxa Web UI listening on https://localhost%s (binary: %s)", *addr, absBin)
 		log.Fatal(http.ListenAndServeTLS(*addr, *tlsCert, *tlsKey, mux))
 	}
 
-	log.Printf("Calendar Doxa Web UI listening on http://localhost%s (binary: %s)", *addr, absBin)
+	log.Printf("Calendar Edoxa Web UI listening on http://localhost%s (binary: %s)", *addr, absBin)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }

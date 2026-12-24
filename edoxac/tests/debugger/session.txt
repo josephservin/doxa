@@ -1,0 +1,28 @@
+b path/3
+run
+edoxa vars
+breakpoint disable 3
+edoxa step
+edoxa step
+edoxa step
+edoxa next
+edoxa step
+edoxa where
+edoxa finish
+edoxa next
+edoxa next
+edoxa vars
+edoxa step
+edoxa next
+b worker/3
+continue
+edoxa processes
+edoxa next
+edoxa step
+edoxa next
+edoxa step
+edoxa vars
+continue
+edoxa where
+edoxa vars
+kill

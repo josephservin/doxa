@@ -1,7 +1,7 @@
 #!/bin/sh
-# update_all.sh — bring every generated file of Doxa up to date at once.
+# update_all.sh — bring every generated file of Edoxa up to date at once.
 #
-#   ./update_all.sh            build doxac, run every test suite, and rebuild the
+#   ./update_all.sh            build edoxac, run every test suite, and rebuild the
 #                              PDFs whose Markdown source is newer than the PDF
 #   ./update_all.sh --force    the same, but rebuild every PDF
 #   ./update_all.sh --docs     only the PDFs (stale ones; add --force for all)
@@ -9,16 +9,16 @@
 #   ./update_all.sh --help     this text
 #
 # What it updates:
-#   1. the compiler          make -C doxac all
-#   2. the tests             doxac/tests/run.sh, make -C atkinson test,
-#                            case_study/pierson/run.sh, case_study/pierson/conference.doxa,
+#   1. the compiler          make -C edoxac all
+#   2. the tests             edoxac/tests/run.sh, make -C atkinson test,
+#                            case_study/pierson/run.sh, case_study/pierson/conference.edoxa,
 #                            case_study/earthquake/run.sh
 #   3. the PDFs              pandoc + xelatex, one command per document (below)
 #
 # What it never touches:
 #   - expected outputs (to accept a new Pierson output on purpose, run
 #     `sh case_study/pierson/run.sh --update` yourself);
-#   - any .doxa program or .md source.
+#   - any .edoxa program or .md source.
 set -u
 cd "$(dirname "$0")" || exit 2
 ROOT=$(pwd)
@@ -49,8 +49,8 @@ run() {
 # ---------------------------------------------------------------------------
 if [ $do_tests = 1 ]; then
   echo "== 1. Compiler"
-  run "doxac (make -C doxac all)" kc_build make -C doxac all
-  if [ ! -x doxac/build/doxac ]; then echo "doxac/build/doxac is missing; stopping."; exit 1; fi
+  run "edoxac (make -C edoxac all)" kc_build make -C edoxac all
+  if [ ! -x edoxac/build/edoxac ]; then echo "edoxac/build/edoxac is missing; stopping."; exit 1; fi
 
   echo "== 2. Tests"
   # each suite prints "N passed, M failed"; a suite passes only with 0 failed
@@ -61,7 +61,7 @@ if [ $do_tests = 1 ]; then
     if echo "$summary" | grep -q ' 0 failed'; then pass "$name: $summary"
     else fail "$name: ${summary:-no summary}" "$LOG/$logf.log"; fi
   }
-  suite "compiler and library" kc_tests  sh doxac/tests/run.sh
+  suite "compiler and library" kc_tests  sh edoxac/tests/run.sh
   suite "atkinson"             atkinson  make -C atkinson test
   suite "pierson v. post"      case_study sh case_study/pierson/run.sh
   suite "earthquake"           earthquake sh case_study/earthquake/run.sh
@@ -78,13 +78,13 @@ if [ $do_tests = 1 ]; then
   # it must compile, run, give a model with 0 problems, and end with knowledge
   logf="$LOG/conference.log"
   mkdir -p case_study/pierson/build
-  if doxac/build/doxac case_study/pierson/conference.doxa -o case_study/pierson/build/conference > "$logf" 2>&1 \
+  if edoxac/build/edoxac case_study/pierson/conference.edoxa -o case_study/pierson/build/conference > "$logf" 2>&1 \
      && case_study/pierson/build/conference >> "$logf" 2>&1 \
      && grep -q "IHL model: 0 problems" "$logf" \
      && grep -q "at message 1: K_livingston malice = yes" "$logf"; then
-    pass "conference.doxa (K_livingston malice: no -> yes)"
+    pass "conference.edoxa (K_livingston malice: no -> yes)"
   else
-    fail "conference.doxa" "$logf"
+    fail "conference.edoxa" "$logf"
   fi
 fi
 
@@ -116,15 +116,15 @@ if [ $do_docs = 1 ]; then
     }
     GFM="-f markdown+gfm_auto_identifiers"   # for documents with internal #anchor links
 
-    pdf docs          Doxa-Technical-Report.md
+    pdf docs          Edoxa-Technical-Report.md
     pdf case_study/pierson __pierson_post_case.md
     pdf case_study/earthquake __earthquake_case.md
-    pdf doxac/docs       reference.md          $GFM
-    pdf dokumentation doxalang.md              $GFM
-    pdf .             doxagrammar.md        $GFM
+    pdf edoxac/docs       reference.md          $GFM
+    pdf dokumentation edoxalang.md              $GFM
+    pdf .             edoxagrammar.md        $GFM
     pdf .             ANALYSIS.md           $GFM
     pdf .             HANDOFF.md            $GFM
-    pdf .             __doxa_fundamentals.md   -f markdown+tex_math_single_backslash \
+    pdf .             __edoxa_fundamentals.md   -f markdown+tex_math_single_backslash \
                         --citeproc --top-level-division=chapter \
                         --lua-filter=findings_links.lua
   fi
