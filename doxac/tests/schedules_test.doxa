@@ -82,25 +82,33 @@ type merit_of  schedule -> merit -> o.
 merit_of(schedule(Slots, _, _, U), merit(U, E1, N1)) :-
     foldl(X\ M0\ M\ sigma B\ sigma E\ (X = slot(B, E, _), M is max E M0), Slots, 0, E), length(Slots, N), E1 is - E, N1 is - N.
 
-type best_merit  lorder fact -> agent fact -> list (pair string int) -> int -> merit -> o.
-best_merit(O, K, Ls, H, Best) :-
+type best_merit  lorder fact -> agent fact -> list (pair string int) -> list fades -> int -> merit -> o.
+best_merit(O, K, Ls, Fs, H, Best) :-
     K = agent(_, W, As, _, _, _, _),
-    solutions(M\ sigma Slots\ sigma X\ sigma Rs\ (every(W, As, Ls, 0, H, Slots), weigh_slots(O, K, Slots, X),
+    solutions(M\ sigma Slots\ sigma X\ sigma Rs\ (every(W, As, Ls, 0, H, Slots), weigh_fading(O, K, Fs, Slots, X),
                                                    X = schedule(_, Rs, _, _), not(Rs = []), merit_of(X, M)), Ms),
     rev(Ms, [Best | _]).
+
+-- some_fades(D, F): from 100, 80 or 60 per cent, falling twice
+type some_fades  string -> fades -> int -> int -> o.
+some_fades(D, fades(D, [pr(T0, P0), pr(T1, P1), pr(T2, P2)]), S, S1) :-
+    draw(3, T0, S, S2), draw(3, A, S2, S3), draw(3, B, S3, S4), draw(3, C, S4, S5), draw(3, E, S5, S6), draw(4, G, S6, S1),
+    P0 is 100 - 20 * A, T1 is T0 + B + 1, P1 is P0 - 15 * C, T2 is T1 + E + 1, P2 is P1 - 10 * G.
 
 kind result ::= same int | no_plan | differ.
 type check  int -> result -> o.
 check(Seed, R) :-
     a_problem(Seed, O, conduct(K, _), N), H is N + 1,
-    draw(3, D0, Seed * 7 + 1, S0), draw(3, D1, S0, S1), draw(3, D2, S1, S2), draw(3, D3, S2, _),
+    draw(3, D0, Seed * 7 + 1, S0), draw(3, D1, S0, S1), draw(3, D2, S1, S2), draw(3, D3, S2, S3),
+    -- in two problems of three, the desires lose their worth, each in its way
+    draw(3, Y, S3, S4), some_fades("d1", F1, S4, S5), some_fades("d2", F2, S5, _), (if (Y = 0) then Fs = [] else Fs = [F1, F2]),
     Ls = [pr("a0", D0 + 1), pr("a1", D1 + 1), pr("a2", D2 + 1), pr("a3", D3 + 1)],
-    ( best_merit(O, K, Ls, H, M) ->
-        ( choose_schedule(O, K, Ls, H, X), merit_of(X, M1) ->
+    ( best_merit(O, K, Ls, Fs, H, M) ->
+        ( choose_fading(O, K, Ls, Fs, H, X), merit_of(X, M1) ->
             (if (M = M1) then (X = schedule(Slots, _, _, _), waited(Slots, 0, G), R = same(G))
              else (R = differ, printf("seed %d: all %s, search %s %s\n", [i(Seed), s(term_to_string(M)), s(term_to_string(M1)), s(term_to_string(X))])))
         ; R = differ, printf("seed %d: the search finds nothing\n", [i(Seed)]) )
-    ; choose_schedule(O, K, Ls, H, _) -> R = differ, printf("seed %d: there is no schedule, but the search finds one\n", [i(Seed)])
+    ; choose_fading(O, K, Ls, Fs, H, _) -> R = differ, printf("seed %d: there is no schedule, but the search finds one\n", [i(Seed)])
     ; R = no_plan ).
 
 -- waited(Slots, T, G): the time spent waiting
@@ -134,6 +142,18 @@ agent responder : fact uses site {
     desire camp when area_secured, shelter_built worth 18.
 }
 
+-- Two desires in a row; the second is worth something only without delay. The first
+-- can also be reached in ways that lead nowhere, as good as the right one until then:
+-- a search that gave up what is about to be worth nothing would stop there
+agent hasty : fact {
+    action evacuate post evacuated.
+    action secure post area_secured.
+    action build_shelter pre area_secured post shelter_built.
+    action move_away post evacuated.
+    desire safe when area_secured ; evacuated worth 10.
+    desire camp when shelter_built worth 10.
+}
+
 type show  schedule -> o.
 show(schedule(Slots, Rs, Bs, U)) :-
     map(X\ Y\ sigma B\ sigma E\ sigma A\ (X = slot(B, E, A), Y = format("%d-%d %s", [i(B), i(E), s(A)])), Slots, Xs),
@@ -156,6 +176,12 @@ main :-
           pr("evacuate", 5), pr("get_medicine", 3), pr("secure", 3)],
     all(H\ (printf("The scenario of the paper, by the time %d\n", [i(H)]),
             (choose_schedule(O, K, Ls, H, X) -> show(X) ; print("  no desire can be reached\n"))), [2, 3, 13, 16, 30]),
+    print("The same by the time 30, when the hospital is worth nothing after the time 6, and half by 3\n"),
+    all(Fs\ (choose_fading(O, K, Ls, Fs, 30, X), show(X)),
+        [[fades("hospital", [pr(0, 100), pr(6, 0)])],
+         [fades("hospital", [pr(0, 100), pr(6, 0)]), fades("camp", [pr(13, 100), pr(14, 0)])]]),
+    print("The search must not give up a desire that is about to be worth nothing\n"),
+    hasty(Y), choose_fading(O, Y, [], [fades("camp", [pr(1, 100), pr(3, 0)])], 9, YX), show(YX),
     print("A norm with a deadline, judged by the start of the action\n"),
     all(Slots\ (weigh_slots(O, K, Slots, X), show(X)),
         [[slot(0, 1, "detect_poison"), slot(1, 4, "get_medicine"), slot(4, 5, "stop_water")],

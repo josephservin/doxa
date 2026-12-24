@@ -95,10 +95,13 @@ The previous version of Doxa is archived in
      schedules, made one by one, on 20,000 random problems
      (`doxac/tests/schedules_test.doxa` runs 600). `puebla2017.doxa` plans with it,
      with the times of travel. Found: with the times assumed, one team in Jojutla
-     needs 19 h for the three towns, and cannot comply with both norms. When the
-     survey weighs more than help, Jojutla, the worst hit, is rescued last, 17 h
-     after the start: for the planner a rescue is worth the same at any time. Next:
-     - a worth that falls with time (the case for it is the line above);
+     needs 19 h for the three towns, and cannot comply with both norms.
+     A worth that falls with time: done (2026-12-23), `choose_fading`, checked in the
+     same way. Found: when a rescue is worth the same at any time and the survey
+     weighs more than help, Jojutla, the worst hit, is rescued last, 17 h after the
+     start; when it is worth as many as survive (figures of 1990, Philippines:
+     data/README.md), Jojutla comes first in every case tried, also for a team that
+     starts in Cholula. Next:
      - several teams at the same time. Actions then overlap, and must not conflict
        (their Definition 6); to start each action when another ends is not enough
        to find the best plan, since it may pay to assess later, when a team is free

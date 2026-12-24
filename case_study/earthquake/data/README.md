@@ -30,6 +30,18 @@ source gives a number. The program prints what it assumes.
   purpose of developing the Sectorisation plan [...] and overall plan of action"
   (INSARAG Guidelines, vol. III, annex B20, level 1). A guideline, not a law.
 
+## Survival
+
+The program lets the worth of a rescue fall as survival did among the people trapped
+by the earthquake of 1990 in the Philippines: "from 88% on Day 1, to 35% on Day 2, to 9%
+on Day 3, to 0% from Day 4 onward" (Supercourse, University of Pittsburgh,
+<https://sites.pitt.edu/~super1/lecture/lec13021/032.htm>, which cites a study that we
+have not read). Assumed: that each figure is that of the middle of its day, with
+straight lines between; and that it holds for the buildings of Morelos and Puebla. The
+same lectures say that under collapsed *earthen* buildings, in Turkey and China, less
+than half were alive after 2 to 6 hours: where houses were of adobe, the curve used here
+may be too hopeful.
+
 ## What the data does not say
 
 - **Damage is an estimate from images, not checked on the ground.** Small damage
