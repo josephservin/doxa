@@ -100,10 +100,12 @@ show_town Hs Rs Ds Cl (town T N P) :-
 --   from the first minute; and that nobody is out before the rescue in a town ends.
 
 -- at Team Town
-kind fact ::= at string string | assessed string | rescued string | in_hospital string.
+kind fact ::= at string string | assessed string | rescued string | in_hospital string
+    -- the road From To is open; the hospital works
+    | open string string | working string.
 
--- site Town Worth Hospital Minutes: how far the hospital is
-kind site ::= site string int string int.
+-- site Town Worth Near: the two nearest hospitals that work, and the minutes to each
+kind site ::= site string int (list (pair string int)).
 
 -- assumed Assess Rescue HelpWithin SurveyWithin HelpCost SurveyCost
 kind assumed ::= assumed int int int int int int.
@@ -112,23 +114,24 @@ func minutes  int -> int.
 minutes S = (S + 30) div 60.
 
 type site_of  list hospital -> list road -> list damaged -> list string -> town -> site -> o.
-site_of Hs Rs Ds Cl (town T _ _) (site T V H S) :-
+site_of Hs Rs Ds Cl (town T _ _) (site T V Near) :-
     findall (D\ sigma C\ (member (damaged T C) Ds, D = T)) Xs, length Xs V,
     solutions (X\ sigma C\ sigma N\ sigma L\ sigma M\ sigma Sec\
-        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr (minutes Sec) N)) (pr S H :: _).
+        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr (minutes Sec) N)) (pr S1 H1 :: pr S2 H2 :: _), Near = [pr H1 S1, pr H2 S2].
 
 -- tasks_of Roads Sites Assumed M Xs: the actions of the team M, and how long each lasts
 type tasks_of  list road -> list site -> assumed -> string -> list (pair (action fact) int) -> o.
 tasks_of Rs Sites (assumed Assess Rescue _ _ _ _) M Xs :-
-    findall (T\ sigma V\ sigma H\ sigma S\ member (site T V H S) Sites) Ts,
-    findall (X\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
+    findall (T\ sigma V\ sigma Near\ member (site T V Near) Sites) Ts,
+    findall (X\ sigma T\ sigma V\ sigma Near\ (member (site T V Near) Sites,
         ( X = pr (action ("assess " ^ T) [cond (at M T) 1.0, cond (assessed T) (-1.0)] [effect (assessed T) 1.0]) Assess
         ; X = pr (action ("rescue " ^ T) [cond (at M T) 1.0, cond (assessed T) 1.0, cond (rescued T) (-1.0)]
                          [effect (rescued T) 1.0]) Rescue
-        ; X = pr (action ("transfer " ^ T) [cond (at M T) 1.0, cond (rescued T) 1.0, cond (in_hospital T) (-1.0)]
-                         [effect (in_hospital T) 1.0]) (2 * S)
+        ; sigma H\ sigma S\ (member (pr H S) Near,
+              X = pr (action ("transfer " ^ T ^ " to " ^ H) [cond (working H) 1.0, cond (at M T) 1.0, cond (rescued T) 1.0, cond (in_hospital T) (-1.0)]
+                         [effect (in_hospital T) 1.0]) (2 * S))
         ; sigma U\ sigma Me\ sigma Sec\ (member U Ts, member (road T U Me Sec) Rs,
-              X = pr (action ("drive to " ^ U ^ " from " ^ T) [cond (at M T) 1.0] [effect (at M T) (-1.0), effect (at M U) 1.0])
+              X = pr (action ("drive to " ^ U ^ " from " ^ T) [cond (open T U) 1.0, cond (at M T) 1.0] [effect (at M T) (-1.0), effect (at M U) 1.0])
                      (minutes Sec)) ))) Xs.
 
 -- mission Roads Sites Assumed Starts O K Teams Durations: the norms, the agent whose plan it is,
@@ -137,19 +140,22 @@ type mission  list road -> list site -> assumed -> list (pair string string) -> 
               list (team fact) -> list (pair string int) -> o.
 mission Rs Sites As Starts O K Teams Lasts :-
     As = assumed _ _ HelpIn SurveyIn Help Survey,
-    findall (T\ sigma V\ sigma H\ sigma S\ member (site T V H S) Sites) Ts,
+    findall (T\ sigma V\ sigma Near\ member (site T V Near) Sites) Ts,
     map (B\ X\ sigma M\ sigma T\ sigma Xs\ (B = pr M T, tasks_of Rs Sites As M Xs, X = pr M Xs)) Starts Works,
     map (X\ Y\ sigma M\ sigma Xs\ sigma Acts\ (X = pr M Xs, map (Z\ A\ sigma D\ Z = pr A D) Xs Acts, Y = team M Acts)) Works Teams,
     -- an action lasts the same for every team
     solutions (L\ sigma M\ sigma Xs\ sigma N\ sigma P\ sigma E\ sigma D\ (member (pr M Xs) Works, member (pr (action N P E) D) Xs, L = pr N D)) Lasts,
-    findall (D\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
+    findall (D\ sigma T\ sigma V\ sigma Near\ (member (site T V Near) Sites,
         D = desire T (lit (in_hospital T) 1.0) active (V * 100))) Ds,
     findall (N\ sigma T\ (member T Ts,
         ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) HelpIn) (all_of nil) Help
         ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) SurveyIn) (all_of nil) Survey ))) Ns,
     findall (L\ sigma T\ (member T Ts, (L = pr "ley" ("help " ^ T) ; L = pr "guia" ("survey " ^ T)))) Ls,
     findall (B\ sigma T\ (member T Ts, ((sigma M\ sigma T0\ (member (pr M T0) Starts, B = belief (at M T) (if T = T0 then 1.0 else -1.0))) ; B = belief (assessed T) (-1.0)
-                                      ; B = belief (rescued T) (-1.0) ; B = belief (in_hospital T) (-1.0)))) W,
+                                      ; B = belief (rescued T) (-1.0) ; B = belief (in_hospital T) (-1.0)))) W0,
+    solutions (B\ ( sigma T\ sigma U\ sigma Me\ sigma Sec\ (member T Ts, member U Ts, member (road T U Me Sec) Rs, B = belief (open T U) 1.0)
+                  ; sigma T\ sigma V\ sigma Near\ sigma H\ sigma S\ (member (site T V Near) Sites, member (pr H S) Near, B = belief (working H) 1.0) )) W1,
+    append W0 W1 W,
     O = lorder Ns nil Ls [pr "ley" "proteccion_civil", pr "guia" "insarag"],
     K = agent "team" W nil Ds nil nil nil.
 
@@ -163,31 +169,55 @@ kind worth ::= constant | as_survival.
 func clock  int -> string.
 clock M = format "%d:%02d" [i (M div 60), i (M mod 60)].
 
+-- planned Unit Roads Sites Assumed Worth Starts O K Teams Durations Fades: what the planner needs,
+-- in units of so many minutes. What an action lasts is rounded up; Unit must divide the
+-- limits of the norms and the points of the curve. Worths and costs are counted in
+-- hundredths, so that a few minutes make a difference
+type planned  int -> list road -> list site -> assumed -> worth -> list (pair string string) ->
+              lorder fact -> agent fact -> list (team fact) -> list (pair string int) -> list fades -> o.
+planned Unit Rs Sites As Worth Starts O K Teams Lasts Fs :-
+    As = assumed Assess Rescue HelpIn SurveyIn Help Survey,
+    mission Rs Sites (assumed Assess Rescue (HelpIn div Unit) (SurveyIn div Unit) (Help * 100) (Survey * 100)) Starts O K Teams Minutes,
+    map (X\ Y\ sigma A\ sigma M\ sigma D\ (X = pr A M, D is (M + Unit - 1) div Unit, Y = pr A D)) Minutes Lasts,
+    survival Curve, map (X\ Y\ sigma T\ sigma P\ sigma T1\ (X = pr T P, T1 is T div Unit, Y = pr T1 P)) Curve Points,
+    findall (F\ sigma T\ sigma V\ sigma Near\ (Worth = as_survival, member (site T V Near) Sites, F = fades T Points)) Fs.
+
 -- show_mission Roads Sites Assumed Worth Starts Hours: the best plan that ends within Hours
--- Worths and costs are counted in hundredths, so that a few minutes make a difference.
--- show_by Unit ...: the same, planned in units of so many minutes. What an action lasts is
--- rounded up; Unit must divide the limits of the norms and the points of the curve
+-- show_by Unit ...: the same, planned in units of so many minutes
 type show_mission  list road -> list site -> assumed -> worth -> list (pair string string) -> int -> o.
 type show_by       int -> list road -> list site -> assumed -> worth -> list (pair string string) -> int -> o.
 show_mission Rs Sites As Worth Starts Hours :- show_by 1 Rs Sites As Worth Starts Hours.
 show_by Unit Rs Sites As Worth Starts Hours :-
-    As = assumed Assess Rescue HelpIn SurveyIn Help Survey,
-    mission Rs Sites (assumed Assess Rescue (HelpIn div Unit) (SurveyIn div Unit) (Help * 100) (Survey * 100)) Starts O K Teams Minutes,
-    map (X\ Y\ sigma A\ sigma M\ sigma D\ (X = pr A M, D is (M + Unit - 1) div Unit, Y = pr A D)) Minutes Lasts,
-    map (B\ T\ sigma M\ B = pr M T) Starts Places,
+    As = assumed _ _ _ _ Help Survey, map (B\ T\ sigma M\ B = pr M T) Starts Places,
     printf "\n  from %s, %d hours; late help costs %d, a late survey %d\n" [s (join " and " Places), i Hours, i Help, i Survey],
-    survival Curve, map (X\ Y\ sigma T\ sigma P\ sigma T1\ (X = pr T P, T1 is T div Unit, Y = pr T1 P)) Curve Points,
-    findall (F\ sigma T\ sigma V\ sigma H\ sigma S\
-        (Worth = as_survival, member (site T V H S) Sites, F = fades T Points)) Fs,
-    ( choose_teams O K Teams Lasts Fs (Hours * 60 div Unit) (joint Js Rd Bs U) ->
-        -- one team after the other
-        forall (member (pr M _) Starts)
-            ( ( Starts = [_] -> true ; printf "    team %s\n" [s M] ),
-              forall (member (job M B E A) Js) (printf "    %5s - %5s  %s\n" [s (clock (B * Unit)), s (clock (E * Unit)), s A]) ),
-        map (X\ Y\ sigma N\ X = pr Y N) Bs Broken,
-        printf "    completes %s; breaks %s; utility %s\n"
-            [s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken), s (format "%d.%02d" [i (U div 100), i (U mod 100)])]
+    planned Unit Rs Sites As Worth Starts O K Teams Lasts Fs,
+    ( choose_teams O K Teams Lasts Fs (Hours * 60 div Unit) X -> show_plan Unit Starts 0 X
     ; print "    no town can be completed\n" ).
+
+-- show_plan Unit Starts Now X: the jobs that end after the time Now, one team after the other
+type show_plan  int -> list (pair string string) -> int -> joint -> o.
+show_plan Unit Starts Now (joint Js Rd Bs U) :-
+    forall (member (pr M _) Starts)
+        ( ( Starts = [_] -> true ; printf "    team %s\n" [s M] ),
+          forall (member (job M B E A) Js, E > Now) (printf "    %5s - %5s  %s%s\n"
+              [s (clock (B * Unit)), s (clock (E * Unit)), s A, s (if B < Now then "  (under way)" else "")]) ),
+    map (X\ Y\ sigma N\ X = pr Y N) Bs Broken,
+    printf "    completes %s; breaks %s; utility %s\n"
+        [s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken), s (format "%d.%02d" [i (U div 100), i (U mod 100)])].
+
+-- show_news Unit ... Starts Hours At Says: the plan of the beginning is followed until the minute
+-- At, when there are the news Says; then the teams plan again from where they are
+type show_news  int -> list road -> list site -> assumed -> worth -> list (pair string string) -> int -> int -> list (pair string fact) -> o.
+show_news Unit Rs Sites As Worth Starts Hours At Says :-
+    planned Unit Rs Sites As Worth Starts O K Teams Lasts Fs, H is Hours * 60 div Unit, Now is At div Unit,
+    choose_teams O K Teams Lasts Fs H (joint Js _ _ _),
+    findall (J\ sigma M\ sigma B\ sigma E\ sigma A\ (member J Js, J = job M B E A, B < Now)) Past,
+    map (X\ Y\ sigma N\ sigma P\ (X = pr N P, Y = news Now N [effect P (-1.0)])) Says News,
+    printf "\n  at %s: %s\n" [s (clock At), s (join "; " (map_names Says))],
+    ( choose_again O K Teams Lasts Fs H (history Now Past News) X -> show_plan Unit Starts Now X
+    ; print "    no town can be completed\n" ).
+func map_names  list (pair string fact) -> list string.
+map_names Says = Ns :- map (X\ N\ sigma P\ X = pr N P) Says Ns.
 
 main :-
     program_args Args,
@@ -210,7 +240,7 @@ main :-
     print "\nThe mission: in each town, assess it, rescue, take the injured to hospital\n",
     print "Assumed: 1 h to assess a town, 4 h to rescue in it; help is due within 1 h of the\n",
     print "assessment, and every town is to be assessed within 5 h (each counts when it starts)\n",
-    forall (member (site Id V H Far) Sites) (printf "  %-8s worth %4d, %2d min to %s\n" [s Id, i V, i Far, s H]),
+    forall (member (site Id V Near) Sites) (Near = pr H Far :: _, printf "  %-8s worth %4d, %2d min to %s\n" [s Id, i V, i Far, s H]),
     print "\n1. More and more time\n",
     forall (member N [6, 14, 24]) (show_mission Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla"] N),
     print "\n2. When the survey weighs more than help, and a rescue is worth the same at any time\n",
@@ -225,4 +255,10 @@ main :-
     show_by 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24,
     show_by 5 Rs Sites (assumed 60 240 60 300 10 20) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24,
     print "\n6. Three teams, two in Jojutla and one in Cholula\n",
-    show_by 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla", pr "3" "cholula"] 24.
+    show_by 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla", pr "3" "cholula"] 24,
+    print "\n7. The two teams of 5 plan again when there are news (invented, to show it)\n",
+    Closed = [pr "the road from Jojutla to Cholula is closed" (open "jojutla" "cholula"),
+              pr "and from Cholula to Jojutla" (open "cholula" "jojutla")],
+    Zacatepec = pr "the hospital of Zacatepec is evacuated" (working "HGZMF 5 ZACATEPEC"),
+    show_news 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24 240 Closed,
+    show_news 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24 240 (Zacatepec :: Closed).

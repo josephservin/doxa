@@ -114,10 +114,17 @@ The previous version of Doxa is archived in
      of 5 minutes, about 10 s by minutes (before A*: 13 s in steps of 10 minutes, and no end in 80 s
      by minutes). Three teams, one of them in Cholula, are the fewest tried that break no
      norm; less than 1 s in steps of 5 minutes.
+     Planning again in the middle: done (2026-12-23), `choose_again`: what was done until
+     now, what is under way, and news that change facts (roads and hospitals are facts in
+     `puebla2017.doxa`). Checked against all the ways to go on, on 700 random problems
+     with news and delays; without news, planning again at any time loses nothing.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
-     - planning again in the middle of the mission, as `choose_after` does, and
-       durations in the syntax of actions (`lasting 60`);
+     - to break off an action under way (a team on a road that closes), which
+       `choose_again` does not do;
+     - teams and headquarters as agents that tell each other the news, so that who knows
+       what, and when, matters; now all know everything at once;
+     - durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
   reader in Doxa (`doxac/tests/csv_doxa.doxa`, argument `bench`) against the

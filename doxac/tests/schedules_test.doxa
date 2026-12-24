@@ -166,13 +166,18 @@ a_mission(Seed, lorder([N1, N2], [], [pr("b", "n1"), pr("b", "n2")], [pr("b", "s
     W = [belief(p(0), -1.0), belief(p(1), -1.0), belief(p(2), -1.0), belief(p(3), -1.0)].
 
 kind joint_result ::= as_good yes_no yes_no | none_exists | differs.
-type check_joint  int -> joint_result -> o.
-check_joint(Seed, R) :-
-    (if (Seed mod 2 = 0) then a_problem(Seed, O, conduct(K, _), _) else a_mission(Seed, O, K)), K = agent(_, W, [A0, A1, A2, A3], _, _, _, _),
+-- joint_problem(Seed, O, K, Ts, Fs, H)
+type joint_problem  int -> lorder fact -> agent fact -> list (team fact) -> list fades -> int -> o.
+joint_problem(Seed, O, K, Ts, Fs, H) :-
+    (if (Seed mod 2 = 0) then a_problem(Seed, O, conduct(K, _), _) else a_mission(Seed, O, K)), K = agent(_, _, [A0, A1, A2, A3], _, _, _, _),
     -- two teams: one does a0, a1 and a2; the other a3, a0 and an a2 of its own
     draw(4, H0, Seed * 11 + 3, S0), H is 3 + H0, (if (Seed mod 2 = 0) then an_action(2, B2, S0, S1) else a_task(2, B2, S0, S1)), draw(3, Y, S1, S2),
     some_fades("d1", F1, S2, S3), some_fades("d2", F2, S3, _), (if (Y = 0) then Fs = [F1, F2] else Fs = []),
-    Ts = [team("x", [A0, A1, A2]), team("y", [A3, A0, B2])],
+    Ts = [team("x", [A0, A1, A2]), team("y", [A3, A0, B2])].
+
+type check_joint  int -> joint_result -> o.
+check_joint(Seed, R) :-
+    joint_problem(Seed, O, K, Ts, Fs, H), world(K, W),
     solutions(M\ sigma Js\ sigma X\ sigma Rs\ sigma Bs\ sigma U\ (every_joint(Ts, W, 0, H, [], Js), weigh_teams(O, K, Ts, Fs, Js, X),
                                                          X = joint(_, Rs, Bs, U), not(Rs = []), joint_merit(X, M)), Ms), rev(Ms, Best),
     ( choose_teams(O, K, Ts, joint_lasts, Fs, H, X) ->
@@ -185,6 +190,47 @@ check_joint(Seed, R) :-
     ; R = differs, printf("joint seed %d: the search finds nothing\n", [i(Seed)]) ).
 type some_joint  list (team fact) -> list (belief fact) -> int -> list job -> o.
 some_joint(Ts, W, H, Js) :- sort(Js, Ss), once((every_joint(Ts, W, 0, H, [], Xs), sort(Xs, Ss))).
+
+-- In the middle: the plan of the beginning is followed until some time, an action under way
+-- may take one unit more, and there are news. choose_again must do as well as the best of
+-- all the ways to go on. And when nothing is new, at any time, as well as the plan did
+kind again_result ::= again yes_no yes_no | no_way | worse.   -- the plan had to change; an action was under way
+type check_again  int -> again_result -> o.
+type some_news    int -> news fact -> int -> int -> o.
+some_news(Now, news(T, N, [E]), S, S1) :- draw(Now + 1, T, S, S2), a_deed(N, S2, S3), an_effect(E, S3, S1).
+check_again(Seed, R) :-
+    joint_problem(Seed, O, K, Ts, Fs, H), world(K, W),
+    ( choose_teams(O, K, Ts, joint_lasts, Fs, H, X0) ->
+        joint_merit(X0, M0), X0 = joint(Js0, _, _, _), range(0, H, Times),
+        filter(T\ sigma Js\ sigma X\ (filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), B =< T), Js0, Js),
+                                     not((choose_again(O, K, Ts, joint_lasts, Fs, H, history(T, Js, []), X), joint_merit(X, M0)))), Times, Bad),
+        draw(3, T0, Seed * 17 + 7, S1), Now is T0 + 1, draw(2, Late, S1, S2), draw(2, More, S2, S3), several(More + 1, some_news(Now), News, S3, _),
+        findall(J\ sigma N\ sigma B\ sigma E\ sigma A\ sigma E1\
+                    (member(job(N, B, E, A), Js0), B =< Now, E1 = (if (E > Now, E < H) then E + Late else E), J = job(N, B, E1, A)), Past),
+        filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), E > Now), Past, Busy),
+        filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), E =< Now), Past, Ended),
+        states_of(Ts, W, News, Ended, Ws), rev(Ws, [pr(_, W1) | _]),
+        solutions(M\ sigma Js\ sigma All\ sigma X\ sigma Rs\ sigma Bs\ sigma U\
+                      (every_joint(Ts, W1, Now, H, Busy, Js), append(Past, Js, All), weigh_history(O, K, Ts, Fs, News, All, X),
+                       X = joint(_, Rs, Bs, U), not(Rs = []), joint_merit(X, M)), Ms), rev(Ms, Best),
+        ( not(Bad = []) -> R = worse, printf("again seed %d: worse without news at %s\n", [i(Seed), s(term_to_string(Bad))])
+        ; choose_again(O, K, Ts, joint_lasts, Fs, H, history(Now, Past, News), X1) ->
+            joint_merit(X1, M1), X1 = joint(Js1, _, _, _), sort(Js1, SJs1),
+            ( Best = [M1 | _], once((every_joint(Ts, W1, Now, H, Busy, Js2), append(Past, Js2, All2), sort(All2, SJs1))) ->
+                sort(Js0, SJs0), (if (SJs0 = SJs1) then C = no else C = yes), (if (Busy = []) then G = no else G = yes), R = again(C, G)
+            ; R = worse, printf("again seed %d: all %s, search %s after %s %s\n",
+                                [i(Seed), s(term_to_string(Best)), s(term_to_string(X1)), s(term_to_string(Past)), s(term_to_string(News))]) )
+        ; Best = [] -> R = no_way
+        ; R = worse, printf("again seed %d: the search finds nothing\n", [i(Seed)]) )
+    ; R = no_way ).
+
+type again_checks  int -> int -> o.
+again_checks(First, N) :-
+    range(First, First + N - 1, Seeds), map(check_again, Seeds, Rs),
+    filter(R\ R = worse, Rs, Ds), length(Ds, D), filter(R\ R = no_way, Rs, Zs), length(Zs, Z),
+    filter(R\ sigma P\ R = again(yes, P), Rs, Cs), length(Cs, C), filter(R\ sigma P\ R = again(P, yes), Rs, Gs), length(Gs, G), Same is N - D - Z,
+    printf("%d problems with news on the way: as good as the best in %d (%d plans change, %d with an action under way), no schedule in %d, worse in %d\n",
+           [i(N), i(Same), i(C), i(G), i(Z), i(D)]).
 
 type joint_checks  int -> int -> o.
 joint_checks(First, N) :-
@@ -278,7 +324,7 @@ main :-
     filter(R\ sigma G\ (R = same(G), G > 0), Rs, Gs), length(Gs, G), Same is N - D - Z,
     printf("%d problems: as good as the best in %d (%d of them wait), no schedule in %d, different in %d\n",
            [i(N), i(Same), i(G), i(Z), i(D)]),
-    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J),
+    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J),
     disaster(O), responder(K),
     Ls = [pr("detect_shock", 1), pr("detect_poison", 1), pr("stop_water", 1), pr("build_shelter", 4),
           pr("evacuate", 5), pr("get_medicine", 3), pr("secure", 3)],
@@ -296,7 +342,7 @@ main :-
     print("Nobody waits for nothing\n"),
     case_of(1, NO, NK, _, _), NA = action("assess", [], [effect(p(1), 1.0)]), NB = action("help", [cond(p(1), 1.0)], [effect(p(3), 1.0)]),
     NTs = [team("a", [NA, NB])], weigh_teams(NO, NK, NTs, [], [job("a", 2, 3, "assess"), job("a", 3, 4, "help"), job("a", 6, 7, "assess")], NX),
-    show_joint(NX), no_delay(NO, NK, NTs, [], NX, NY), show_joint(NY),
+    show_joint(NX), no_delay(NO, NK, NTs, [], 0, [], NX, NY), show_joint(NY),
     print("A norm with a deadline, judged by the start of the action\n"),
     all(Slots\ (weigh_slots(O, K, Slots, X), show(X)),
         [[slot(0, 1, "detect_poison"), slot(1, 4, "get_medicine"), slot(4, 5, "stop_water")],
