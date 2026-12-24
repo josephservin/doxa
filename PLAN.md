@@ -105,15 +105,16 @@ The previous version of Doxa is archived in
      Several teams at once: done (2026-12-23), `choose_teams`; one team is now a case of
      it. Actions of different teams overlap unless they conflict (Definition 6 of Shams et
      al.), and an action may be put off so that a deadline is still open when a team is
-     free. Checked against all joint schedules, with two teams, on 1,900 random problems, and
-     by a case for each reason to put off. Found: two teams from Jojutla finish the three
-     towns in 13 h instead of 19, and break one norm once instead of twice, whichever weighs
-     more. The limit is the unit of time: 24 h with two teams take 2 s to plan by half hours,
-     13 s by 10 minutes (the same division of the work), and did not end in 80 s by minutes.
+     free. The search goes on from the most promising course (A*), with an estimate of
+     the soonest that each desire and each obligation could still be met. Checked against
+     all joint schedules, with two teams, on random problems (more than 900 for the present search,
+     and 20,000 with one team), and by a case for each reason to put off. Found: two teams
+     from Jojutla finish the three towns in 11 to 12 h instead of 19, and break one norm once
+     instead of twice, whichever weighs more. Time to plan 24 h with two teams: 1 s in steps
+     of 5 minutes, about 10 s by minutes (before A*: 13 s in steps of 10 minutes, and no end in 80 s
+     by minutes). Three teams, one of them in Cholula, are the fewest tried that break no
+     norm; less than 1 s in steps of 5 minutes.
      Next:
-     - a faster search for several teams: a better bound, or trying only the starts that a
-       deadline can call for instead of each unit. If that is not enough, the core of
-       the search in the C++ runtime, with the norms and scenarios still in Doxa;
      - two teams that work together on one rescue: how much faster is not known;
      - planning again in the middle of the mission, as `choose_after` does, and
        durations in the syntax of actions (`lasting 60`);

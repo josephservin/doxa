@@ -143,7 +143,7 @@ mission Rs Sites As Starts O K Teams Lasts :-
     -- an action lasts the same for every team
     solutions (L\ sigma M\ sigma Xs\ sigma N\ sigma P\ sigma E\ sigma D\ (member (pr M Xs) Works, member (pr (action N P E) D) Xs, L = pr N D)) Lasts,
     findall (D\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
-        D = desire T (lit (in_hospital T) 1.0) active V)) Ds,
+        D = desire T (lit (in_hospital T) 1.0) active (V * 100))) Ds,
     findall (N\ sigma T\ (member T Ts,
         ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) HelpIn) (all_of nil) Help
         ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) SurveyIn) (all_of nil) Survey ))) Ns,
@@ -164,6 +164,7 @@ func clock  int -> string.
 clock M = format "%d:%02d" [i (M div 60), i (M mod 60)].
 
 -- show_mission Roads Sites Assumed Worth Starts Hours: the best plan that ends within Hours
+-- Worths and costs are counted in hundredths, so that a few minutes make a difference.
 -- show_by Unit ...: the same, planned in units of so many minutes. What an action lasts is
 -- rounded up; Unit must divide the limits of the norms and the points of the curve
 type show_mission  list road -> list site -> assumed -> worth -> list (pair string string) -> int -> o.
@@ -171,7 +172,7 @@ type show_by       int -> list road -> list site -> assumed -> worth -> list (pa
 show_mission Rs Sites As Worth Starts Hours :- show_by 1 Rs Sites As Worth Starts Hours.
 show_by Unit Rs Sites As Worth Starts Hours :-
     As = assumed Assess Rescue HelpIn SurveyIn Help Survey,
-    mission Rs Sites (assumed Assess Rescue (HelpIn div Unit) (SurveyIn div Unit) Help Survey) Starts O K Teams Minutes,
+    mission Rs Sites (assumed Assess Rescue (HelpIn div Unit) (SurveyIn div Unit) (Help * 100) (Survey * 100)) Starts O K Teams Minutes,
     map (X\ Y\ sigma A\ sigma M\ sigma D\ (X = pr A M, D is (M + Unit - 1) div Unit, Y = pr A D)) Minutes Lasts,
     map (B\ T\ sigma M\ B = pr M T) Starts Places,
     printf "\n  from %s, %d hours; late help costs %d, a late survey %d\n" [s (join " and " Places), i Hours, i Help, i Survey],
@@ -184,8 +185,8 @@ show_by Unit Rs Sites As Worth Starts Hours :-
             ( ( Starts = [_] -> true ; printf "    team %s\n" [s M] ),
               forall (member (job M B E A) Js) (printf "    %5s - %5s  %s\n" [s (clock (B * Unit)), s (clock (E * Unit)), s A]) ),
         map (X\ Y\ sigma N\ X = pr Y N) Bs Broken,
-        printf "    completes %s; breaks %s; utility %d\n"
-            [s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken), i U]
+        printf "    completes %s; breaks %s; utility %s\n"
+            [s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken), s (format "%d.%02d" [i (U div 100), i (U mod 100)])]
     ; print "    no town can be completed\n" ).
 
 main :-
@@ -219,7 +220,9 @@ main :-
     print "\n4. When the team starts far from the worst damage: worth the same, then as many as survive\n",
     show_mission Rs Sites (assumed 60 240 60 300 20 10) constant [pr "1" "cholula"] 24,
     show_mission Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "cholula"] 24,
-    print "\n5. Two teams that start in Jojutla, planned by half hours (what an action lasts is\n",
-    print "   rounded up): when help weighs more, then when the survey does\n",
-    show_by 30 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24,
-    show_by 30 Rs Sites (assumed 60 240 60 300 10 20) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24.
+    print "\n5. Two teams that start in Jojutla, planned in steps of 5 minutes (what an action\n",
+    print "   lasts is rounded up): when help weighs more, then when the survey does\n",
+    show_by 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24,
+    show_by 5 Rs Sites (assumed 60 240 60 300 10 20) as_survival [pr "1" "jojutla", pr "2" "jojutla"] 24,
+    print "\n6. Three teams, two in Jojutla and one in Cholula\n",
+    show_by 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla", pr "3" "cholula"] 24.
