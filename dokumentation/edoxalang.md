@@ -14,6 +14,12 @@ header-includes:
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
   - \makeatletter
   - \AtBeginDocument{\let\KOrigBackslash\textbackslash\DeclareRobustCommand{\textbackslash}[1]{\@ifnextchar\textbar{}{\KOrigBackslash}}}
+  - \usepackage[Latin,Greek]{ucharclasses}
+  - \newfontfamily\greekfont{DejaVu Serif}
+  - \setTransitionTo{Greek}{\greekfont}
+  - \setTransitionFrom{Greek}{\normalfont}
+  - \setTransitionTo{GreekExtended}{\greekfont}
+  - \setTransitionFrom{GreekExtended}{\normalfont}
   - \makeatother
 ---
 
@@ -29,6 +35,12 @@ Edoxa is a logic programming language for agents. It combines
 
 Edoxa programs are compiled to native code by `edoxac`, a compiler built with LLVM.
 The complete grammar is in [edoxagrammar.md](../edoxagrammar.md).
+
+## The name *Edoxa*
+
+- **Resolves the *Doxa* vs. *Episteme* tension:** Calling the language *Doxa* created a small ambiguity between the language itself and the fallible belief/neural component (doxastic, δόξα). *Edoxa* fuses *Episteme* + *Doxa*—a language built to unite formal proof and fallible belief.
+- **Classical legal etymology:** In Ancient Greek, ἔδοξα (*edoxa*)—the aorist of δοκέω, alongside ἔδοξε in the classical Athenian legislative formula ἔδοξε τῇ βουλῇ καὶ τῷ δήμῳ ("it was resolved/enacted by the Council and the People")—is literally the verb of legislative enactment and judicial resolution.
+- **Distinctiveness:** *Doxa* collides heavily in search with the Swiss watch brand and general philosophy; *Edoxa* is far more distinctive for papers, repositories, and citations.
 
 ## Contents
 
