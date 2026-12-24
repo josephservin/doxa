@@ -1,0 +1,15 @@
+600 problems: as good as the best in 256 (2 of them wait), no schedule in 344, different in 0
+The scenario of the paper, by the time 2
+  no desire can be reached
+The scenario of the paper, by the time 3
+  25  [0-3 get_medicine]  reaches [hospital]  breaks []
+The scenario of the paper, by the time 13
+  25  [0-3 get_medicine]  reaches [hospital]  breaks []
+The scenario of the paper, by the time 16
+  43  [0-1 detect_shock, 1-6 evacuate, 6-9 secure, 9-13 build_shelter, 13-16 get_medicine]  reaches [hospital, camp]  breaks []
+The scenario of the paper, by the time 30
+  43  [0-1 detect_shock, 1-6 evacuate, 6-9 secure, 9-13 build_shelter, 13-16 get_medicine]  reaches [hospital, camp]  breaks []
+A norm with a deadline, judged by the start of the action
+  15  [0-1 detect_poison, 1-4 get_medicine, 4-5 stop_water]  reaches [hospital]  breaks [n2 x1]
+  0  [0-1 detect_poison, 2-3 stop_water]  reaches []  breaks []
+  -10  [0-1 detect_poison, 3-4 stop_water]  reaches []  breaks [n2 x1]

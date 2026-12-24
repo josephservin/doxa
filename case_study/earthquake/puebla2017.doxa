@@ -3,11 +3,11 @@
 --
 -- It reads the data into terms, checks that the files agree with each other, shows
 -- the scenario, and plans the mission of one team in the three towns, with the
--- planner and the norms of kelsen (see "The mission" for what is assumed).
+-- norms of kelsen and the planner of schedules (see "The mission" for what is assumed).
 --
 --   puebla2017 [folder of the data]      (default: data)
 module puebla2017.
-accumulate lists, csv, kelsen.
+accumulate lists, csv, kelsen, schedules.
 
 -- town Id Name Population: of the 2010 census, the last one before the earthquake
 kind town ::= town string string int.
@@ -74,75 +74,82 @@ show_town Hs Rs Ds Cl (town T N P) :-
 -- ---------------------------------------------------------------------------
 -- The mission
 --
--- One team, one action at a time. In each town it assesses the damage, then
--- rescues, then takes the injured to the nearest hospital that is not closed.
+-- One team that does one thing at a time. In each town it assesses the damage, then
+-- rescues, then takes the injured to the nearest hospital that is not closed, and
+-- comes back; between towns it drives. Times are in minutes.
 --
--- From the data: the towns, the damage, the hospitals, the times of travel.
+-- From the data: the towns, the damage, the hospitals, the times of travel (the way
+-- back from a hospital is taken to be as long as the way there).
 -- From the sources:
 --   help_T    the authority that learns of an emergency must give help immediately
 --             (Ley General de Proteccion Civil, art. 21, second paragraph)
 --   survey_T  the whole area is assessed first, to plan the rest (INSARAG
 --             Guidelines, vol. III, annex B20, level 1). A guideline, not a law
--- Assumed, since neither says it in numbers:
---   "immediately" is within 2 actions of the assessment; "first" is within as many
---   actions as there are towns; what it costs to break them (given to show_plan);
---   the mission in a town is worth its number of damaged structures (nobody knows
---   the injured), though Cholula's was estimated otherwise (data/README.md).
--- Not in the plan: an action counts one, whether it takes minutes or hours. The
--- driving that a plan needs is only shown, so that one sees what is missing.
+-- Assumed, since no source says it in numbers (kind assumed):
+--   how long it takes to assess a town and to rescue in it, the same in each; how
+--   soon help is "immediate" and how soon a survey is "first"; what it costs to
+--   break either; where the team starts; and that the mission in a town is worth its
+--   number of damaged structures (nobody knows the injured), though Cholula's was
+--   estimated otherwise (data/README.md).
 
-kind fact ::= assessed string | rescued string | in_hospital string.
+kind fact ::= at string | assessed string | rescued string | in_hospital string.
 
--- site Town Worth Hospital Seconds: how far the hospital is
+-- site Town Worth Hospital Minutes: how far the hospital is
 kind site ::= site string int string int.
+
+-- assumed Assess Rescue HelpWithin SurveyWithin HelpCost SurveyCost
+kind assumed ::= assumed int int int int int int.
+
+func minutes  int -> int.
+minutes S = (S + 30) div 60.
 
 type site_of  list hospital -> list road -> list damaged -> list string -> town -> site -> o.
 site_of Hs Rs Ds Cl (town T _ _) (site T V H S) :-
     findall (D\ sigma C\ (member (damaged T C) Ds, D = T)) Xs, length Xs V,
     solutions (X\ sigma C\ sigma N\ sigma L\ sigma M\ sigma Sec\
-        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr Sec N)) (pr S H :: _).
+        (member (hospital C N L) Hs, not (member C Cl), member (road T C M Sec) Rs, X = pr (minutes Sec) N)) (pr S H :: _).
 
--- mission Sites HelpCost SurveyCost O K: the norms, and the team that plans
-type mission  list site -> int -> int -> lorder fact -> agent fact -> o.
-mission Sites Help Survey (lorder Ns nil Ls [pr "ley" "proteccion_civil", pr "guia" "insarag"]) K :-
-    findall (T\ sigma V\ sigma H\ sigma S\ member (site T V H S) Sites) Ts, length Ts Many,
-    findall (A\ sigma T\ (member T Ts,
-        ( A = action ("assess " ^ T) [cond (assessed T) (-1.0)] [effect (assessed T) 1.0]
-        ; A = action ("rescue " ^ T) [cond (assessed T) 1.0, cond (rescued T) (-1.0)] [effect (rescued T) 1.0]
-        ; A = action ("transfer " ^ T) [cond (rescued T) 1.0, cond (in_hospital T) (-1.0)] [effect (in_hospital T) 1.0] ))) As,
+-- mission Roads Sites Assumed Start O K Durations: the norms, the team that plans, and how
+-- long each of its actions lasts
+type mission  list road -> list site -> assumed -> string -> lorder fact -> agent fact -> list (pair string int) -> o.
+mission Rs Sites (assumed Assess Rescue HelpIn SurveyIn Help Survey) Start O K Lasts :-
+    findall (T\ sigma V\ sigma H\ sigma S\ member (site T V H S) Sites) Ts,
+    findall (X\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
+        ( X = pr (action ("assess " ^ T) [cond (at T) 1.0, cond (assessed T) (-1.0)] [effect (assessed T) 1.0]) Assess
+        ; X = pr (action ("rescue " ^ T) [cond (at T) 1.0, cond (assessed T) 1.0, cond (rescued T) (-1.0)]
+                         [effect (rescued T) 1.0]) Rescue
+        ; X = pr (action ("transfer " ^ T) [cond (at T) 1.0, cond (rescued T) 1.0, cond (in_hospital T) (-1.0)]
+                         [effect (in_hospital T) 1.0]) (2 * S)
+        ; sigma U\ sigma M\ sigma Sec\ (member U Ts, member (road T U M Sec) Rs,
+              X = pr (action ("drive to " ^ U ^ " from " ^ T) [cond (at T) 1.0] [effect (at T) (-1.0), effect (at U) 1.0])
+                     (minutes Sec)) ))) Xs,
+    map (X\ A\ sigma D\ X = pr A D) Xs As,
+    map (X\ L\ sigma N\ sigma P\ sigma E\ sigma D\ (X = pr (action N P E) D, L = pr N D)) Xs Lasts,
     findall (D\ sigma T\ sigma V\ sigma H\ sigma S\ (member (site T V H S) Sites,
         D = desire T (lit (in_hospital T) 1.0) active V)) Ds,
     findall (N\ sigma T\ (member T Ts,
-        ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) 2) (all_of nil) Help
-        ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) Many) (all_of nil) Survey ))) Ns,
+        ( N = norm ("help " ^ T) "proteccion_civil" nil obliged (timed ("assess " ^ T) ("rescue " ^ T) HelpIn) (all_of nil) Help
+        ; N = norm ("survey " ^ T) "insarag" nil obliged (timed "" ("assess " ^ T) SurveyIn) (all_of nil) Survey ))) Ns,
     findall (L\ sigma T\ (member T Ts, (L = pr "ley" ("help " ^ T) ; L = pr "guia" ("survey " ^ T)))) Ls,
-    findall (B\ sigma T\ (member T Ts, (B = belief (assessed T) (-1.0) ; B = belief (rescued T) (-1.0)
-                                      ; B = belief (in_hospital T) (-1.0)))) W,
+    findall (B\ sigma T\ (member T Ts, (B = belief (at T) (if T = Start then 1.0 else -1.0) ; B = belief (assessed T) (-1.0)
+                                      ; B = belief (rescued T) (-1.0) ; B = belief (in_hospital T) (-1.0)))) W,
+    O = lorder Ns nil Ls [pr "ley" "proteccion_civil", pr "guia" "insarag"],
     K = agent "team" W As Ds nil nil nil.
 
--- driving Rs Sites Plan S: the seconds on the road, from the first town on; the way
--- back from the hospital is taken to be as long as the way there
-type driving       list road -> list site -> list string -> int -> o.
-type driving_from  list road -> list site -> string -> list string -> int -> o.
-driving Rs Sites Plan S :- ( Plan = (A :: _) -> [_, T] = split " " A, driving_from Rs Sites T Plan S ; S = 0 ).
-driving_from Rs Sites At Plan S :-
-    ( Plan = (A :: As) ->
-        [What, T] = split " " A,
-        ( At = T -> S1 = 0 ; once (member (road At T _ S1) Rs) ),
-        ( What = "transfer" -> once (member (site T _ _ H) Sites), S2 = 2 * H ; S2 = 0 ),
-        driving_from Rs Sites T As S3, S = S1 + S2 + S3
-    ; S = 0 ).
+func clock  int -> string.
+clock M = format "%d:%02d" [i (M div 60), i (M mod 60)].
 
-type show_plan  list road -> list site -> int -> int -> int -> o.
-show_plan Rs Sites N Help Survey :-
-    mission Sites Help Survey O K,
-    printf "  %d actions, help %d, survey %d: " [i N, i Help, i Survey],
-    ( choose O K N (outcome Plan Rd Bs U) ->
-        driving Rs Sites Plan S, map (B\ X\ sigma T\ B = pr X T) Bs Broken,
-        printf "utility %d\n      %s\n      completes %s; breaks %s; %d h %02d min of driving\n"
-            [i U, s (join ", " Plan), s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken),
-             i (S div 3600), i ((S mod 3600) div 60)]
-    ; print "no town can be completed\n" ).
+-- show_mission Roads Sites Assumed Start Hours: the best schedule that ends within Hours
+type show_mission  list road -> list site -> assumed -> string -> int -> o.
+show_mission Rs Sites As Start Hours :-
+    mission Rs Sites As Start O K Lasts, As = assumed _ _ _ _ Help Survey,
+    printf "\n  from %s, %d hours; late help costs %d, a late survey %d\n" [s Start, i Hours, i Help, i Survey],
+    ( choose_schedule O K Lasts (Hours * 60) (schedule Slots Rd Bs U) ->
+        forall (member (slot B E A) Slots) (printf "    %5s - %5s  %s\n" [s (clock B), s (clock E), s A]),
+        map (X\ Y\ sigma N\ X = pr Y N) Bs Broken,
+        printf "    completes %s; breaks %s; utility %d\n"
+            [s (join ", " Rd), s (if Broken = nil then "nothing" else join ", " Broken), i U]
+    ; print "    no town can be completed\n" ).
 
 main :-
     program_args Args,
@@ -162,9 +169,13 @@ main :-
     forall (member T Ts) (show_town Hs Rs Ds Cl T),
 
     map (site_of Hs Rs Ds Cl) Ts Sites,
-    print "\nThe mission of one team: for each town, assess it, rescue, take the injured to hospital\n",
-    forall (member (site Id V H _) Sites) (printf "  %-8s worth %4d, to %s\n" [s Id, i V, s H]),
-    print "\nWith less time than the mission needs (help late costs 20, a town surveyed late 10)\n",
-    forall (member N [3, 5, 6, 7, 9]) (show_plan Rs Sites N 20 10),
-    print "\nWith 9 actions, when the norms weigh otherwise\n",
-    forall (member (pr A B) [pr 10 20, pr 0 0, pr 2000 10, pr 10 2000]) (show_plan Rs Sites 9 A B).
+    print "\nThe mission of one team: in each town, assess it, rescue, take the injured to hospital\n",
+    print "Assumed: 1 h to assess a town, 4 h to rescue in it; help is due within 1 h of the\n",
+    print "assessment, and every town is to be assessed within 5 h (each counts when it starts)\n",
+    forall (member (site Id V H Far) Sites) (printf "  %-8s worth %4d, %2d min to %s\n" [s Id, i V, i Far, s H]),
+    print "\n1. More and more time\n",
+    forall (member N [6, 14, 24]) (show_mission Rs Sites (assumed 60 240 60 300 20 10) "jojutla" N),
+    print "\n2. When the survey weighs more than help\n",
+    show_mission Rs Sites (assumed 60 240 60 300 10 20) "jojutla" 24,
+    print "\n3. When the team starts far from the worst damage\n",
+    show_mission Rs Sites (assumed 60 240 60 300 20 10) "cholula" 14.

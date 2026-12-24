@@ -733,7 +733,18 @@ type choose        lorder P -> agent P -> int -> outcome -> o.
 type choose_after  lorder P -> conduct P -> int -> outcome -> o.
 choose(O, K, N, Out) :- choose_after(O, conduct(K, []), N, Out).
 choose_after(O, C, N, Out) :-
-    C = conduct(K, Done), agent_name(K, Ag), world(K, W0), actions(K, As), desires(K, All),
+    C = conduct(K, Done), problem_of(O, K, Pb, Most, S0), foldl(step(Pb, K), Done, S0, S1),
+    -- the state after what is done already
+    S1 = course_to(W1, Ds1, Ws1, Ps1, Paid1, _), Start = course_to(W1, Ds1, Ws1, Ps1, Paid1, []),
+    empty_map(M0), better(Pb, Start, none, Best0), new_state(Start, M0, M1, _),
+    search(Pb, Most, N, [Start], M1, Best0, best(_, Rev)),
+    rev(Rev, Plan), weigh_after(O, C, Plan, Out).
+
+-- problem_of(O, K, Pb, Most, S): what the search needs to know of the order O and the
+-- agent K, what all its desires are worth, and the course of no action
+type problem_of  lorder P -> agent P -> problem P -> int -> course_to P -> o.
+problem_of(O, K, Pb, Most, course_to(W0, Ds0, [], Ps0, 0, [])) :-
+    agent_name(K, Ag), world(K, W0), actions(K, As), desires(K, All),
     findall(G\ sigma D\ sigma F\ sigma V\ (member(desire(D, F, active, V), All), G = goal(D, F, V)), Gs),
     findall(B\ sigma I\ sigma Co\ sigma X\ (act_ban_on(O, Ag, W0, X), X = ban(I, _, _), cost_of(O, I, Co), B = pr(X, Co)), Bs),
     solutions(A\ sigma I\ sigma G\ sigma Es\ sigma Co\ sigma Ls\
@@ -745,13 +756,7 @@ choose_after(O, C, N, Out) :-
     (if (some(X\ sigma F\ state_form(X, _, F), Ns)) then OnStates = yes else OnStates = no),
     Pb = problem(O, Ag, As, Gs, Bs, Watched, Rs, OnStates),
     foldl(G\ S0\ S\ sigma V\ (G = goal(_, _, V), S is S0 + V), Gs, 0, Most),
-    -- the state after what is done already
-    findall(R\ member(rule("", R), Rs), Ps0), reached_by(Gs, W0, [], Ds0),
-    foldl(step(Pb, K), Done, course_to(W0, Ds0, [], Ps0, 0, []), S1),
-    S1 = course_to(W1, Ds1, Ws1, Ps1, Paid1, _), Start = course_to(W1, Ds1, Ws1, Ps1, Paid1, []),
-    empty_map(M0), better(Pb, Start, none, Best0), new_state(Start, M0, M1, _),
-    search(Pb, Most, N, [Start], M1, Best0, best(_, Rev)),
-    rev(Rev, Plan), weigh_after(O, C, Plan, Out).
+    findall(R\ member(rule("", R), Rs), Ps0), reached_by(Gs, W0, [], Ds0).
 
 -- goal(Desire, Formula, Worth); running(Modality, Action, StepsLeft, Cost): a pending
 -- instance (-1 steps: to the end); rule(After, Instance): the instance made by the

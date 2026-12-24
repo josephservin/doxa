@@ -18,8 +18,9 @@ always on the same data.
 
 ## The norms
 
-`puebla2017.doxa` plans with two. How many actions they allow and what breaking
-them costs are assumptions: neither source gives a number.
+`puebla2017.doxa` plans with two. How much time they allow and what breaking them
+costs are assumptions, as are the hours to assess a town and to rescue in it: neither
+source gives a number. The program prints what it assumes.
 
 - *Help at once*: "la primera autoridad que tome conocimiento de ésta, deberá
   proceder a la inmediata prestación de ayuda" (Ley General de Protección Civil,

@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (210), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (6) |
+| Tests | done: `doxac/tests/run.sh` (211), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (6) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
 | The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | A headquarters for the earthquake: a Go web application (Tailwind) that runs the compiled program with a JSON trace and replays the missions (messages, plan, goals, norms with deadlines, beliefs, sanctions) | done (2026-12-22): [case_study/earthquake/hq/](case_study/earthquake/hq/), §10 of the case document |
@@ -74,13 +74,8 @@ The previous version of Doxa is archived in
      [case_study/earthquake/data/](case_study/earthquake/data/README.md) (sources
      and limits there), read and checked by `puebla2017.doxa`. The data has
      no number of people trapped or injured, nor beds.
-     The planner runs on it (2026-12-23): one team, three towns, nine actions, the
-     hospitals that were not closed, and two norms that pull apart: help at once
-     (Ley General de Protección Civil, art. 21) and assess the whole area first
-     (INSARAG). With the time limits assumed, one team cannot comply with both, and
-     their costs decide which one it breaks. Plans that complete the same three
-     towns take from 3 h 55 min to 10 h 44 min on the road, which the planner does
-     not see, because an action counts one whatever it lasts. So step 3 comes next.
+     Two norms that pull apart: help at once (Ley General de Protección Civil,
+     art. 21) and assess the whole area first (INSARAG).
 
   Next:
   2. A planner that scales: a first step done (2026-12-23), in Doxa: `choose` and
@@ -95,9 +90,22 @@ The previous version of Doxa is archived in
      0.7 s, and no proof of the optimum after 20 s. So clingo does not remove the
      limit, and Doxa does not depend on it. Enough for three towns; for dozens of
      sites, plan each town by itself or accept a good plan without proof;
-  3. actions that last and crews that work at the same time;
-  4. quantities (people trapped, litres of water), which real norms need, and
-     travel times.
+  3. Actions that take time, for one team: done (2026-12-23), module `schedules`
+     (`choose_schedule`), after the definitions of Shams et al. Checked against all
+     schedules, made one by one, on 20,000 random problems
+     (`doxac/tests/schedules_test.doxa` runs 600). `puebla2017.doxa` plans with it,
+     with the times of travel. Found: with the times assumed, one team in Jojutla
+     needs 19 h for the three towns, and cannot comply with both norms. When the
+     survey weighs more than help, Jojutla, the worst hit, is rescued last, 17 h
+     after the start: for the planner a rescue is worth the same at any time. Next:
+     - a worth that falls with time (the case for it is the line above);
+     - several teams at the same time. Actions then overlap, and must not conflict
+       (their Definition 6); to start each action when another ends is not enough
+       to find the best plan, since it may pay to assess later, when a team is free
+       to help within the deadline;
+     - planning again in the middle of the mission, as `choose_after` does, and
+       durations in the syntax of actions (`lasting 60`);
+  4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
   reader in Doxa (`doxac/tests/csv_doxa.doxa`, argument `bench`) against the
   one in C++. Plain and mixed fields now take about as long as in C++ (490 to

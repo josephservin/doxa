@@ -19,38 +19,72 @@ San Andrés y San Pedro Cholula: 127861 people, 39 structures seen damaged (conf
    14 min   12 km  HOSPITAL GENERAL DR EDUARDO VAZQUEZ N
    18 min   14 km  HR/HAE PUEBLA, PUE.
 
-The mission of one team: for each town, assess it, rescue, take the injured to hospital
-  jojutla  worth 1102, to HGZMF 5 ZACATEPEC
-  atzala   worth   91, to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
-  cholula  worth   39, to HOSPITAL GENERAL DE CHOLULA
+The mission of one team: in each town, assess it, rescue, take the injured to hospital
+Assumed: 1 h to assess a town, 4 h to rescue in it; help is due within 1 h of the
+assessment, and every town is to be assessed within 5 h (each counts when it starts)
+  jojutla  worth 1102,  8 min to HGZMF 5 ZACATEPEC
+  atzala   worth   91, 21 min to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+  cholula  worth   39, 10 min to HOSPITAL GENERAL DE CHOLULA
 
-With less time than the mission needs (help late costs 20, a town surveyed late 10)
-  3 actions, help 20, survey 10: utility 1082
-      assess jojutla, rescue jojutla, transfer jojutla
-      completes jojutla; breaks survey atzala, survey cholula; 0 h 16 min of driving
-  5 actions, help 20, survey 10: utility 1092
-      assess jojutla, rescue jojutla, assess atzala, transfer jojutla, rescue atzala
-      completes jojutla; breaks survey cholula; 4 h 22 min of driving
-  6 actions, help 20, survey 10: utility 1183
-      assess jojutla, rescue jojutla, assess atzala, transfer jojutla, rescue atzala, transfer atzala
-      completes jojutla, atzala; breaks survey cholula; 5 h 03 min of driving
-  7 actions, help 20, survey 10: utility 1183
-      assess jojutla, rescue jojutla, assess atzala, transfer jojutla, rescue atzala, transfer atzala
-      completes jojutla, atzala; breaks survey cholula; 5 h 03 min of driving
-  9 actions, help 20, survey 10: utility 1222
-      assess jojutla, rescue jojutla, assess atzala, transfer jojutla, rescue atzala, transfer atzala, assess cholula, rescue cholula, transfer cholula
-      completes jojutla, atzala, cholula; breaks survey cholula; 6 h 39 min of driving
+1. More and more time
 
-With 9 actions, when the norms weigh otherwise
-  9 actions, help 10, survey 20: utility 1222
-      assess jojutla, assess atzala, assess cholula, rescue atzala, rescue cholula, rescue jojutla, transfer jojutla, transfer atzala, transfer cholula
-      completes jojutla, atzala, cholula; breaks help jojutla; 10 h 44 min of driving
-  9 actions, help 0, survey 0: utility 1232
-      assess jojutla, rescue jojutla, transfer jojutla, assess atzala, rescue atzala, transfer atzala, assess cholula, rescue cholula, transfer cholula
-      completes jojutla, atzala, cholula; breaks survey atzala, survey cholula; 3 h 55 min of driving
-  9 actions, help 2000, survey 10: utility 1222
-      assess jojutla, rescue jojutla, assess atzala, transfer jojutla, rescue atzala, transfer atzala, assess cholula, rescue cholula, transfer cholula
-      completes jojutla, atzala, cholula; breaks survey cholula; 6 h 39 min of driving
-  9 actions, help 10, survey 2000: utility 1222
-      assess jojutla, assess atzala, assess cholula, rescue atzala, rescue cholula, rescue jojutla, transfer jojutla, transfer atzala, transfer cholula
-      completes jojutla, atzala, cholula; breaks help jojutla; 10 h 44 min of driving
+  from jojutla, 6 hours; late help costs 20, a late survey 10
+     0:00 -  1:00  assess jojutla
+     1:00 -  5:00  rescue jojutla
+     5:00 -  5:16  transfer jojutla
+    completes jojutla; breaks survey atzala, survey cholula; utility 1082
+
+  from jojutla, 14 hours; late help costs 20, a late survey 10
+     0:00 -  1:00  assess jojutla
+     1:00 -  5:00  rescue jojutla
+     5:00 -  5:16  transfer jojutla
+     5:16 -  6:37  drive to atzala from jojutla
+     6:37 -  7:37  assess atzala
+     7:37 - 11:37  rescue atzala
+    11:37 - 12:19  transfer atzala
+    completes jojutla, atzala; breaks survey atzala, survey cholula; utility 1173
+
+  from jojutla, 24 hours; late help costs 20, a late survey 10
+     0:00 -  1:00  assess jojutla
+     1:00 -  5:00  rescue jojutla
+     5:00 -  5:16  transfer jojutla
+     5:16 -  6:37  drive to atzala from jojutla
+     6:37 -  7:37  assess atzala
+     7:37 - 11:37  rescue atzala
+    11:37 - 12:19  transfer atzala
+    12:19 - 13:36  drive to cholula from atzala
+    13:36 - 14:36  assess cholula
+    14:36 - 18:36  rescue cholula
+    18:36 - 18:56  transfer cholula
+    completes jojutla, atzala, cholula; breaks survey atzala, survey cholula; utility 1212
+
+2. When the survey weighs more than help
+
+  from jojutla, 24 hours; late help costs 10, a late survey 20
+     0:00 -  1:00  assess jojutla
+     1:00 -  2:21  drive to atzala from jojutla
+     2:21 -  3:21  assess atzala
+     3:21 -  4:38  drive to cholula from atzala
+     4:38 -  5:38  assess cholula
+     5:38 -  9:38  rescue cholula
+     9:38 -  9:58  transfer cholula
+     9:58 - 11:14  drive to atzala from cholula
+    11:14 - 15:14  rescue atzala
+    15:14 - 15:56  transfer atzala
+    15:56 - 17:19  drive to jojutla from atzala
+    17:19 - 21:19  rescue jojutla
+    21:19 - 21:35  transfer jojutla
+    completes jojutla, atzala, cholula; breaks help atzala, help jojutla; utility 1212
+
+3. When the team starts far from the worst damage
+
+  from cholula, 14 hours; late help costs 20, a late survey 10
+     0:00 -  1:16  drive to atzala from cholula
+     1:16 -  2:16  assess atzala
+     2:16 -  6:16  rescue atzala
+     6:16 -  6:58  transfer atzala
+     6:58 -  8:21  drive to jojutla from atzala
+     8:21 -  9:21  assess jojutla
+     9:21 - 13:21  rescue jojutla
+    13:21 - 13:37  transfer jojutla
+    completes jojutla, atzala; breaks survey cholula, survey jojutla; utility 1173

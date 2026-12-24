@@ -1,0 +1,165 @@
+-- schedules: plans whose actions take time.
+--
+-- After Shams, De Vos, Padget & Vasconcelos (2017), Definitions 2 to 16, for an agent
+-- that does one thing at a time. An action lasts some units of time (minutes, say):
+-- its conditions must hold when it starts, and its effects come when it ends. The
+-- norms with a deadline (kelsen) count the same units, no longer actions:
+--   norm help obliges team does rescue within 60 after assess.
+-- gives an instance each time assess ends, at a time E; the rescue is obliged to
+-- start at a time from E on and before E + 60 (their Eq. 8, 10, 12 and 14). A norm
+-- without `after` has the instance of E = 0; without `within`, it has no end.
+-- When every action lasts 1, this is how choose (kelsen) counts.
+--   The agent may wait. The period ends with the plan: an obligation still pending
+-- is broken, as for weigh.
+module schedules.
+accumulate kelsen, agents, lists, maps.
+
+-- slot(Start, End, Action)
+kind slot ::= slot int int string.
+-- schedule(Slots, Reached, Broken, Utility): as outcome, with the times
+kind schedule ::= schedule (list slot) (list string) (list (pair string int)) int.
+
+-- lasts(Durations, Action, D): how long the action lasts; 1 if Durations does not say
+type lasts  list (pair string int) -> string -> int -> o.
+lasts(Ls, A, D) :- (if (memb(pr(A, D0), Ls)) then D = D0 else D = 1).
+
+-- ---------------------------------------------------------------------------
+-- Judging a schedule, by the definitions
+
+-- instances_at(O, Ag, W, Slots, Is): the instances of the norms with a deadline, for
+-- the agent Ag that believed W at the beginning. Those not complied with are
+-- violated: the period ends with the schedule
+type instances_at  lorder P -> string -> list (belief P) -> list slot -> list instance -> o.
+instances_at(O, Ag, W, Slots, Is) :-
+    norms_of(O, Ns),
+    findall(I\ sigma X\ sigma Id\ sigma M\ sigma C\ sigma A\ sigma L\ sigma From\ sigma Until\ sigma S\ sigma Began\
+                (member(X, Ns), X = norm(Id, _, _, M, timed(C, A, L), _, _), prevailing(O, Ag, W, X),
+                 (C = "", From = 0 ; not(C = ""), sigma B\ member(slot(B, From, C), Slots)),
+                 (if (L = 0) then Until = to_the_end else (U is From + L, Until = due_at(U))),
+                 (if (sigma B\ sigma E\ (member(slot(B, E, A), Slots), B >= From,
+                                         (Until = to_the_end ; Until = due_at(U1), B < U1)))
+                  then Began = yes else Began = no),
+                 S = (if (M = obliged, Began = yes ; M = forbidden, Began = no) then complied else violated),
+                 I = instance(Id, M, A, From, Until, S)),
+            Is).
+
+-- weigh_slots(O, K, Slots, Out): what the schedule reaches, what it breaks, and its
+-- utility: the worth of what it reaches less the cost of what it breaks
+type weigh_slots  lorder P -> agent P -> list slot -> schedule -> o.
+weigh_slots(O, K, Slots, schedule(Slots, Rs, Bs, U)) :-
+    map(S\ A\ sigma B\ sigma E\ S = slot(B, E, A), Slots, Plan),
+    agent_name(K, Ag), world(K, W), reached(K, Plan, Rs), instances_at(O, Ag, W, Slots, Is),
+    -- the norms without a deadline do not depend on the times
+    O = lorder(Ns, Ps, Ls, Bas), filter(X\ not(sigma T\ (X = norm(_, _, _, _, T, _, _), T = timed(_, _, _))), Ns, Ns0),
+    delicts(lorder(Ns0, Ps, Ls, Bas), conduct(K, Plan), Ds0),
+    findall(I\ member(instance(I, _, _, _, _, violated), Is), Vs),
+    append(Ds0, Vs, All), solutions(I\ member(I, All), Ids),
+    map(I\ B\ sigma Xs\ sigma T\ (filter(J\ J = I, All, Xs), length(Xs, T), B = pr(I, T)), Ids, Bs),
+    foldl(D\ G0\ G\ sigma V\ (worth_of(K, D, V), G is G0 + V), Rs, 0, Gain),
+    foldl(B\ L0\ L\ sigma I\ sigma T\ sigma C\ (B = pr(I, T), cost_of(O, I, C), L is L0 + C * T), Bs, 0, Loss),
+    U is Gain - Loss.
+
+-- ---------------------------------------------------------------------------
+-- Choosing a schedule
+
+-- choose_schedule(O, K, Durations, H, Out): the best schedule that ends at H or before: of
+-- those that reach a desire, one with the greatest utility; of these, one that ends
+-- first, and with the fewest actions. Durations are pairs of an action and the time it
+-- lasts, > 0 (1 if it is not there). Fails if no desire can be reached.
+--
+-- The search is that of choose (kelsen), in order of time: the state of a course has
+-- the time left to each pending instance. The agent waits only while a prohibition
+-- that will end is pending, one unit at a time: only then can waiting be of use,
+-- since what is obliged is never helped by being late. So the unit should be as large
+-- as the durations allow.
+type choose_schedule  lorder P -> agent P -> list (pair string int) -> int -> schedule -> o.
+choose_schedule(O, K, Lasts, H, Out) :-
+    problem_of(O, K, Pb, Most, Start),
+    Pb = problem(_, _, As, _, _, _, _, _),
+    map(A\ X\ sigma N\ sigma D\ sigma Pre\ sigma Post\ (A = action(N, Pre, Post), lasts(Lasts, N, D), D > 0, X = task(A, D)), As, Ts),
+    empty_map(Seen), explore(Pb, Most, Ts, H, heap(0, 0, timed_course(Start, []), leaf, leaf), Seen, nothing, found(_, Rev)),
+    rev(Rev, Slots), weigh_slots(O, K, Slots, Out).
+
+kind task P ::= task (action P) int.
+-- timed_course(Course, Slots): the slots from the last to the first
+kind timed_course P ::= timed_course (course_to P) (list slot).
+-- the best found: its utility and its slots, from the last
+kind found ::= nothing | found int (list slot).
+
+-- explore(Pb, Most, Tasks, H, Heap, Seen, F0, F): the courses still to look at are in the
+-- heap, by the time they end. (Loops over all the states: see turned in kelsen on the
+-- if-then-else and the `once`.)
+type explore  problem P -> int -> list (task P) -> int -> heap (timed_course P) -> map (state P) int -> found -> found -> o.
+explore(Pb, Most, Ts, H, Q0, Seen0, F0, F) :-
+    ( Q0 = heap(T, N, X, L, R) ->
+        once((
+            X = timed_course(S, Slots), S = course_to(_, _, _, Ps, Paid, _), melt(L, R, Q1),
+            ( (F0 = found(U, _), Most - Paid =< U) -> Q = Q1, Seen = Seen0, F1 = F0
+            ; new_state(S, Seen0, Seen, IsNew),
+              ( IsNew = no -> Q = Q1, F1 = F0
+              ; better_slots(Pb, S, Slots, F0, F1), begin_each(Pb, Ts, H, T, N, X, Q1, Q2),
+                (if (T < H, some(P\ sigma A\ sigma M\ sigma Co\ (P = running(forbidden, A, M, Co), M > 0), Ps)) then
+                    (wait(S, S1), T1 is T + 1, melt(heap(T1, N, timed_course(S1, Slots), leaf, leaf), Q2, Q))
+                 else Q = Q2) ) ) )),
+        explore(Pb, Most, Ts, H, Q, Seen, F1, F)
+    ; F = F0 ).
+
+type better_slots  problem P -> course_to P -> list slot -> found -> found -> o.
+better_slots(Pb, S, Slots, F0, F) :-
+    S = course_to(_, Ds, _, _, _, _),
+    ( Ds = [] -> F = F0
+    ; utility_of(Pb, S, U), (F0 = found(U0, _), U =< U0 -> F = F0 ; F = found(U, Slots)) ).
+
+-- begin_each(Pb, Tasks, H, T, N, X, Q0, Q): each task that can start at the time T, after the
+-- N of the course X, and end by H
+type begin_each  problem P -> list (task P) -> int -> int -> int -> timed_course P ->
+                 heap (timed_course P) -> heap (timed_course P) -> o.
+begin_each(Pb, Ts0, H, T, N, X, Q0, Q) :-
+    ( Ts0 = [task(Act, D) | Ts] ->
+        X = timed_course(S, Slots), S = course_to(W, _, _, _, _, _), Act = action(A, Pre, _), E is T + D,
+        ( E =< H, sat_s(W, Pre) ->
+            once(do_task(Pb, Act, D, S, S1)), N1 is N + 1,
+            melt(heap(E, N1, timed_course(S1, [slot(T, E, A) | Slots]), leaf, leaf), Q0, Q1)
+        ; Q1 = Q0 ),
+        begin_each(Pb, Ts, H, T, N, X, Q1, Q)
+    ; Q = Q0 ).
+
+-- do_task(Pb, Act, D, S, S1): the action starts, which some instances oblige or forbid;
+-- the time D goes by; and it ends, with its effects and the instances it makes
+type do_task  problem P -> action P -> int -> course_to P -> course_to P -> o.
+do_task(problem(_, _, _, Gs, _, Watched, Rs, _), Act, D, course_to(W, Ds, Ws, Ps, Paid, Rev),
+        course_to(W1, Ds1, Ws1, Ps3, Paid2, Rev)) :-
+    Act = action(A, _, _), after(W, Act, W1), reached_by(Gs, W1, Ds, Ds1),
+    (if (memb(A, Watched)) then sort_unique([A | Ws], Ws1) else Ws1 = Ws),
+    started(A, Ps, Paid, Ps1, Paid1), elapsed(D, Ps1, Paid1, Ps2, Paid2),
+    findall(R\ member(rule(A, R), Rs), New), append(New, Ps2, Ps3).
+
+-- wait(S, S1): one unit of time goes by
+type wait  course_to P -> course_to P -> o.
+wait(course_to(W, Ds, Ws, Ps, Paid, Rev), course_to(W, Ds, Ws, Ps1, Paid1, Rev)) :- elapsed(1, Ps, Paid, Ps1, Paid1).
+
+-- started(A, Ps, Paid, Ps1, Paid1): the pending instances when A starts, and what has been
+-- paid; elapsed(D, ...): when the time D goes by
+type started  string -> list running -> int -> list running -> int -> o.
+type elapsed  int -> list running -> int -> list running -> int -> o.
+started(_, [], Paid, [], Paid).
+started(A, [running(M, B, L, Co) | Ps], Paid0, Ps1, Paid) :-
+    started(A, Ps, Paid0, Ps0, Paid1),
+    ( A = B -> Ps1 = Ps0, (if (M = forbidden) then Paid is Paid1 + Co else Paid = Paid1)
+    ; Ps1 = [running(M, B, L, Co) | Ps0], Paid = Paid1 ).
+elapsed(_, [], Paid, [], Paid).
+elapsed(D, [running(M, B, L, Co) | Ps], Paid0, Ps1, Paid) :-
+    elapsed(D, Ps, Paid0, Ps0, Paid1),
+    ( L = -1 -> Ps1 = [running(M, B, L, Co) | Ps0], Paid = Paid1
+    ; L =< D -> Ps1 = Ps0, (if (M = obliged) then Paid is Paid1 + Co else Paid = Paid1)
+    ; L1 is L - D, Ps1 = [running(M, B, L1, Co) | Ps0], Paid = Paid1 ).
+
+-- A heap (a skew heap): heap(Time, Actions, X, Left, Right), the least first
+kind heap A ::= leaf | heap int int A (heap A) (heap A).
+type melt  heap A -> heap A -> heap A -> o.
+melt(P, Q, R) :-
+    ( P = leaf -> R = Q
+    ; Q = leaf -> R = P
+    ; P = heap(T1, N1, X1, L1, R1), Q = heap(T2, N2, X2, L2, R2),
+      ( (T1 < T2 ; T1 = T2, N1 =< N2) -> melt(R1, Q, M), R = heap(T1, N1, X1, M, L1)
+      ; melt(R2, P, M), R = heap(T2, N2, X2, M, L2) ) ).
