@@ -1257,6 +1257,103 @@ cmd_lint(Files) :-
     ( Warns = 0 -> print("    0 warnings\n")
     ; printf("    %d warning(s)\n", [i(Warns)]), halt(1) ).
 
+-- ---------------------------------------------------------------------------
+-- Interactive REPL (edoxa repl [file.edoxa])
+
+type repl_is_decl  string -> o.
+repl_is_decl(Line) :-
+    T = trim(Line),
+    ( starts_with("kind ", T)
+    ; starts_with("type ", T)
+    ; starts_with("func ", T)
+    ; starts_with("mode ", T)
+    ; starts_with("foreign ", T)
+    ; starts_with("agent ", T)
+    ; starts_with("template ", T)
+    ; starts_with("system ", T)
+    ; starts_with("model ", T) ).
+
+type repl_strip_dot  string -> string -> o.
+repl_strip_dot(S, Out) :-
+    T = trim(S), Len = size(T),
+    ( Len > 0, byte_at(T, Len - 1, 46) -> Out = trim(substring(T, 0, Len - 1))
+    ; Out = T ).
+
+type repl_ensure_dot  string -> string -> o.
+repl_ensure_dot(S, Out) :-
+    T = trim(S), Len = size(T),
+    ( Len > 0, byte_at(T, Len - 1, 46) -> Out = T ; Out = T ^ "." ).
+
+type repl_run_query  string -> list string -> list string -> string -> o.
+repl_run_query(Edoxac, Mods, Decls, RawQuery) :-
+    repl_strip_dot(RawQuery, Query),
+    ( Query = "" -> true
+    ; TmpDir = "/tmp/edoxa-repl",
+      mkdir_p(TmpDir),
+      SrcP = path_join(TmpDir, "repl_query.edoxa"),
+      BinP = path_join(TmpDir, "repl_query"),
+      ( Mods = [] -> AccLine = "" ; AccLine = "accumulate " ^ join(", ", Mods) ^ ".\n" ),
+      rev(Decls, RDecls),
+      ( RDecls = [] -> DeclBlock = "" ; DeclBlock = join("\n", RDecls) ^ "\n" ),
+      Code = "module repl_query.\n" ^ AccLine ^ DeclBlock ^ "\ntype main o.\nmain :- (" ^ Query ^ ").\n",
+      write_file(SrcP, Code),
+      run_cmd(Edoxac, [SrcP, "-o", BinP], CCode, COut),
+      ( CCode = 0 ->
+          run_cmd(BinP, [], RCode, ROut),
+          ( not(ROut = "") -> print(ROut) ; true ),
+          ( RCode = 0 -> print("yes.\n") ; print("no.\n") )
+      ; print(COut) ) ).
+
+type repl_loop  string -> list string -> list string -> o.
+repl_loop(Edoxac, Mods, Decls) :-
+    print("?- "),
+    ( read_line(Raw) ->
+        Line = trim(Raw),
+        ( Line = "" -> repl_loop(Edoxac, Mods, Decls)
+        ; ( Line = ":q" ; Line = ":quit" ) -> true
+        ; ( Line = ":h" ; Line = ":help" ) ->
+            print("  :use <mod>    accumulate a library/module\n"),
+            print("  :clear        clear session definitions\n"),
+            print("  :show         print session definitions\n"),
+            print("  :quit         exit the REPL\n"),
+            print("  <decl>.       add a kind/type/func/mode/agent definition\n"),
+            print("  [?-] <goal>.  compile and run a goal\n"),
+            repl_loop(Edoxac, Mods, Decls)
+        ; Line = ":clear" ->
+            print("cleared.\n"),
+            repl_loop(Edoxac, ["lists"], [])
+        ; Line = ":show" ->
+            rev(Decls, RDecls),
+            ( RDecls = [] -> print("(no definitions)\n") ; print(join("\n", RDecls) ^ "\n") ),
+            repl_loop(Edoxac, Mods, Decls)
+        ; starts_with(":use ", Line) ->
+            M0 = trim(drop_prefix(":use ", Line)),
+            repl_strip_dot(M0, M),
+            ( memb(M, Mods) -> Mods1 = Mods ; append(Mods, [M], Mods1) ),
+            printf("loaded %s.\n", [s(M)]),
+            repl_loop(Edoxac, Mods1, Decls)
+        ; repl_is_decl(Line) ->
+            repl_ensure_dot(Line, D),
+            repl_loop(Edoxac, Mods, [D | Decls])
+        ; starts_with("?- ", Line) ->
+            Q = drop_prefix("?- ", Line),
+            repl_run_query(Edoxac, Mods, Decls, Q),
+            repl_loop(Edoxac, Mods, Decls)
+        ; repl_run_query(Edoxac, Mods, Decls, Line),
+          repl_loop(Edoxac, Mods, Decls) )
+    ; print("\n") ).
+
+type cmd_repl  list string -> o.
+cmd_repl(Args) :-
+    find_edoxac(Edoxac),
+    print("Edoxa interactive REPL (:help for commands, :quit to exit)\n"),
+    ( Args = [File | _], file_exists(File), read_file(File, Text) ->
+        printf("loaded %s.\n", [s(File)]),
+        filter(L\ (not(trim(L) = ""), not(starts_with("module ", trim(L)))), lines_of(Text), Flt),
+        rev(Flt, RDecls),
+        repl_loop(Edoxac, ["lists"], RDecls)
+    ; repl_loop(Edoxac, ["lists"], []) ).
+
 type usage  o.
 usage :-
     print("usage: edoxa <command> [args]\n"),
@@ -1272,7 +1369,8 @@ usage :-
     print("  tree                 print the resolved dependency tree\n"),
     print("  fmt [files...]       format Edoxa source files\n"),
     print("  lint [files...]      lint Edoxa source files\n"),
-    print("  doc [out.md]         generate Markdown API documentation\n").
+    print("  doc [out.md]         generate Markdown API documentation\n"),
+    print("  repl [file.edoxa]    start an interactive ?- REPL\n").
 
 type main  o.
 main :-
@@ -1294,4 +1392,5 @@ main :-
     ; Args = ["fmt" | R]    -> cmd_fmt(R)
     ; Args = ["lint" | R]   -> cmd_lint(R)
     ; Args = ["doc" | R]    -> cmd_doc(R)
+    ; Args = ["repl" | R]   -> cmd_repl(R)
     ; usage, halt(2) ).

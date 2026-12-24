@@ -205,18 +205,18 @@ The previous version of Edoxa is archived in
     could give each clause a table of its slots, as it does for LLDB;
   - *Done (2026-12-24):* stop at a line (`b ports.edoxa:15`) as well as at a
     predicate (`edoxac/runtime/tools.cpp`, `vscode-edoxa/dap.js`);
-  - the place of each call in `--trace` too, behind an option, since it makes
-    the lines longer;
+  - *Done (2026-12-24):* the place of each call in `--trace` too, behind an
+    option (`--trace-loc` in `edoxac/runtime/tools.cpp`);
   - replace the Python of `edoxa_lldb.py` (show terms with a C++ function of the
     runtime, called from LLDB commands), for crashes in the runtime;
   - *Done (2026-12-24):* a Debug Adapter Protocol server on top of `--debug-json`,
     for VS Code (`vscode-edoxa/dap.js`, `vscode-edoxa/test/dap.js`).
 - **From the LLVM toolkit, not yet used** (noted 2026-12-23):
-  - a JIT (LLVM's ORC): an interactive prompt that compiles and runs a query at
-    once, as `?-` does in Prolog. Needs the LLVM context, builder and module,
-    now global variables of the compiler (`edoxac/src/codegen/codegen.h`), to
-    become an object made for each query; the same change would let modules be
-    compiled in parallel;
+  - *Done (2026-12-24):* interactive `?-` REPL via `edoxa repl [file.edoxa]`
+    (compile-and-run loop in `edoxac/tools/edoxa_cli.edoxa`, supporting `:use`,
+    `:show`, `:clear`, `:quit`, and session declarations). Full LLVM ORC JIT
+    still needs the global context/builder/module in
+    `edoxac/src/codegen/codegen.h` refactored into a per-query object;
   - compiling for the machine that builds the program (its CPU, as
     `-march=native`) instead of a generic one: a small gain for programs that
     are not moved to another machine, behind an option.

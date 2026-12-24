@@ -36,7 +36,7 @@ bool TraceSilent = false; // only the profiler is on: nothing is reported
 static edoxaTraceInfo **Infos = nullptr;
 static int32_t NumInfos = 0;
 static std::vector<bool> Reported;
-static bool TraceProgram = false, TraceAll = false, TraceAny = false;
+static bool TraceProgram = false, TraceAll = false, TraceAny = false, TraceLoc = false;
 static std::string TraceNames;
 static std::atomic<uint64_t> CallCounter{0};
 static std::atomic<uint64_t> *Calls = nullptr; // of each predicate, with --profile
@@ -90,6 +90,8 @@ bool traceOption(const std::string &option) {
   }
   if (option == "--trace") {
     TraceProgram = true;
+  } else if (option == "--trace-loc") {
+    TraceProgram = TraceLoc = true;
   } else if (option == "--trace-all") {
     TraceAll = true;
   } else if (option.rfind("--trace=", 0) == 0) {
@@ -200,7 +202,7 @@ static void report(const char *port, const TraceBox *b) {
     debugPrompt(port, b);
     return;
   }
-  std::string line = stop ? placedLine(port, b) : traceLine(port, b);
+  std::string line = (stop || TraceLoc) ? placedLine(port, b) : traceLine(port, b);
   fwrite(line.data(), 1, line.size(), stderr);
   if (stop) {
     debugPrompt(port, b);
