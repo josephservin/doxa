@@ -1,0 +1,86 @@
+-- The earthquake of 19 September 2017 (M7.1, Puebla and Morelos): the scenario
+-- on real data, read from the CSV files of data/ (their sources: data/README.md).
+--
+-- This is the first step of the simulation (PLAN.md): it reads the data into
+-- terms, checks that the files agree with each other, and shows the scenario.
+-- Nothing is planned yet.
+--
+--   puebla2017 [folder of the data]      (default: data)
+module puebla2017.
+accumulate lists, csv.
+
+-- town Id Name Population: of the 2010 census, the last one before the earthquake
+kind town ::= town string string int.
+-- hospital Clues Name Level: a public general hospital open that day
+kind hospital ::= hospital string string int.
+-- road From To Metres Seconds: from a town to a town or a hospital
+kind road ::= road string string int int.
+-- damaged Town Confidence: a structure that looks damaged from a satellite
+kind damaged ::= damaged string string.
+
+-- load Dir File Read Xs: each record of the file, read with Read. A record that
+-- cannot be read stops the program: a scenario with holes is worse than none.
+type load  string -> string -> (list (pair string string) -> A -> o) -> list A -> o.
+load Dir File Read Xs :-
+    F = Dir ^ "/" ^ File,
+    ( read_csv F Rows -> csv_records Rows Recs, map (read_record F Read) Recs Xs
+    ; io_error E, printf "cannot read %s: %s\n" [s F, s E], halt 1, Xs = [] ).
+
+type read_record  string -> (list (pair string string) -> A -> o) -> list (pair string string) -> A -> o.
+read_record F Read R X :-
+    ( once (Read R Y) -> X = Y
+    ; printf "%s: a bad record: %s\n" [s F, s (term_to_string R)], halt 1, fail ).
+
+type int_field  string -> list (pair string string) -> int -> o.
+int_field N R I :- csv_field N R V, string_to_int V I.
+
+type a_town      list (pair string string) -> town -> o.
+type a_hospital  list (pair string string) -> hospital -> o.
+type a_road      list (pair string string) -> road -> o.
+type a_damaged   list (pair string string) -> damaged -> o.
+a_town R (town T N P) :- csv_field "town" R T, csv_field "name" R N, int_field "population_2010" R P.
+a_hospital R (hospital C N L) :- csv_field "clues" R C, csv_field "name" R N, int_field "level" R L.
+a_road R (road A B M S) :-
+    csv_field "from" R A, csv_field "to" R B, int_field "metres" R M, int_field "seconds" R S.
+a_damaged R (damaged T C) :- csv_field "town" R T, csv_field "confidence" R C.
+
+-- unknown Towns Hospitals Roads Damage Us: the places named by the roads and the
+-- damage that are not in the files of towns and hospitals, and the towns
+-- without a road to some hospital
+type unknown  list town -> list hospital -> list road -> list damaged -> list string -> o.
+unknown Ts Hs Rs Ds Us :-
+    findall (T\ sigma N\ sigma P\ member (town T N P) Ts) TIds,
+    findall (C\ sigma N\ sigma L\ member (hospital C N L) Hs) HIds,
+    solutions (U\ ( sigma B\ sigma M\ sigma S\ (member (road U B M S) Rs, not (member U TIds))
+                  ; sigma A\ sigma M\ sigma S\ (member (road A U M S) Rs, not (member U TIds), not (member U HIds))
+                  ; sigma C\ (member (damaged U C) Ds, not (member U TIds))
+                  ; sigma T\ sigma C\ (member T TIds, member C HIds,
+                      not (sigma M\ sigma S\ member (road T C M S) Rs), U = T ^ " to " ^ C) )) Us.
+
+type show_town  list hospital -> list road -> list damaged -> town -> o.
+show_town Hs Rs Ds (town T N P) :-
+    findall (C\ member (damaged T C) Ds) Cs, length Cs K,
+    solutions (C\ member C Cs) Kinds,
+    printf "\n%s: %d people, %d structures seen damaged (confidence: %s)\n" [s N, i P, i K, s (join ", " Kinds)],
+    -- the hospitals by time of travel
+    solutions (X\ sigma C\ sigma H\ sigma L\ sigma M\ sigma S\
+        (member (hospital C H L) Hs, member (road T C M S) Rs, X = pr S (pr M H))) Near,
+    forall (member I [1, 2, 3, 4])
+        ( nth I Near (pr S (pr M H)) -> printf "  %3d min %4d km  %s\n" [i ((S + 30) div 60), i ((M + 500) div 1000), s H]
+        ; true ).
+
+main :-
+    program_args Args,
+    ( Args = [Dir | _] -> true ; Dir = "data" ),
+    load Dir "quake.csv" (R\ X\ (csv_field "magnitude" R M, csv_field "time_utc" R W, csv_field "place" R P,
+                                  X = format "M%s, %s, %s" [s M, s W, s P])) Quakes,
+    load Dir "towns.csv" a_town Ts,
+    load Dir "hospitals.csv" a_hospital Hs,
+    load Dir "roads.csv" a_road Rs,
+    load Dir "damage.csv" a_damaged Ds,
+    unknown Ts Hs Rs Ds Us,
+    ( Us = [] -> true ; printf "the files do not agree on: %s\n" [s (join ", " Us)], halt 1 ),
+    length Ts NT, length Hs NH, length Rs NR, length Ds ND,
+    printf "%s\n%d towns, %d hospitals, %d roads, %d damaged structures\n"
+        [s (join "; " Quakes), i NT, i NH, i NR, i ND],
+    forall (member T Ts) (show_town Hs Rs Ds T).

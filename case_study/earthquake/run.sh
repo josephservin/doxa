@@ -9,7 +9,9 @@
 #                          are scheduled (8 workers, short quanta)
 #                       4. that the trace for the headquarters (hq/) is the same
 #                          under both schedules
-#   ./run.sh --update   rewrite expected/earthquake.out
+#                       5. the scenario on the data of 2017 (puebla2017.doxa),
+#                          and that data which do not agree are refused
+#   ./run.sh --update   rewrite the files of expected/
 set -u
 cd "$(dirname "$0")" || exit 2
 DOXAC=../../doxac/build/doxac
@@ -44,6 +46,22 @@ check schedule expected/earthquake.out "$OUT/earthquake-schedule.out"
 EARTHQUAKE_TRACE="$OUT/trace.jsonl" "$OUT/earthquake" > /dev/null 2>&1
 EARTHQUAKE_TRACE="$OUT/trace-schedule.jsonl" "$OUT/earthquake" --workers 8 --quantum 50 > /dev/null 2>&1
 check trace "$OUT/trace.jsonl" "$OUT/trace-schedule.jsonl"
+
+# The earthquake of 19 September 2017: the scenario read from data/
+"$DOXAC" puebla2017.doxa -o "$OUT/puebla2017" || exit 1
+"$OUT/puebla2017" data > "$OUT/puebla2017.out" 2>&1
+[ "${1:-}" = "--update" ] && cp "$OUT/puebla2017.out" expected/puebla2017.out
+check puebla2017 expected/puebla2017.out "$OUT/puebla2017.out"
+
+# ... and refused when the files do not agree, or a number is not a number
+mkdir -p "$OUT/bad"
+cp data/*.csv "$OUT/bad/"
+grep -v '^atzala' data/towns.csv > "$OUT/bad/towns.csv"
+{ "$OUT/puebla2017" "$OUT/bad"; echo "exit $?"
+  sed 's/,18867,/,many,/' data/towns.csv > "$OUT/bad/towns.csv"
+  "$OUT/puebla2017" "$OUT/bad"; echo "exit $?"; } > "$OUT/refused.out" 2>&1
+[ "${1:-}" = "--update" ] && cp "$OUT/refused.out" expected/refused.out
+check refused expected/refused.out "$OUT/refused.out"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

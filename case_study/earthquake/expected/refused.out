@@ -1,0 +1,4 @@
+the files do not agree on: atzala
+exit 1
+build/bad/towns.csv: a bad record: [pr "town" "jojutla", pr "name" "Jojutla", pr "inegi" "170120001", pr "lon" "-99.181044", pr "lat" "18.616566", pr "population_2010" "many", pr "population_2020" "17777"]
+exit 1
