@@ -118,12 +118,19 @@ The previous version of Doxa is archived in
      now, what is under way, and news that change facts (roads and hospitals are facts in
      `puebla2017.doxa`). Checked against all the ways to go on, on 700 random problems
      with news and delays; without news, planning again at any time loses nothing.
+     Headquarters and teams as agents: done (2026-12-23), `field2017.doxa` (the scenario is
+     shared with `puebla2017.doxa` in `mission2017.doxa`). Each knows only what it has seen
+     or been told; the same events are carried out with headquarters told at once, by radio,
+     and without radio. What closes, and when, are arguments. Found: when both roads
+     out of Jojutla close at 1:00, with the radio all three towns are helped by 13:50; without
+     it Cholula never is, because the team that could go does not know that it is needed.
+     Checked on 66 cases that to be told at once is never worse than to find out.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
      - to break off an action under way (a team on a road that closes), which
        `choose_again` does not do;
-     - teams and headquarters as agents that tell each other the news, so that who knows
-       what, and when, matters; now all know everything at once;
+     - in `field2017.doxa`: messages that take time or get lost; a radio that comes back,
+       after which what each knows has to be put together; news that are not true;
      - durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV

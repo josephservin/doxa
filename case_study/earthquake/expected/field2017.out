@@ -1,0 +1,143 @@
+The mission of two teams, in the field. What happens at 4:00 (invented):
+  the road from jojutla to cholula is closed
+  the road from cholula to jojutla is closed
+  the hospital is evacuated: HGZMF 5 ZACATEPEC
+
+1. As planned: nothing happens
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:20  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 assess cholula
+     8:00  team 1 rescue cholula
+    12:00  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 12:20; 0 in vain; breaks survey cholula; utility 1151.72
+
+2. Headquarters are told at once
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     4:00  hq     is told: the road from jojutla to cholula is closed; the road from cholula to jojutla is closed; the hospital is evacuated: HGZMF 5 ZACATEPEC
+     4:00  hq     plans again, and gives new orders
+     5:00  team 1 transfer jojutla to HC PUENTE DE IXTLA DR. FERNANDO R. VIZCARRA
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:10  team 2 drive to cholula from atzala
+     8:30  team 2 assess cholula
+     9:30  team 2 rescue cholula
+    13:30  team 2 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 13:50; 0 in vain; breaks survey cholula; utility 1144.92
+
+3. By radio: who finds it out tells headquarters
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:10  team 1 finds out: the hospital is evacuated: HGZMF 5 ZACATEPEC
+     5:10  hq     plans again, and gives new orders
+     5:20  team 1 transfer jojutla to HC PUENTE DE IXTLA DR. FERNANDO R. VIZCARRA
+     6:10  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 finds out: the road from jojutla to cholula is closed
+     7:00  hq     plans again, and gives new orders
+     7:10  team 2 drive to cholula from atzala
+     8:30  team 2 assess cholula
+     9:30  team 2 rescue cholula
+    13:30  team 2 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 13:50; 2 in vain; breaks survey cholula; utility 1141.25
+
+4. No radio: who finds it out plans again alone
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:10  team 1 finds out: the hospital is evacuated: HGZMF 5 ZACATEPEC
+     5:10  team 1 plans again, alone
+     5:20  team 1 transfer jojutla to HC PUENTE DE IXTLA DR. FERNANDO R. VIZCARRA
+     6:10  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 finds out: the road from jojutla to cholula is closed
+     7:00  team 1 plans again, alone
+     7:50  team 1 drive to atzala from jojutla
+     9:15  team 1 drive to cholula from atzala
+    10:35  team 1 assess cholula
+    11:35  team 1 rescue cholula
+    15:35  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 15:55; 2 in vain; breaks survey cholula; utility 1139.45
+The mission of two teams, in the field. What happens at 1:00 (invented):
+  the road from jojutla to atzala is closed
+  the road from atzala to jojutla is closed
+  the road from jojutla to cholula is closed
+  the road from cholula to jojutla is closed
+
+1. As planned: nothing happens
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:20  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 assess cholula
+     8:00  team 1 rescue cholula
+    12:00  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 12:20; 0 in vain; breaks survey cholula; utility 1151.72
+
+2. Headquarters are told at once
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  hq     is told: the road from jojutla to atzala is closed; the road from atzala to jojutla is closed; the road from jojutla to cholula is closed; the road from cholula to jojutla is closed
+     1:00  hq     plans again, and gives new orders
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:10  team 2 drive to cholula from atzala
+     8:30  team 2 assess cholula
+     9:30  team 2 rescue cholula
+    13:30  team 2 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 13:50; 0 in vain; breaks survey cholula; utility 1150.43
+
+3. By radio: who finds it out tells headquarters
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:20  team 1 drive to cholula from jojutla
+     6:10  team 1 finds out: the road from jojutla to cholula is closed
+     6:10  hq     plans again, and gives new orders
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:10  team 2 drive to cholula from atzala
+     8:30  team 2 assess cholula
+     9:30  team 2 rescue cholula
+    13:30  team 2 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 13:50; 1 in vain; breaks survey cholula; utility 1150.43
+
+4. No radio: who finds it out plans again alone
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:20  team 1 drive to cholula from jojutla
+     6:10  team 1 finds out: the road from jojutla to cholula is closed
+     6:10  team 1 plans again, alone
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 drive to atzala from jojutla
+     7:40  team 1 finds out: the road from jojutla to atzala is closed
+     7:40  team 1 plans again, alone
+    completes jojutla, atzala; ends at 8:25; 2 in vain; breaks survey cholula; utility 1117.69

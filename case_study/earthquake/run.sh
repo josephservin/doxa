@@ -11,6 +11,9 @@
 #                          under both schedules
 #                       5. the scenario on the data of 2017 (puebla2017.doxa),
 #                          and that data which do not agree are refused
+#                       6. headquarters and teams as agents (field2017.doxa),
+#                          under both schedules; and that to be told at once is
+#                          never worse than to find out, whatever closes
 #   ./run.sh --update   rewrite the files of expected/
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -62,6 +65,29 @@ grep -v '^atzala' data/towns.csv > "$OUT/bad/towns.csv"
   "$OUT/puebla2017" "$OUT/bad"; echo "exit $?"; } > "$OUT/refused.out" 2>&1
 [ "${1:-}" = "--update" ] && cp "$OUT/refused.out" expected/refused.out
 check refused expected/refused.out "$OUT/refused.out"
+
+# Headquarters and teams as agents: the case of the program, and one in which only the
+# radio saves a town
+"$DOXAC" field2017.doxa -o "$OUT/field2017" || exit 1
+"$OUT/field2017" data > "$OUT/field2017-a.out" 2>&1 &
+"$OUT/field2017" data 60 jojutla-atzala,jojutla-cholula > "$OUT/field2017-b.out" 2>&1 &
+"$OUT/field2017" data --workers 8 --quantum 50 > "$OUT/field2017-schedule.out" 2>&1 &
+i=0
+for what in "0 jojutla-atzala" "0 ZACATEPEC,IXTLA" "180 IZUCAR" "310 jojutla-cholula" "0 jojutla-atzala,atzala-cholula"; do
+  i=$((i + 1))
+  "$OUT/field2017" data ${what%% *} "${what#* }" > "$OUT/field2017-$i.out" 2>&1 &
+done
+wait
+cat "$OUT/field2017-a.out" "$OUT/field2017-b.out" > "$OUT/field2017.out"
+[ "${1:-}" = "--update" ] && cp "$OUT/field2017.out" expected/field2017.out
+check field2017 expected/field2017.out "$OUT/field2017.out"
+check field-schedule "$OUT/field2017-a.out" "$OUT/field2017-schedule.out"
+# the four utilities of each run: as planned, told at once, by radio, no radio
+for i in a b 1 2 3 4 5; do
+  sed -n 's/.*utility \([-0-9.]*\)$/\1/p' "$OUT/field2017-$i.out" | tr '\n' ' ' |
+    awk -v r="$i" '{ if (NF != 4 || $2 > $1 || $3 > $2 || $4 > $2) print "run " r ": " $0 } END { if (NR == 0) print "run " r ": nothing" }'
+done > "$OUT/told.out"
+check told "$OUT/none.out" "$OUT/told.out"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

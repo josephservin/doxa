@@ -1,0 +1,226 @@
+-- The earthquake of 19 September 2017, in the field: headquarters and two teams as agents
+-- that carry out the mission of mission2017.doxa, when a road closes and a hospital
+-- is evacuated that nobody expected (both invented, to show it).
+--
+-- Each agent is a process with an inbox, and knows only what it has seen or been told. What
+-- is the case is known to one process alone, the land: it has the clock and the radio, and
+-- the agents act through it. An agent that relies on something that is not so finds
+-- it out half way, and comes back with nothing done.
+--   The same mission is carried out four times:
+--     as planned     nothing happens
+--     told at once   headquarters know what happens when it happens
+--     by radio       who finds it out tells headquarters, which plan again and give new orders
+--     no radio       after the first orders nobody hears of the others: who finds something
+--                    out plans again alone, taking it that the others do as they were ordered
+--
+--   field2017 [folder of the data [minute [what]]]
+--     (default: data 240 jojutla-cholula,ZACATEPEC: when, and what closes: roads, both
+--     ways, and hospitals, by a part of the name)
+module field2017.
+accumulate lists, kelsen, schedules, mission2017.
+
+-- ===========================================================================
+-- What is said
+
+kind radio ::= at_once | by_radio | no_radio.
+
+-- what an agent hears from the land
+kind tidings ::= start                                     -- to headquarters: make a plan
+             | orders (list job) (list (news fact))      -- the plan, and what headquarters know
+             | finds string (news fact)                  -- a team has found out something: its trip is in vain
+             | happened (list (news fact))               -- (told at once)
+             | blocked (news fact)                       -- what you rely on is not so
+             | ended                                     -- your action has ended
+             | woken                                     -- it is the time you asked for
+             | over.
+-- what an agent asks of the land; each with the time it is, as an answer to listen
+kind call ::= act string string                          -- Team, Action: begin it now
+            | say string tidings                           -- to that agent, by radio
+            | wake string int                            -- Agent, Time
+            | listen.                                    -- nothing more to do until I hear something
+-- heard Now Event
+kind heard ::= heard int tidings.
+
+-- What everybody knows of the mission: the order, the agent whose plan it is, the teams with
+-- their actions, how long these last, how the worth falls, when it ends
+kind setup ::= setup (lorder fact) (agent fact) (list (team fact)) (list (pair string int)) (list fades) int.
+
+-- A trip in vain takes its time and has no effect. It is in the teams for the sake of
+-- their history: its condition never holds, so nobody plans it
+func in_vain  string.
+in_vain = "in vain".
+
+-- ===========================================================================
+-- The land
+--
+-- One agent acts at a time: the land gives it an event, and does what it asks until it
+-- listens. Then it goes on to the next event. So the run is the same however the
+-- processes are scheduled.
+
+-- coming Time Rank Number To Event: Rank: first what happens, then what is said, then the rest
+kind coming ::= coming int int int string tidings.
+-- land_state Now Number Queue Log
+kind land_state ::= land_state int int (list coming) (list job).
+
+type land  setup -> radio -> list (news fact) -> list (pair string (channel heard)) -> channel call -> channel (list job) -> land_state -> o.
+land Up Radio Truth Boxes Calls Done (land_state Now I Q Log) :-
+    ( Q = [coming T _ _ To Ev | Q1] ->
+        once (member (pr To Box) Boxes), Box ! heard T Ev,
+        serve Up Radio Truth Calls (land_state T I Q1 Log) St, land Up Radio Truth Boxes Calls Done St
+    ; forall (member (pr _ Box) Boxes) (Box ! heard Now over), Done ! Log ).
+
+-- serve ... St St1: what the agent that has just heard something asks for, until it listens
+type serve    setup -> radio -> list (news fact) -> channel call -> land_state -> land_state -> o.
+type fulfil   setup -> radio -> list (news fact) -> call -> land_state -> land_state -> o.
+type enter    int -> int -> string -> tidings -> land_state -> land_state -> o.
+serve Up Radio Truth Calls St0 St :-
+    Calls ? C, ( C = listen -> St = St0 ; once (fulfil Up Radio Truth C St0 St1), serve Up Radio Truth Calls St1 St ).
+enter T Rank To Ev (land_state Now I Q Log) (land_state Now I1 Q1 Log) :- I1 is I + 1, sort [coming T Rank I To Ev | Q] Q1.
+
+fulfil _ _ _ (wake M T) St0 St :- enter T 2 M woken St0 St.
+fulfil _ Radio _ (say M Ev) St0 St :-
+    St0 = land_state Now _ _ _,
+    -- the first orders are given before anybody leaves
+    ( (Radio = no_radio, Now > 0) -> St = St0 ; enter Now 1 M Ev St0 St ).
+fulfil (setup _ K Ts Lasts _ _) _ Truth (act M A) St0 St :-
+    St0 = land_state Now I Q Log, world K W, lasts Lasts A D, E is Now + D, act_of Ts M A (action _ Pre _),
+    -- what is the case now
+    filter (X\ sigma T\ sigma N\ sigma P\ (X = news T N P, T =< Now)) Truth Xs,
+    filter (J\ sigma N\ sigma B\ sigma F\ sigma C\ (J = job N B F C, F =< Now)) Log Js, states_of Ts W Xs Js Ws, rev Ws (pr _ V :: _),
+    ( once (member (cond P X) Pre, not (sat_s V [cond P X])) ->
+        X1 is 0.0 - X, Half is Now + D div 2, Log1 = [job M Now E in_vain | Log],
+        enter Half 0 M (blocked (news Half (says P X1) [effect P X1])) (land_state Now I Q Log1) St1
+    ; St1 = land_state Now I Q [job M Now E A | Log] ),
+    enter E 2 M ended St1 St.
+
+-- says P X: how one says that P is the case (X > 0) or is not
+func says  fact -> real -> string.
+says P X = N :-
+    ( P = open A B, X < 0.0 -> N = "the road from " ^ A ^ " to " ^ B ^ " is closed"
+    ; P = working H, X < 0.0 -> N = "the hospital is evacuated: " ^ H
+    ; P = assessed T, X > 0.0 -> N = T ^ " has been assessed already"
+    ; P = rescued T, X > 0.0 -> N = T ^ " has been rescued already"
+    ; P = in_hospital T, X > 0.0 -> N = "the injured of " ^ T ^ " are in hospital already"
+    ; N = (if X < 0.0 then "it is not so: " else "it is so: ") ^ term_to_string P ).
+
+-- ===========================================================================
+-- To plan again, from what one knows
+
+-- replan Up Me Now Jobs News Jobs1: what was to start before Now has happened as planned, for all
+-- one knows. Headquarters ("hq") plan for all; a team that is alone, only for itself: the others
+-- will do what they were ordered, so that is taken as done, and only it may do more
+type replan  setup -> string -> int -> list job -> list (news fact) -> list job -> o.
+replan (setup O K Ts Lasts Fs H) Me Now Js Xs Js1 :-
+    filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B < Now)) Js Past,
+    ( Me = "hq" -> Ts1 = Ts, Xs1 = Xs, Rest = []
+    ; filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B >= Now, not (M = Me))) Js Rest,
+      findall (E\ sigma M\ sigma B\ sigma F\ sigma A\ sigma Pre\ sigma Post\ (member (job M B F A) Rest, act_of Ts M A (action _ Pre Post), member E Post)) Es,
+      append Xs [news Now "the others do as they were ordered" Es] Xs1,
+      map (T\ T1\ sigma M\ sigma As\ sigma Bs\ (T = team M As,
+              (if M = Me then T1 = T
+               else (map (A\ B\ sigma N\ sigma Pre\ sigma Post\ (A = action N Pre Post, B = action N (cond never 1.0 :: Pre) Post)) As Bs, T1 = team M Bs)))) Ts Ts1 ),
+    ( choose_again O K Ts1 Lasts Fs H (history Now Past Xs1) (joint Js2 _ _ _) -> append Js2 Rest Js1
+    ; append Past Rest Js1 ).
+
+-- vain M Now Jobs Jobs1: the job of M under way at the time Now is in vain
+type vain  string -> int -> list job -> list job -> o.
+vain M Now Js Js1 :-
+    map (J\ J1\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job N B E A, (if (N = M, B < Now, E > Now) then J1 = job N B E in_vain else J1 = J))) Js Js1.
+
+type tell_time  int -> string -> string -> o.
+tell_time Now Who What :- printf "    %5s  %-6s %s\n" [s (clock (Now * 5)), s Who, s What].
+
+type news_names  list (news fact) -> string -> o.
+news_names Xs S :- map (X\ N\ sigma T\ sigma P\ X = news T N P) Xs Ns, S = join "; " Ns.
+
+-- ===========================================================================
+-- Headquarters: hq ... Jobs News: the plan in force, and what is known
+
+type hq         setup -> channel heard -> channel call -> list job -> list (news fact) -> o.
+type give       setup -> channel call -> list job -> list (news fact) -> o.
+type plan_anew  setup -> int -> channel call -> list job -> list (news fact) -> list job -> o.
+hq Up In Land Js Xs :-
+    In ? heard Now Ev,
+    ( Ev = over -> true
+    ; ( Ev = start -> Up = setup O K Ts Lasts Fs H, choose_teams O K Ts Lasts Fs H (joint Js1 _ _ _), Xs1 = Xs, give Up Land Js1 Xs1
+      ; Ev = happened News -> news_names News Said, tell_time Now "hq" ("is told: " ^ Said),
+          append Xs News Xs1, plan_anew Up Now Land Js Xs1 Js1
+      ; Ev = finds M X -> append Xs [X] Xs1, vain M Now Js Js0, plan_anew Up Now Land Js0 Xs1 Js1
+      ; Js1 = Js, Xs1 = Xs ),
+      Land ! listen, hq Up In Land Js1 Xs1 ).
+plan_anew Up Now Land Js Xs Js1 :- once (replan Up "hq" Now Js Xs Js1), tell_time Now "hq" "plans again, and gives new orders", give Up Land Js1 Xs.
+give (setup _ _ Ts _ _ _) Land Js Xs :- forall (member (team M _) Ts) (Land ! say M (orders Js Xs)).
+
+-- ===========================================================================
+-- A team: Jobs is the plan as it knows it, News what it knows; Busy whether it is doing something
+
+type crew  setup -> radio -> string -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
+crew Up Radio Me In Land Js Xs Busy :-
+    In ? heard Now Ev,
+    ( Ev = over -> true
+    ; ( Ev = orders Js1 Xs1 -> Busy0 = Busy
+      ; Ev = blocked X -> X = news _ Said _, Busy0 = Busy, vain Me Now Js Js0, append Xs [X] Xs1,
+          tell_time Now Me ("finds out: " ^ Said),
+          ( Radio = no_radio -> once (replan Up Me Now Js0 Xs1 Js1), tell_time Now Me "plans again, alone"
+          ; Land ! say "hq" (finds Me X), Js1 = Js0 )
+      ; Js1 = Js, Xs1 = Xs, Busy0 = (if Ev = ended then no else Busy) ),
+      ( Busy0 = yes -> Busy1 = yes
+      -- there may be other orders in the same moment: first hear them all
+      ; Ev = orders _ _ -> Land ! wake Me Now, Busy1 = no
+      ; next_job Me Now Land Js1 Busy1 ),
+      Land ! listen, crew Up Radio Me In Land Js1 Xs1 Busy1 ).
+
+-- next_job Me Now Land Jobs Busy: begins the next job of the plan, if it is time
+type next_job  string -> int -> channel call -> list job -> yes_no -> o.
+next_job Me Now Land Js Busy :-
+    findall (X\ sigma B\ sigma E\ sigma A\ (member (job Me B E A) Js, B >= Now, X = pr B A)) Xs, sort Xs Ys,
+    ( Ys = [pr B A | _] -> ( B = Now -> Land ! act Me A, tell_time Now Me A, Busy = yes ; Land ! wake Me B, Busy = no )
+    ; Busy = no ).
+
+-- ===========================================================================
+-- The mission, carried out
+
+type carry_out  setup -> string -> radio -> list (news fact) -> o.
+carry_out Up Title Radio Truth :-
+    printf "\n%s\n" [s Title],
+    Up = setup O K Ts _ Fs _, map (T\ M\ sigma As\ T = team M As) Ts Ms, new_channel Calls, new_channel Done,
+    map (M\ X\ sigma C\ (new_channel C, X = pr M C)) ("hq" :: Ms) Boxes,
+    forall (member (pr M C) Boxes) (if M = "hq" then spawn (hq Up C Calls nil nil) else spawn (crew Up Radio M C Calls nil nil no)),
+    Q0 = [coming 0 0 0 "hq" start],
+    ( (Radio = at_once, Truth = (news T _ _ :: _)) -> Q = [coming 0 0 0 "hq" start, coming T 0 1 "hq" (happened Truth)] ; Q = Q0 ),
+    spawn (land Up Radio Truth Boxes Calls Done (land_state 0 2 Q nil)), Done ? Log,
+    -- what it was worth, as it really went
+    map (J\ X\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, X = pr B J)) Log Ps, sort Ps SPs, map (X\ J\ sigma B\ X = pr B J) SPs Js,
+    filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, not (A = in_vain))) Js Useful, length Js N, length Useful N1, Vain is N - N1,
+    weigh_history O K Ts Fs Truth Js (joint _ Rd Bs U), map (X\ Y\ sigma I\ X = pr Y I) Bs Broken,
+    foldl (J\ E0\ E1\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, E1 is max E0 E)) Js 0 End,
+    printf "    completes %s; ends at %s; %d in vain; breaks %s; utility %d.%02d\n"
+        [s (join ", " Rd), s (clock (End * 5)), i Vain, s (if Broken = nil then "nothing" else join ", " Broken), i (U div 100), i (U mod 100)].
+
+-- closes K What Ps: the facts of the scenario that end: a road, or the hospitals with What in the name
+type closes  agent fact -> string -> list fact -> o.
+closes K What Ps :-
+    world K W,
+    ( split "-" What = [A, B], member (belief (open A B) _) W -> Ps = [open A B, open B A]
+    ; findall (P\ sigma H\ sigma C\ (P = working H, member (belief P C) W, not (split What H = [_]))) Hs, Hs = _ :: _ -> Ps = Hs
+    ; printf "no such road or hospital in the scenario: %s\n" [s What], halt 1, Ps = nil ).
+
+main :-
+    program_args Args, ( Args = [Dir | _] -> true ; Dir = "data" ),
+    load Dir "towns.csv" a_town Towns, load Dir "hospitals.csv" a_hospital Hs, load Dir "roads.csv" a_road Rs,
+    load Dir "damage.csv" a_damaged Ds, load Dir "closures.csv" (R\ C\ csv_field "clues" R C) Cl,
+    map (site_of Hs Rs Ds Cl) Towns Sites,
+    -- units of 5 minutes, 24 hours
+    planned 5 Rs Sites (assumed 60 240 60 300 20 10) as_survival [pr "1" "jojutla", pr "2" "jojutla"] O K Ts0 Lasts Fs,
+    map (T\ T1\ sigma M\ sigma As\ (T = team M As, T1 = team ("team " ^ M) (action in_vain [cond never 1.0] nil :: As))) Ts0 Ts,
+    -- where the teams are is said with their names
+    Up = setup O K Ts Lasts Fs 288, ( Args = [_, A1 | _], string_to_int A1 A2 -> Minute = A2 ; Minute = 240 ), At is Minute div 5,
+    ( Args = [_, _, What | _] -> true ; What = "jojutla-cholula,ZACATEPEC" ),
+    split "," What = Whats, map (closes K) Whats Fss, foldl (X\ L0\ L\ append L0 X L) Fss nil Facts,
+    map (P\ X\ X = news At (says P (-1.0)) [effect P (-1.0)]) Facts Truth,
+    printf "The mission of two teams, in the field. What happens at %s (invented):\n" [s (clock Minute)],
+    forall (member (news _ Said _) Truth) (printf "  %s\n" [s Said]),
+    carry_out Up "1. As planned: nothing happens" by_radio nil,
+    carry_out Up "2. Headquarters are told at once" at_once Truth,
+    carry_out Up "3. By radio: who finds it out tells headquarters" by_radio Truth,
+    carry_out Up "4. No radio: who finds it out plans again alone" no_radio Truth.
