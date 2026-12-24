@@ -19,7 +19,7 @@ San Andrés y San Pedro Cholula: 127861 people, 39 structures seen damaged (conf
    14 min   12 km  HOSPITAL GENERAL DR EDUARDO VAZQUEZ N
    18 min   14 km  HR/HAE PUEBLA, PUE.
 
-The mission of one team: in each town, assess it, rescue, take the injured to hospital
+The mission: in each town, assess it, rescue, take the injured to hospital
 Assumed: 1 h to assess a town, 4 h to rescue in it; help is due within 1 h of the
 assessment, and every town is to be assessed within 5 h (each counts when it starts)
   jojutla  worth 1102,  8 min to HGZMF 5 ZACATEPEC
@@ -122,3 +122,39 @@ assessment, and every town is to be assessed within 5 h (each counts when it sta
     16:14 - 20:14  rescue cholula
     20:14 - 20:34  transfer cholula
     completes jojutla, atzala, cholula; breaks survey atzala, survey cholula; utility 1107
+
+5. Two teams that start in Jojutla, planned by half hours (what an action lasts is
+   rounded up): when help weighs more, then when the survey does
+
+  from jojutla and jojutla, 24 hours; late help costs 20, a late survey 10
+    team 1
+     0:00 -  1:30  drive to atzala from jojutla
+     1:30 -  2:30  assess atzala
+     2:30 -  6:30  rescue atzala
+     6:30 -  7:30  transfer atzala
+    team 2
+     0:00 -  1:00  assess jojutla
+     1:00 -  5:00  rescue jojutla
+     5:00 -  5:30  transfer jojutla
+     5:30 -  7:30  drive to cholula from jojutla
+     7:30 -  8:30  assess cholula
+     8:30 - 12:30  rescue cholula
+    12:30 - 13:00  transfer cholula
+    completes jojutla, atzala, cholula; breaks survey cholula; utility 1148
+
+  from jojutla and jojutla, 24 hours; late help costs 10, a late survey 20
+    team 1
+     0:00 -  2:00  drive to cholula from jojutla
+     2:00 -  3:00  assess cholula
+     3:00 -  4:30  drive to atzala from cholula
+     4:30 -  5:30  assess atzala
+     5:30 -  9:30  rescue atzala
+     9:30 - 10:30  transfer atzala
+    team 2
+     0:00 -  1:00  assess jojutla
+     1:00 -  5:00  rescue jojutla
+     5:00 -  5:30  transfer jojutla
+     5:30 -  7:30  drive to cholula from jojutla
+     7:30 - 11:30  rescue cholula
+    11:30 - 12:00  transfer cholula
+    completes jojutla, atzala, cholula; breaks help cholula; utility 1146

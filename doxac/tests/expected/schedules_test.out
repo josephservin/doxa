@@ -1,4 +1,5 @@
 600 problems: as good as the best in 256 (2 of them wait), no schedule in 344, different in 0
+60 problems with two teams: as good as the best in 45 (24 with actions that overlap, 4 with one put off), no schedule in 15, different in 0
 The scenario of the paper, by the time 2
   no desire can be reached
 The scenario of the paper, by the time 3
@@ -8,12 +9,16 @@ The scenario of the paper, by the time 13
 The scenario of the paper, by the time 16
   43  [0-1 detect_shock, 1-6 evacuate, 6-9 secure, 9-13 build_shelter, 13-16 get_medicine]  reaches [hospital, camp]  breaks []
 The scenario of the paper, by the time 30
-  43  [0-1 detect_shock, 1-6 evacuate, 6-9 secure, 9-13 build_shelter, 13-16 get_medicine]  reaches [hospital, camp]  breaks []
+  43  [0-3 get_medicine, 3-4 detect_shock, 4-9 evacuate, 9-12 secure, 12-16 build_shelter]  reaches [hospital, camp]  breaks []
 The same by the time 30, when the hospital is worth nothing after the time 6, and half by 3
   30  [0-3 get_medicine, 3-4 detect_shock, 4-9 evacuate, 9-12 secure, 12-16 build_shelter]  reaches [hospital, camp]  breaks []
   18  [0-1 detect_shock, 1-6 evacuate, 6-9 secure, 9-13 build_shelter]  reaches [camp]  breaks []
 The search must not give up a desire that is about to be worth nothing
   15  [0-1 secure, 1-2 build_shelter]  reaches [safe, camp]  breaks []
+Two teams: when an action has to be put off
+  20  [b 0-3 prepare, a 2-3 assess, b 3-4 help]  reaches [one, two]  breaks []
+  20  [b 0-3 prepare, a 2-4 alarm, b 3-4 enter]  reaches [one, two]  breaks []
+  20  [b 0-3 survey, a 1-4 leave]  reaches [one, two]  breaks []
 A norm with a deadline, judged by the start of the action
   15  [0-1 detect_poison, 1-4 get_medicine, 4-5 stop_water]  reaches [hospital]  breaks [n2 x1]
   0  [0-1 detect_poison, 2-3 stop_water]  reaches []  breaks []

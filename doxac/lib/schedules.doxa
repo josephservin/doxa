@@ -1,7 +1,7 @@
 -- schedules: plans whose actions take time.
 --
 -- After Shams, De Vos, Padget & Vasconcelos (2017), Definitions 2 to 16, for an agent
--- that does one thing at a time. An action lasts some units of time (minutes, say):
+-- that does one thing at a time, or for several teams. An action lasts some units of time (minutes, say):
 -- its conditions must hold when it starts, and its effects come when it ends. The
 -- norms with a deadline (kelsen) count the same units, no longer actions:
 --   norm help obliges team does rescue within 60 after assess.
@@ -86,29 +86,70 @@ type weigh_slots   lorder P -> agent P -> list slot -> schedule -> o.
 type weigh_fading  lorder P -> agent P -> list fades -> list slot -> schedule -> o.
 weigh_slots(O, K, Slots, Out) :- weigh_fading(O, K, [], Slots, Out).
 weigh_fading(O, K, Fs, Slots, schedule(Slots, Rs, Bs, U)) :-
+    agent_name(K, Ag), actions(K, As), map(S\ J\ sigma B\ sigma E\ sigma A\ (S = slot(B, E, A), J = job(Ag, B, E, A)), Slots, Js),
+    weigh_teams(O, K, [team(Ag, As)], Fs, Js, joint(_, Rs, Bs, U)).
+
+-- ---------------------------------------------------------------------------
+-- Several teams
+--
+-- team(Name, Actions): it does one thing at a time. The teams carry out the plan of one
+-- agent: the beliefs, the desires and the norms are that agent's, and the teams
+-- share the beliefs (its own actions are not used). An action may have the same name
+-- in several teams, with the conditions and effects it has for each: the norms speak
+-- of the name, whichever team does it.
+-- job(Team, Start, End, Action); joint(Jobs, Reached, Broken, Utility): as schedule
+kind team P ::= team string (list (action P)).
+kind job ::= job string int int string.
+kind joint ::= joint (list job) (list string) (list (pair string int)) int.
+
+-- in_conflict(A, B): the actions may not overlap (their Definition 6): a condition or an
+-- effect of one contradicts a condition or an effect of the other. Two effects on one
+-- fact must give it the same certainty, as the actions may end together. (In Shams
+-- et al. two actions may not start together either, since one agent does them.)
+type in_conflict  action P -> action P -> o.
+type spoils       list (effect P) -> list (cond P) -> o.
+in_conflict(action(_, Pre1, Post1), action(_, Pre2, Post2)) :-
+    once(( member(cond(P, X), Pre1), member(cond(P, Y), Pre2), X * Y < 0.0
+         ; spoils(Post1, Pre2) ; spoils(Post2, Pre1)
+         ; member(effect(P, X), Post1), member(effect(P, Y), Post2), not(X = Y) )).
+spoils(Post, Pre) :- once((member(effect(P, X), Post), member(cond(P, Y), Pre), not(known([belief(P, X)], cond(P, Y))))).
+
+-- states_of(Ts, W, Jobs, Ws): the beliefs W, and those at each time when some jobs end
+-- (their Definition 8), as pairs of the time and the beliefs
+type states_of  list (team P) -> list (belief P) -> list job -> list (pair int (list (belief P))) -> o.
+type states_at  list (team P) -> list (belief P) -> list job -> list int -> list (pair int (list (belief P))) -> o.
+states_of(Ts, W, Js, [pr(0, W) | Ws]) :- solutions(E\ sigma N\ sigma B\ sigma A\ member(job(N, B, E, A), Js), Es), states_at(Ts, W, Js, Es, Ws).
+states_at(_, _, _, [], []).
+states_at(Ts, W, Js, [E | Es], [pr(E, W1) | Ws]) :-
+    findall(X\ sigma N\ sigma B\ sigma A\ (member(job(N, B, E, A), Js), act_of(Ts, N, A, X)), Xs),
+    foldl(X\ V0\ V\ after(V0, X, V), Xs, W, W1), states_at(Ts, W1, Js, Es, Ws).
+
+-- act_of(Teams, N, A, Act): Act is the action named A of the team N
+type act_of  list (team P) -> string -> string -> action P -> o.
+act_of(Ts, N, A, Act) :- once((member(team(N, As), Ts), member(Act, As), Act = action(A, _, _))).
+
+-- weigh_teams(O, K, Teams, Fades, Jobs, Out): what the jobs reach, break, and their utility
+type weigh_teams  lorder P -> agent P -> list (team P) -> list fades -> list job -> joint -> o.
+weigh_teams(O, K, Ts, Fs, Js, joint(Js, Rs, Bs, U)) :-
     check_fades(Fs),
-    map(S\ A\ sigma B\ sigma E\ S = slot(B, E, A), Slots, Plan),
-    agent_name(K, Ag), world(K, W), reached(K, Plan, Rs), instances_at(O, Ag, W, Slots, Is),
-    -- the norms without a deadline do not depend on the times
+    agent_name(K, Ag), world(K, W), desires(K, All), states_of(Ts, W, Js, Ws),
+    -- each desire, with the first time when it holds
+    findall(X\ sigma D\ sigma F\ sigma V\ sigma T\ sigma V1\ (member(desire(D, F, active, V), All), once((member(pr(T, V1), Ws), true_in(V1, F))), X = pr(D, T)),
+            Rts),
+    map(X\ D\ sigma T\ X = pr(D, T), Rts, Rs),
+    map(J\ S\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), S = slot(B, E, A)), Js, Slots), instances_at(O, Ag, W, Slots, Is),
+    -- the norms without a deadline do not depend on the times: they judge what was done
+    -- (from the beliefs of the beginning) and the beliefs at the end
     O = lorder(Ns, Ps, Ls, Bas), filter(X\ not(sigma T\ (X = norm(_, _, _, _, T, _, _), T = timed(_, _, _))), Ns, Ns0),
-    delicts(lorder(Ns0, Ps, Ls, Bas), conduct(K, Plan), Ds0),
+    O0 = lorder(Ns0, Ps, Ls, Bas), map(J\ A\ sigma N\ sigma B\ sigma E\ J = job(N, B, E, A), Js, Done),
+    rev(Ws, [pr(_, W1) | _]), breaches(O0, Ag, W, Done, Ds0), violations(O0, Ag, W1, Ds1),
     findall(I\ member(instance(I, _, _, _, _, violated), Is), Vs),
-    append(Ds0, Vs, All), solutions(I\ member(I, All), Ids),
-    map(I\ B\ sigma Xs\ sigma T\ (filter(J\ J = I, All, Xs), length(Xs, T), B = pr(I, T)), Ids, Bs),
-    foldl(D\ G0\ G\ sigma V\ sigma T\ sigma X\ (worth_of(K, D, V), time_of(K, D, Slots, T), lost_by(Fs, D, V, T, X), G is G0 + V - X),
-          Rs, 0, Gain),
+    append(Ds0, Ds1, Ds01), solutions(I\ member(I, Ds01), Ds2), append(Ds2, Vs, Every), solutions(I\ member(I, Every), Ids),
+    map(I\ B\ sigma Xs\ sigma T\ (filter(J\ J = I, Every, Xs), length(Xs, T), B = pr(I, T)), Ids, Bs),
+    foldl(R\ G0\ G\ sigma D\ sigma V\ sigma T\ sigma X\ (R = pr(D, T), worth_of(K, D, V), lost_by(Fs, D, V, T, X), G is G0 + V - X),
+          Rts, 0, Gain),
     foldl(B\ L0\ L\ sigma I\ sigma T\ sigma C\ (B = pr(I, T), cost_of(O, I, C), L is L0 + C * T), Bs, 0, Loss),
     U is Gain - Loss.
-
--- time_of(K, D, Slots, T): the time when the desire D, which the schedule reaches, is
--- first reached: 0, or the end of an action
-type time_of      agent P -> string -> list slot -> int -> o.
-type first_true   agent P -> formula P -> list (belief P) -> list slot -> int -> int -> o.
-time_of(K, D, Slots, T) :-
-    desires(K, All), once(member(desire(D, F, active, _), All)), world(K, W), first_true(K, F, W, Slots, 0, T).
-first_true(K, F, W, Slots, Now, T) :-
-    ( true_in(W, F) -> T = Now
-    ; Slots = [slot(_, E, A) | Rest], has_action(K, A, Act), after(W, Act, W1), first_true(K, F, W1, Rest, E, T) ).
 
 -- ---------------------------------------------------------------------------
 -- Choosing a schedule
@@ -117,26 +158,56 @@ first_true(K, F, W, Slots, Now, T) :-
 -- those that reach a desire, one with the greatest utility; of these, one that ends
 -- first, and with the fewest actions. Durations are pairs of an action and the time it
 -- lasts, > 0 (1 if it is not there). Fails if no desire can be reached.
+-- choose_fading(O, K, Durations, Fades, H, Out): the same, with desires that fade.
+-- choose_teams(O, K, Teams, Durations, Fades, H, Out): the same, for several teams.
 --
--- The search is that of choose (kelsen), in order of time: the state of a course has
--- the time left to each pending instance. The agent waits only while a prohibition
--- that will end is pending, one unit at a time: only then can waiting be of use,
--- since what is obliged is never helped by being late. So the unit should be as large
--- as the durations allow.
---
--- choose_fading(O, K, Durations, Fades, H, Out): the same, with desires that fade. What a
--- desire has lost when it is reached counts as paid; since nothing rises, a course
--- that was in a state before, having paid no more, still does as well.
+-- The search is that of choose (kelsen), in order of time. The state of a course has the
+-- time left to each pending instance, and to each action under way. What a desire has
+-- lost when it is reached counts as paid; since nothing rises, a course that was in a
+-- state before, having paid no more, still does as well.
+--   When to start an action? Take a best schedule and start each action as early as
+-- possible. What then keeps an action from starting one unit before is
+--   that another ends just then (it needs its effect, or its team, or may not overlap
+--     it, or an obligation begins), or that a prohibition of it does; or
+--   that it would end too early: a deadline counted from its end would pass before what
+--     it obliges to can start, or a prohibition would begin before what it forbids has
+--     started, or it would undo a part of a desire before the rest comes true.
+-- So the time goes from one end to the next. Only when an action of the second sort
+-- (one that may be put off) could start does it go by units, and then only such actions
+-- start between two ends. The coarser the unit, the faster this is.
 type choose_schedule  lorder P -> agent P -> list (pair string int) -> int -> schedule -> o.
 type choose_fading    lorder P -> agent P -> list (pair string int) -> list fades -> int -> schedule -> o.
+type choose_teams     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> joint -> o.
 choose_schedule(O, K, Lasts, H, Out) :- choose_fading(O, K, Lasts, [], H, Out).
-choose_fading(O, K, Lasts, Fs, H, Out) :-
-    check_fades(Fs), problem_of(O, K, Pb, Most, Start0),
-    Start0 = course_to(W0, Ds0, Ws0, Ps0, _, _), Pb = problem(_, _, As, Gs, _, _, _, _),
+choose_fading(O, K, Lasts, Fs, H, schedule(Slots, Rs, Bs, U)) :-
+    agent_name(K, Ag), actions(K, As), choose_teams(O, K, [team(Ag, As)], Lasts, Fs, H, joint(Js, Rs, Bs, U)),
+    map(J\ S\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), S = slot(B, E, A)), Js, Slots).
+choose_teams(O, K, Teams, Lasts, Fs, H, Out) :-
+    check_fades(Fs), problem_of(O, K, Pb, Most, course_to(W0, Ds0, Ws0, Ps0, _, _)), Pb = problem(_, _, _, Gs, _, _, Rs, _),
     faded(Gs, Fs, [], Ds0, 0, 0, Paid0), Start = course_to(W0, Ds0, Ws0, Ps0, Paid0, []),
-    map(A\ X\ sigma N\ sigma D\ sigma Pre\ sigma Post\ (A = action(N, Pre, Post), lasts(Lasts, N, D), D > 0, X = task(A, D)), As, Ts),
-    empty_map(Seen), explore(Pb, Fs, Most, Ts, H, heap(0, 0, timed_course(Start, []), leaf, leaf), Seen, nothing, found(_, Rev)),
-    rev(Rev, Slots), weigh_fading(O, K, Fs, Slots, Out).
+    map(T\ C\ sigma N\ sigma As\ sigma Xs\
+            (T = team(N, As),
+             map(A\ X\ sigma M\ sigma D\ sigma Pre\ sigma Post\ sigma L\
+                     (A = action(M, Pre, Post), lasts(Lasts, M, D), D > 0, (if (put_off(Rs, Gs, A)) then L = yes else L = no),
+                      X = task(A, D, L)), As, Xs),
+             C = crew(N, Xs)), Teams, Cs),
+    empty_map(Seen),
+    explore(Pb, Fs, Most, Cs, H, heap(0, 0, moment(Start, [], yes, []), leaf, leaf), Seen, nothing, found(_, Rev)),
+    rev(Rev, Js), weigh_teams(O, K, Teams, Fs, Js, Out).
+
+-- put_off(Rules, Goals, Act): it may be of use to end the action later than it could be
+type put_off   list rule -> list (goal P) -> action P -> o.
+type undoes    formula P -> effect P -> o.
+put_off(Rs, Gs, action(A, _, Post)) :-
+    once(( member(rule(A, running(M, _, L, _)), Rs), (M = forbidden ; L > 0)
+         ; member(goal(_, F, _), Gs), member(X, Post), undoes(F, X) )).
+-- undoes(F, X): the effect X may make F false (any effect may, for a check)
+undoes(F, X) :-
+    ( F = lit(P, T) -> X = effect(Q, C), Q = P, not(known([belief(P, C)], cond(P, T)))
+    ; F = all_of(Fs) -> some(G\ undoes(G, X), Fs)
+    ; F = any_of(Fs) -> some(G\ undoes(G, X), Fs)
+    ; F = neg(G) -> G1 = dual(G), undoes(G1, X)
+    ; true ).
 
 -- faded(Goals, Fades, Ds0, Ds1, T, Paid0, Paid): what is paid after losing, for each
 -- desire reached at the time T (in Ds1 and not in Ds0), what it has faded
@@ -157,69 +228,110 @@ could_get(problem(_, _, _, Gs, _, _, _, _), Fs, Most, T, course_to(_, Ds, _, _, 
                      (G = goal(D, _, V), (if (memb(D, Ds)) then P = P0 else (lost_by(Fs, D, V, T, X), P is P0 + X))),
                  Gs, Paid, Lost), U is Most - Lost)).
 
-kind task P ::= task (action P) int.
--- timed_course(Course, Slots): the slots from the last to the first
-kind timed_course P ::= timed_course (course_to P) (list slot).
--- the best found: its utility and its slots, from the last
-kind found ::= nothing | found int (list slot).
+-- task(Action, Duration, whether it may be put off); crew(Team, Tasks);
+-- busy(Team, Action, TimeLeft): an action under way
+kind task P ::= task (action P) int yes_no.
+kind crew P ::= crew string (list (task P)).
+kind busy P ::= busy string (action P) int.
+-- moment(Course, UnderWay, Ripe, Jobs): the jobs from the last to start to the first. Ripe:
+-- something has just ended (an action, or a prohibition), so that any action may start
+kind moment P ::= moment (course_to P) (list (busy P)) yes_no (list job).
+-- the best found: its utility and its jobs, from the last
+kind found ::= nothing | found int (list job).
+-- scene(State, UnderWay, Ripe): what can still matter
+kind scene P ::= scene (state P) (list (busy P)) yes_no.
 
--- explore(Pb, Fades, Most, Tasks, H, Heap, Seen, F0, F): the courses still to look at are in the
--- heap, by the time they end. (Loops over all the states: see turned in kelsen on the
+-- explore(Pb, Fades, Most, Crews, H, Heap, Seen, F0, F): the moments still to look at are in the
+-- heap, by their time. (Loops over all the states: see turned in kelsen on the
 -- if-then-else and the `once`.)
-type explore  problem P -> list fades -> int -> list (task P) -> int -> heap (timed_course P) -> map (state P) int -> found -> found -> o.
-explore(Pb, Fs, Most, Ts, H, Q0, Seen0, F0, F) :-
+type explore  problem P -> list fades -> int -> list (crew P) -> int -> heap (moment P) -> map (scene P) int -> found -> found -> o.
+explore(Pb, Fs, Most, Cs, H, Q0, Seen0, F0, F) :-
     ( Q0 = heap(T, N, X, L, R) ->
         once((
-            X = timed_course(S, Slots), S = course_to(_, _, _, Ps, _, _), melt(L, R, Q1),
+            X = moment(S, Bs, Ripe, Js), melt(L, R, Q1),
             ( (F0 = found(U, _), could_get(Pb, Fs, Most, T, S, Up), Up =< U) -> Q = Q1, Seen = Seen0, F1 = F0
-            ; new_state(S, Seen0, Seen, IsNew),
+            ; new_scene(S, Bs, Ripe, Seen0, Seen, IsNew),
               ( IsNew = no -> Q = Q1, F1 = F0
-              ; better_slots(Pb, S, Slots, F0, F1), begin_each(Pb, Fs, Ts, H, T, N, X, Q1, Q2),
-                (if (T < H, some(P\ sigma A\ sigma M\ sigma Co\ (P = running(forbidden, A, M, Co), M > 0), Ps)) then
-                    (wait(S, S1), T1 is T + 1, melt(heap(T1, N, timed_course(S1, Slots), leaf, leaf), Q2, Q))
-                 else Q = Q2) ) ) )),
-        explore(Pb, Fs, Most, Ts, H, Q, Seen, F1, F)
+              ; (if (Bs = []) then better_jobs(Pb, S, Js, F0, F1) else F1 = F0),
+                starts(Cs, H, T, Ripe, S, [choice(S, Bs, N, Js)], Xs), go_on_each(Pb, Fs, Cs, H, T, S, Xs, Q1, Q) ) ) )),
+        explore(Pb, Fs, Most, Cs, H, Q, Seen, F1, F)
     ; F = F0 ).
 
-type better_slots  problem P -> course_to P -> list slot -> found -> found -> o.
-better_slots(Pb, S, Slots, F0, F) :-
+type new_scene  course_to P -> list (busy P) -> yes_no -> map (scene P) int -> map (scene P) int -> yes_no -> o.
+new_scene(course_to(W, Ds, Ws, Ps, Paid, _), Bs, Ripe, Seen, Seen1, IsNew) :-
+    sort(W, SW), sort(Ps, SPs), sort(Bs, SBs), Key = scene(state(SW, Ds, Ws, SPs), SBs, Ripe),
+    ( get_map(Key, Seen, Paid0), Paid0 =< Paid -> Seen1 = Seen, IsNew = no
+    ; put_map(Key, Paid, Seen, Seen1), IsNew = yes ).
+
+type better_jobs  problem P -> course_to P -> list job -> found -> found -> o.
+better_jobs(Pb, S, Js, F0, F) :-
     S = course_to(_, Ds, _, _, _, _),
     ( Ds = [] -> F = F0
-    ; utility_of(Pb, S, U), (F0 = found(U0, _), U =< U0 -> F = F0 ; F = found(U, Slots)) ).
+    ; utility_of(Pb, S, U), (F0 = found(U0, _), U =< U0 -> F = F0 ; F = found(U, Js)) ).
 
--- begin_each(Pb, Fades, Tasks, H, T, N, X, Q0, Q): each task that can start at the time T, after the
--- N of the course X, and end by H
-type begin_each  problem P -> list fades -> list (task P) -> int -> int -> int -> timed_course P ->
-                 heap (timed_course P) -> heap (timed_course P) -> o.
-begin_each(Pb, Fs, Ts0, H, T, N, X, Q0, Q) :-
-    ( Ts0 = [task(Act, D) | Ts] ->
-        X = timed_course(S, Slots), S = course_to(W, _, _, _, _, _), Act = action(A, Pre, _), E is T + D,
-        ( E =< H, sat_s(W, Pre) ->
-            once((do_task(Pb, Act, D, S, S2), fade(Pb, Fs, E, S, S2, S1))), N1 is N + 1,
-            melt(heap(E, N1, timed_course(S1, [slot(T, E, A) | Slots]), leaf, leaf), Q0, Q1)
-        ; Q1 = Q0 ),
-        begin_each(Pb, Fs, Ts, H, T, N, X, Q1, Q)
+-- starts(Crews, H, T, Ripe, S, Xs0, Xs): what the teams may start at the time T, all at once:
+-- each choice, with the actions then under way. A team that is free may also stay so
+kind choice P ::= choice (course_to P) (list (busy P)) int (list job).
+type starts    list (crew P) -> int -> int -> yes_no -> course_to P -> list (choice P) -> list (choice P) -> o.
+type can_start list (busy P) -> string -> action P -> o.
+starts(Cs0, H, T, Ripe, S0, Xs0, Xs) :-
+    ( Cs0 = [crew(N, Ks) | Cs] ->
+        S0 = course_to(W, _, _, _, _, _),
+        filter(K\ sigma A\ sigma Pre\ sigma Post\ sigma D\ sigma L\
+                   (K = task(action(A, Pre, Post), D, L), T + D =< H, (Ripe = yes ; L = yes), sat_s(W, Pre)), Ks, Can),
+        findall(Y\ sigma X\ sigma S\ sigma Bs\ sigma I\ sigma Js\ sigma Act\ sigma A\ sigma Pre\ sigma Post\ sigma D\ sigma L\ sigma E\ sigma S1\ sigma I1\
+                    (member(X, Xs0), X = choice(S, Bs, I, Js), member(task(Act, D, L), Can), can_start(Bs, N, Act),
+                     Act = action(A, Pre, Post), E is T + D, I1 is I + 1, begins(A, S, S1),
+                     Y = choice(S1, [busy(N, Act, D) | Bs], I1, [job(N, T, E, A) | Js])), Ys),
+        append(Xs0, Ys, Xs1), starts(Cs, H, T, Ripe, S0, Xs1, Xs)
+    ; Xs = Xs0 ).
+can_start(Bs, N, Act) :- all(B\ sigma M\ sigma Act1\ sigma D\ (B = busy(M, Act1, D), not(M = N), not(in_conflict(Act, Act1))), Bs).
+
+-- begins(A, S, S1): the action A starts, which some instances oblige or forbid
+type begins  string -> course_to P -> course_to P -> o.
+begins(A, course_to(W, Ds, Ws, Ps, Paid, Rev), course_to(W, Ds, [A | Ws], Ps1, Paid1, Rev)) :- started(A, Ps, Paid, Ps1, Paid1).
+
+-- go_on_each(Pb, Fades, Crews, H, T, S, Xs, Q0, Q): the next moment after each choice
+type go_on_each  problem P -> list fades -> list (crew P) -> int -> int -> course_to P -> list (choice P) -> heap (moment P) -> heap (moment P) -> o.
+go_on_each(Pb, Fs, Cs, H, T, S0, Xs0, Q0, Q) :-
+    ( Xs0 = [choice(S, Bs, N, Js) | Xs] ->
+        once((
+            S = course_to(_, _, _, Ps, _, _), next_end(Bs, Ps, D),
+            ( (D = 0 ; T + D > H) -> Q1 = Q0
+            ; (if (D > 1, could_put_off(Cs, H, T, S, Bs)) then D1 = 1 else D1 = D), T1 is T + D1,
+              (if (D1 = D) then Ripe = yes else Ripe = no),
+              time_goes(Pb, Fs, T1, D1, S, Bs, S1, Bs1), melt(heap(T1, N, moment(S1, Bs1, Ripe, Js), leaf, leaf), Q0, Q1) ) )),
+        go_on_each(Pb, Fs, Cs, H, T, S0, Xs, Q1, Q)
     ; Q = Q0 ).
 
--- fade(Pb, Fades, T, S, S1, S2): S2 is S1, that follows S and ends at T, having paid what
--- the desires it has just reached have lost
-type fade  problem P -> list fades -> int -> course_to P -> course_to P -> course_to P -> o.
-fade(problem(_, _, _, Gs, _, _, _, _), Fs, T, course_to(_, Ds0, _, _, _, _), course_to(W, Ds, Ws, Ps, Paid0, Rev),
-     course_to(W, Ds, Ws, Ps, Paid, Rev)) :- faded(Gs, Fs, Ds0, Ds, T, Paid0, Paid).
+-- next_end(Bs, Ps, D): the time to the next end of an action or of a prohibition; 0 if none
+type next_end  list (busy P) -> list running -> int -> o.
+type sooner    int -> int -> int -> o.
+next_end(Bs, Ps, D) :-
+    foldl(B\ D0\ D1\ sigma N\ sigma A\ sigma L\ (B = busy(N, A, L), sooner(L, D0, D1)), Bs, 0, D2),
+    foldl(P\ D0\ D1\ sigma M\ sigma A\ sigma L\ sigma Co\
+              (P = running(M, A, L, Co), (if (M = forbidden, L > 0) then sooner(L, D0, D1) else D1 = D0)), Ps, D2, D).
+sooner(L, D0, D) :- (if (D0 = 0 ; L < D0) then D = L else D = D0).
 
--- do_task(Pb, Act, D, S, S1): the action starts, which some instances oblige or forbid;
--- the time D goes by; and it ends, with its effects and the instances it makes
-type do_task  problem P -> action P -> int -> course_to P -> course_to P -> o.
-do_task(problem(_, _, _, Gs, _, Watched, Rs, _), Act, D, course_to(W, Ds, Ws, Ps, Paid, Rev),
-        course_to(W1, Ds1, Ws1, Ps3, Paid2, Rev)) :-
-    Act = action(A, _, _), after(W, Act, W1), reached_by(Gs, W1, Ds, Ds1),
-    (if (memb(A, Watched)) then sort_unique([A | Ws], Ws1) else Ws1 = Ws),
-    started(A, Ps, Paid, Ps1, Paid1), elapsed(D, Ps1, Paid1, Ps2, Paid2),
-    findall(R\ member(rule(A, R), Rs), New), append(New, Ps2, Ps3).
+-- could_put_off(Crews, H, T, S, Bs): a free team could start now an action that may be put off
+type could_put_off  list (crew P) -> int -> int -> course_to P -> list (busy P) -> o.
+could_put_off(Cs, H, T, course_to(W, _, _, _, _, _), Bs) :-
+    some(C\ sigma N\ sigma Ks\ (C = crew(N, Ks),
+             some(K\ sigma Act\ sigma A\ sigma Pre\ sigma Post\ sigma D\
+                      (K = task(Act, D, yes), T + D < H, Act = action(A, Pre, Post), sat_s(W, Pre), can_start(Bs, N, Act)), Ks)), Cs).
 
--- wait(S, S1): one unit of time goes by
-type wait  course_to P -> course_to P -> o.
-wait(course_to(W, Ds, Ws, Ps, Paid, Rev), course_to(W, Ds, Ws, Ps1, Paid1, Rev)) :- elapsed(1, Ps, Paid, Ps1, Paid1).
+-- time_goes(Pb, Fades, T, D, S, Bs, S1, Bs1): the time D goes by, until T, no action ending before.
+-- Those that end have their effects, and make their instances
+type time_goes  problem P -> list fades -> int -> int -> course_to P -> list (busy P) -> course_to P -> list (busy P) -> o.
+time_goes(problem(_, _, _, Gs, _, Watched, Rs, _), Fs, T, D, course_to(W, Ds, Ws, Ps, Paid, Rev), Bs,
+          course_to(W1, Ds1, Ws1, Ps2, Paid2, Rev), Bs1) :-
+    elapsed(D, Ps, Paid, Ps1, Paid1),
+    findall(A\ sigma N\ member(busy(N, A, D), Bs), Ends),
+    findall(B\ sigma N\ sigma A\ sigma L\ sigma L1\ (member(busy(N, A, L), Bs), L > D, L1 is L - D, B = busy(N, A, L1)), Bs1),
+    foldl(A\ V0\ V\ after(V0, A, V), Ends, W, W1), (if (Ends = []) then Ds1 = Ds else reached_by(Gs, W1, Ds, Ds1)),
+    filter(A\ memb(A, Watched), Ws, Ws0), sort_unique(Ws0, Ws1),
+    findall(R\ sigma X\ sigma A\ sigma Pre\ sigma Post\ (member(X, Ends), X = action(A, Pre, Post), member(rule(A, R), Rs)), New),
+    append(New, Ps1, Ps2), faded(Gs, Fs, Ds, Ds1, T, Paid1, Paid2).
 
 -- started(A, Ps, Paid, Ps1, Paid1): the pending instances when A starts, and what has been
 -- paid; elapsed(D, ...): when the time D goes by

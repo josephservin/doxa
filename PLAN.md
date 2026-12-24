@@ -90,7 +90,7 @@ The previous version of Doxa is archived in
      0.7 s, and no proof of the optimum after 20 s. So clingo does not remove the
      limit, and Doxa does not depend on it. Enough for three towns; for dozens of
      sites, plan each town by itself or accept a good plan without proof;
-  3. Actions that take time, for one team: done (2026-12-23), module `schedules`
+  3. Actions that take time: done (2026-12-23), module `schedules`
      (`choose_schedule`), after the definitions of Shams et al. Checked against all
      schedules, made one by one, on 20,000 random problems
      (`doxac/tests/schedules_test.doxa` runs 600). `puebla2017.doxa` plans with it,
@@ -101,11 +101,20 @@ The previous version of Doxa is archived in
      weighs more than help, Jojutla, the worst hit, is rescued last, 17 h after the
      start; when it is worth as many as survive (figures of 1990, Philippines:
      data/README.md), Jojutla comes first in every case tried, also for a team that
-     starts in Cholula. Next:
-     - several teams at the same time. Actions then overlap, and must not conflict
-       (their Definition 6); to start each action when another ends is not enough
-       to find the best plan, since it may pay to assess later, when a team is free
-       to help within the deadline;
+     starts in Cholula.
+     Several teams at once: done (2026-12-23), `choose_teams`; one team is now a case of
+     it. Actions of different teams overlap unless they conflict (Definition 6 of Shams et
+     al.), and an action may be put off so that a deadline is still open when a team is
+     free. Checked against all joint schedules, with two teams, on 1,900 random problems, and
+     by a case for each reason to put off. Found: two teams from Jojutla finish the three
+     towns in 13 h instead of 19, and break one norm once instead of twice, whichever weighs
+     more. The limit is the unit of time: 24 h with two teams take 2 s to plan by half hours,
+     13 s by 10 minutes (the same division of the work), and did not end in 80 s by minutes.
+     Next:
+     - a faster search for several teams: a better bound, or trying only the starts that a
+       deadline can call for instead of each unit. If that is not enough, the core of
+       the search in the C++ runtime, with the norms and scenarios still in Doxa;
+     - two teams that work together on one rescue: how much faster is not known;
      - planning again in the middle of the mission, as `choose_after` does, and
        durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
