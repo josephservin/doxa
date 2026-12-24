@@ -1,0 +1,31 @@
+-- Test improved determinism analysis: compound sameInput, nested body test
+-- expansion (K = mkbox A _, A = yes vs A = no), and negated guard exclusion
+-- (is_even X vs not (is_even X)).
+module det_excl_test.
+
+kind tag ::= yes | no.
+kind box ::= mkbox tag int.
+
+type fetch  box -> box -> o.
+fetch (mkbox T N) (mkbox T N).
+
+type classify  tag -> int -> string -> o.
+mode classify (in, in, out) semidet.
+classify T N "yes" :- fetch (mkbox T N) K, K = mkbox A _, A = yes.
+classify T N "no"  :- fetch (mkbox T N) K, K = mkbox A _, A = no.
+
+type is_even  int -> o.
+is_even 0.
+is_even 2.
+
+type parity  int -> string -> o.
+mode parity (in, out) semidet.
+parity X "even" :- is_even X.
+parity X "odd"  :- not (is_even X).
+
+type main o.
+main :-
+    classify yes 1 S1,
+    parity 2 S2,
+    parity 3 S3,
+    printf("%s %s %s\n", [s(S1), s(S2), s(S3)]).

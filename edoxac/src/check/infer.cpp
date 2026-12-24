@@ -721,8 +721,12 @@ public:
   }
 
   // A and B, arguments of calls in the clauses X and Y, have the same ground
-  // value: the same input argument of the heads, or the same constant
+  // value: the same input argument of the heads, the same constant, or the same
+  // constructor with equal arguments.
   static bool sameInput(const Clause &X, const TermP &A, const Clause &Y, const TermP &B, const Pattern &In) {
+    if (!A || !B) {
+      return false;
+    }
     if (A->K == Term::Var && B->K == Term::Var) {
       for (size_t I = 0; I < In.size(); ++I) {
         if (In[I] && X.Head[I]->K == Term::Var && Y.Head[I]->K == Term::Var && X.Head[I]->Name == A->Name &&
@@ -732,7 +736,7 @@ public:
       }
       return false;
     }
-    if (A->K != B->K || !A->Args.empty() || !B->Args.empty()) {
+    if (A->K != B->K || A->Args.size() != B->Args.size()) {
       return false;
     }
     switch (A->K) {
@@ -743,7 +747,19 @@ public:
     case Term::String:
       return A->Name == B->Name;
     case Term::Functor:
-      return A->Name == B->Name && A->R != Term::RClosure && B->R != Term::RClosure;
+      if (A->Name != B->Name || A->R == Term::RClosure || B->R == Term::RClosure) {
+        return false;
+      }
+      if (!A->Args.empty() &&
+          ((A->R != Term::RNone && A->R != Term::RCtor) || (B->R != Term::RNone && B->R != Term::RCtor))) {
+        return false;
+      }
+      for (size_t K = 0; K < A->Args.size(); ++K) {
+        if (!sameInput(X, A->Args[K], Y, B->Args[K], In)) {
+          return false;
+        }
+      }
+      return true;
     default:
       return false;
     }
@@ -763,6 +779,34 @@ public:
       }
     }
     return nullptr;
+  }
+
+  // Expand variables inside T using subsequent V = U unifications (bounded depth)
+  // so nested body tests (e.g. K = pair(A, _), A = true vs A = false) can be
+  // compared by distinct().
+  static TermP expandTests(const std::vector<GoalP> &Gs, size_t C, const TermP &T, int Depth = 4) {
+    if (!T || Depth <= 0) {
+      return T;
+    }
+    if (T->K == Term::Var && T->Name != "_") {
+      if (TermP Sub = testOf(Gs, C, T->Name)) {
+        return expandTests(Gs, C, Sub, Depth - 1);
+      }
+      return T;
+    }
+    if (T->K == Term::Functor && !T->Args.empty() && (T->R == Term::RNone || T->R == Term::RCtor)) {
+      auto Copy = std::make_shared<Term>(*T);
+      bool Changed = false;
+      for (auto &Arg : Copy->Args) {
+        TermP Next = expandTests(Gs, C, Arg, Depth - 1);
+        if (Next.get() != Arg.get()) {
+          Arg = Next;
+          Changed = true;
+        }
+      }
+      return Changed ? Copy : T;
+    }
+    return T;
   }
 
   // Is the I-th goal of Gs, in the clause Cl, a call whose arguments are each
@@ -831,7 +875,7 @@ public:
           if (C->In[K]) {
             continue;
           }
-          TermP TX = testOf(Xs, A, NX[K]), TY = testOf(Ys, B, NY[K]);
+          TermP TX = expandTests(Xs, A, testOf(Xs, A, NX[K])), TY = expandTests(Ys, B, testOf(Ys, B, NY[K]));
           if (TX && TY && distinct(TX, TY)) {
             return true;
           }
@@ -841,9 +885,44 @@ public:
     return false;
   }
 
+  // True if goal G1 in clause X and goal G2 in clause Y are the exact same
+  // ground call (same predicate, same ground input/constant arguments).
+  static bool sameGroundCall(const Clause &X, const GoalP &G1, const Clause &Y, const GoalP &G2, const Pattern &In) {
+    if (!G1 || !G2 || G1->K != Goal::Call || G2->K != Goal::Call) {
+      return false;
+    }
+    if (!G1->Pred || G1->Pred != G2->Pred || G1->Args.size() != G2->Args.size()) {
+      return false;
+    }
+    for (size_t K = 0; K < G1->Args.size(); ++K) {
+      if (!sameInput(X, G1->Args[K], Y, G2->Args[K], In)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Two clauses exclude each other if one requires a ground call G and the
+  // other requires not(G).
+  bool guardExclusive(Proc *P, size_t I, size_t J) {
+    const Clause &X = *P->P->Clauses[I], &Y = *P->P->Clauses[J];
+    auto Xs = topGoals(P->Bodies[I]), Ys = topGoals(P->Bodies[J]);
+    for (auto &GX : Xs) {
+      for (auto &GY : Ys) {
+        if (GX->K == Goal::Not && GX->Sub.size() == 1 && sameGroundCall(X, GX->Sub[0], Y, GY, P->In)) {
+          return true;
+        }
+        if (GY->K == Goal::Not && GY->Sub.size() == 1 && sameGroundCall(X, GX, Y, GY->Sub[0], P->In)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   // The clauses I and J of P exclude one another
   bool pairExclusive(Proc *P, size_t I, size_t J) {
-    return exclusive(*P->P->Clauses[I], *P->P->Clauses[J], P->In) || bodyExclusive(P, I, J);
+    return exclusive(*P->P->Clauses[I], *P->P->Clauses[J], P->In) || bodyExclusive(P, I, J) || guardExclusive(P, I, J);
   }
 
   // The Reqs of the procedure called by G are met at G

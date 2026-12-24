@@ -2149,7 +2149,7 @@ public:
         seq(Expanded, 0, N, Fail);
         return;
       }
-      bool Last = I + 1 == Gs.size() && (N.K == Next::Tail || N.K == Next::Native);
+      bool Last = AllowTailJump && I + 1 == Gs.size() && (N.K == Next::Tail || N.K == Next::Native);
       if (Last && G->K == Goal::Call && G->Pred && isInline(G) && TailOf(G->Pred, G->ModeIx)) {
         N.K == Next::Tail ? lastCall(G) : lastNativeCall(G);
         return;
@@ -2535,8 +2535,11 @@ public:
     seq(Goals, 0, Nx, Fail);
   }
 
+  bool AllowTailJump = true;
+
   // Tail: compile for the direct entry (the continuation is not used)
-  Function *clause(const Clause &C, const GoalP &Body, int Index, bool Tail) {
+  Function *clause(const Clause &C, const GoalP &Body, int Index, bool Tail, bool TailJump = true) {
+    AllowTailJump = TailJump;
     layout(C, Body);
 
     Function *F = Function::Create(cpsTy(), Function::InternalLinkage,
@@ -3119,6 +3122,7 @@ public:
       ClauseGen G(P, P.Modes[M], procName(&P, M));
       setFunctions(G);
       G.DestEntry = Dest;
+      G.AllowTailJump = (I + 1 == Count);
       BasicBlock *Fail = G.failBlock("fail");
       G.nativeClause(*P.Clauses[I], Bodies[I], As, N, Entry, Fail);
       Missing.insert(G.MissingIx.begin(), G.MissingIx.end());
@@ -3229,7 +3233,8 @@ public:
       for (size_t I = 0; I < P.Clauses.size(); ++I) {
         ClauseGen G(P, PM, Base);
         setFunctions(G);
-        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I, Tail != nullptr));
+        bool TailJump = (I + 1 == P.Clauses.size());
+        Clauses.push_back(G.clause(*P.Clauses[I], Bodies[I], (int)I, Tail != nullptr, TailJump));
       }
       if (Tail) {
         atMostOnce(P, PM, C, Tail, Clauses, Info);
