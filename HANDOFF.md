@@ -17,7 +17,19 @@ header-includes:
 
 # Doxa — Project Handoff
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-24*
+
+---
+
+## 0. Where to Continue (2026-12-24)
+
+- **State**: branch `language-completeness`, pushed to GitHub, not merged into `main`. The compiler and the library have not changed since `8031f5c`. All suites pass (§1).
+- **Last done**: the missions of 2017 planned by clingo too, to compare; a PhD project description; the roadmap in [PLAN.md](PLAN.md) corrected (§2.M, §2.N).
+- **Not committed, for the user to decide**: `__doxa_fundamentals.md` and its PDF (a new comparison of Doxa with Jason and JaCaMo), `assets/` (holds the PDF of Gasparini et al.), `case_study/earthquake/README.md`.
+- **Suggested next step**: in `schedules`, treat teams with the same actions in the same place as interchangeable. Four equal teams take Doxa 28 s and clingo 1 s; that this is the reason is a guess, to be tested first.
+- **Waiting for the user**: the blanks of the PhD proposal (supervisor, university, start, funding, contact, deadline).
+- **Designed but not built**: sending a team to check a rumour. The proposal leaves it to the PhD student as a research question.
+- **Before starting**: the folder is synchronized by a file service that once put old versions back. Run `git status` and look for files with "conflicted" in their name. The files may also change while one works: look at `git diff --cached` before each commit.
 
 ---
 
@@ -30,13 +42,14 @@ header-includes:
 3. **Practical, Modal & Legal Reasoning** (*Towards a Formal Language in Law* [`TFLL`], Vidal-López et al., 2023; Braüner & de Paiva, 2006; Atkinson & Bench-Capon, 2005–2007; Bratman, 1987; Cohen & Levesque, 1990): declarative `agent`, `template`, `system`, and `model` blocks lowered by `doxac` and backed by pure-Doxa libraries in `doxac/lib/`.
 
 ### Current Verification Status (All Green)
-- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`166 passed, 0 failed`** (53 programs, 12 of them also with `-g` and one with `-O0`, 2 tests of the tracer, + 14 negative diagnostic `.err` suites + 80 repeated runs under collector stress, preemption and parallel workers, 3 of them of encrypted connections).
+- **Compiler & Standard Library (`doxac/`)**: `sh doxac/tests/run.sh` $\to$ **`211 passed, 0 failed`** (2026-12-24): programs, some also with `-g` and `-O0`, the tracer, negative diagnostics, and repeated runs under collector stress, preemption and parallel workers.
 - **Atkinson Case Studies (`atkinson/`)**: `make -C atkinson test` $\to$ **`4 passed, 0 failed`** (`diet`, `pierson`, `trains`, `objections`).
 - ***Pierson v. Post* Case Study (`case_study/`)**: `sh case_study/pierson/run.sh` $\to$ **`3 passed, 0 failed`** (`pierson_post` output diff, `paper` — no `DIFFERS` among the 69 comparisons, `atkinson` — final rulings agree with `atkinson/pierson.doxa`).
+- **Earthquake Case Study (`case_study/earthquake/`)**: `sh case_study/earthquake/run.sh` $\to$ **`12 passed, 0 failed`**; its web application: `go test ./...` in `hq/` $\to$ ok. Doxa against clingo: `planner/compare.sh` $\to$ 14 of 14 cases equal.
 - **Proofs (`proofs/`)**: `sh proofs/check.sh` $\to$ **`28 proved, 0 failed`** (Lean 4.37.0, standard axioms only).
 - **Documents**: the technical report, language reference, manual, grammars, `ANALYSIS.md` and the case document all build to PDF with zero warnings (commands in §5).
 - **Findings Notebook (`__doxa_fundamentals.md` $\to$ `__doxa_fundamentals.pdf`)**: Builds cleanly with zero errors via Pandoc + Citeproc + `findings_links.lua` + XeLaTeX against [refs.bib](refs.bib).
-- **All at once** (last run, 2026-12-16): `sh update_all.sh` $\to$ **`11 ok, 0 failed, 3 already current`** in about 1 min: the doxac build, the 3 suites, the proofs, `conference.doxa`, and the **8 PDFs** (technical report 19 pp., case document 23, reference 20, manual 48, `doxagrammar` 20, `ANALYSIS` 5, `HANDOFF` 9, `__doxa_fundamentals` 19).
+- **All at once** (last full run, 2026-12-16; on 2026-12-24 the suites were run one by one, and of the PDFs only this one was rebuilt): `sh update_all.sh` $\to$ **`11 ok, 0 failed, 3 already current`** in about 1 min: the doxac build, the 3 suites, the proofs, `conference.doxa`, and the **8 PDFs** (technical report 19 pp., case document 23, reference 20, manual 48, `doxagrammar` 20, `ANALYSIS` 5, `HANDOFF` 9, `__doxa_fundamentals` 19).
 
 ---
 
@@ -144,7 +157,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Libraries**: `processes` (handles, outcomes, `within`, `supervise`, buffered channels), `net` (TCP, typed terms), `maps`, `arrays`, `json`, `dates`; the guard `after N`. Processes are now coroutines on worker threads ([doxac/runtime/context.cpp](doxac/runtime/context.cpp)), not threads.
 - **Bugs fixed**: (1) a process that failed before its parent reached `await` was reported as unwatched, with exit status 1; (2) `receive_term` / `decode_term` could reject valid numbers under preemption, because `errno` was read after an allocation; (3) a false `deadlock` when a process was cancelled as it began to wait. Tests: `watch_late`, `cancel_race`, `errors/unwatched`, and `network --quantum 20`.
 - **Slow test**: `data` took minutes with `--gc-stress`. Its large loops are now in `data_large`, which runs without it.
-- **Known gaps**: `--profile` does nothing, and its help text names a `-g` option that `doxac` does not have.
+- **Known gaps at that time**, closed since: `--profile` did nothing, and `doxac` had no `-g`.
 - **Documentation**: reference §8, §13.3, §14.2–14.4; manual chapters 12–14; technical report §6.3–6.5; grammar §5, §8.2, §9.
 
 ### K. Debugger, and a Hang of the Network Library (2026-12-16)
@@ -157,6 +170,26 @@ The five gaps found when comparing Doxa with other languages were closed.
 - **Machine numbers**: `int` and `real` values stay in registers within a clause, and procedures with at most one solution get native entries (`$n`, `$b`); see "Numbers" at the top of [doxac/src/codegen/codegen.cpp](doxac/src/codegen/codegen.cpp), and report §5.5. Fibonacci of 40 takes 0.38 s instead of 24. Switched off by `-g`. The fields of `doxaTerm` that the generated code reads are checked by the `static_assert` in `runtime/rt.h`. A goal that binds variables must be counted (`Binds`), or its bindings are not undone. Native entries allocate nothing, so they call `doxa_poll`. Test: `tests/numbers.doxa`.
 - **Test script**: `make -C doxac test` failed on a fresh checkout, because `tests/run.sh` is stored without the permission to execute. The Makefile now runs it with `sh`.
 - **Bug fixed**: closing a socket could hang the whole program for ever on macOS, in state `U`, where even `kill -9` does not end it. `close()` waited for the poller thread, which was in `poll()` on the same socket. `closeFd` in [doxac/runtime/sched.cpp](doxac/runtime/sched.cpp) now makes the poller let go of it first. The test `close_race` exercises this, but did not provoke the hang on the old runtime; a C++ program without Doxa did.
+
+### L. Speed, Debugger and Distribution (2026-12-17 to 2026-12-23)
+Details: [PLAN.md](PLAN.md), report §6.6, reference §13.
+- **Runtime**: a young generation in the collector, allocation inline, compact cells, strings that know their length and share their bytes, destination passing. The speed track is closed; reopen it only if a real program needs it.
+- **Libraries**: CSV (`csv_table`), an HTTP/1.1 client; norms with deadlines, costs of a breach, sanctions and courses of conduct (`kelsen`).
+- **Tools**: a debugger built into the runtime (`--debug`), a working profiler (`--profile`, with `-g`), mode declarations and `--dump`. The user does not want Python for the debugger; elsewhere it is fine.
+- **Distribution**: `make dist` (LLVM inside the package), `Formula/doxa.rb`. Remaining: a tagged release, and Linux tests on every commit.
+
+### M. The Earthquake of 19 September 2017 (2026-12-23 and 2026-12-24)
+In [case_study/earthquake/](case_study/earthquake/); every step, its checks and its limits are in [PLAN.md](PLAN.md), "Later".
+- **Data**: three towns, hospitals, roads and damage of 2017, with sources in [data/README.md](case_study/earthquake/data/README.md). Durations, costs, closures and rumours are assumed or invented.
+- **Planner** (`schedules`): A* over time; several teams, worth that falls with time, planning again in the middle, breaking off an action under way. Checked against all possible plans on random problems.
+- **Agents** (`field.doxa`, `field2017.doxa`, `rumour2017.doxa`): headquarters and teams that know only what they saw or were told; a radio that is late or silent; news that may be false, weighed by the reliability of the source.
+- **Web application**: `hq/static/field.html`.
+- **clingo** ([planner/compare.sh](case_study/earthquake/planner/compare.sh)): equal results in 14 of 14 cases in steps of 5 minutes. Doxa is faster with one team and with steps of 1 minute, clingo with more teams. clingo needs `--opt-strategy=bb,inc`: with its default strategy, 9 of 12 missions had no proof in 20 s. Not tried: clingo-dl (not installed).
+
+### N. PhD Project (2026-12-24)
+- [case_study/phd_project/proposal.md](case_study/phd_project/proposal.md), for candidates; the user would be the supervisor. The same text is in a private Claude Doc; the two are not linked, so change both.
+- Question: how should a team bound by duties act when its information is late, missing or possibly false, and when is it worth finding out? Five research questions, a plan of three years.
+- The claim that nobody treats all the parts together rests on a first search, not on a full review. Closest work: Gasparini et al. (2018). Two objections to expect: penalties that add up, and general models that can already express this.
 
 ---
 
@@ -176,6 +209,8 @@ The five gaps found when comparing Doxa with other languages were closed.
 | [doxac/lib/cl.doxa](doxac/lib/cl.doxa) | Cohen–Levesque linear-time temporal/intentional evaluation (`clsat`) over finite runs (`Happ`, weak until `U`, `AGoal`, `PGoal`, `Intend`). |
 | [doxac/lib/hybrid.doxa](doxac/lib/hybrid.doxa) | Named temporal timelines of agent mental states (`moment P`, `history P`), hybrid temporal operators (`here`, `nom`, `sat` / `@t`, `future`, `past`, `henceforth`, `sofar`), `bel_at` ($\mathrm{Bel}_g^t\varphi$), and `run_timeline`. |
 | [doxac/lib/ihl.doxa](doxac/lib/ihl.doxa) | Finite birelational Intuitionistic Hybrid Logic model checker (`kstate` & coupled multi-agent `mkstate`, `isat`, `forces`, `ihl_valid`, `persistent`, `comm_ihl_model`, and 9-condition validator `ihl_problems`). |
+| [doxac/lib/schedules.doxa](doxac/lib/schedules.doxa) | Plans whose actions take time, for one team or several, with norms with deadlines and desires that fade (`choose_schedule`, `choose_teams`, `choose_again`, `choose_or_break`, `weigh_teams`). |
+| [doxac/lib/csv.doxa](doxac/lib/csv.doxa), [doxac/lib/http.doxa](doxac/lib/http.doxa) | CSV files; an HTTP/1.1 client. |
 | [doxac/lib/kelsen.doxa](doxac/lib/kelsen.doxa) | Kelsenian legal orders (`lorder P`, `norm`, `basic`, `precedes`, `connections`, `validity_chain`), OS1 deontic operators (`is_obliged`, `is_permitted`, `is_forbidden`, `antinomy`, `lawful_actions`), single-agent-island `kelsen_model`, and coupled multi-agent `joint_kelsen_model`. |
 
 ---
@@ -194,6 +229,8 @@ The five gaps found when comparing Doxa with other languages were closed.
 | `doxac/examples/` & `doxac/tests/` | Reference programs (`bdi`, `clauses`, `fibonacci`, `miller`, `miller_patterns`) and the automated tests |
 | `atkinson/` | Atkinson practical-reasoning & argumentation suite (`atkinson.doxa`, `pierson.doxa`, `trains.doxa`, `diet.doxa`) |
 | `case_study/pierson/` | *Pierson v. Post* multi-agent case (`pierson_post.doxa`, `conference.doxa`, `run.sh`, `expected/`, `__pierson_post_case.md` $\to$ `.pdf`) |
+| `case_study/earthquake/` | The earthquake of 2017: paper's scenario, data, planner, agents, rumours, web application (`hq/`), clingo (`planner/`) |
+| `case_study/phd_project/` | Description of a PhD project (`proposal.md`) |
 | `proofs/` | Lean 4 proofs (`Cps`, `Assume`, `Trail`, `Pi`, `Cancel`, `Scope`, `Pattern`) and `check.sh` |
 | `docs/` | Technical report (`Doxa-Technical-Report.md` $\to$ `.pdf`) |
 | `doxac/docs/` | Language reference (`reference.md` $\to$ `.pdf`) |
@@ -209,7 +246,7 @@ The five gaps found when comparing Doxa with other languages were closed.
 # 1. Build doxac
 make -C doxac all
 
-# 2. Run all 166 compiler + standard-library tests
+# 2. Run all 211 compiler + standard-library tests
 sh doxac/tests/run.sh
 
 # 3. Run the 4 Atkinson practical-reasoning suites
@@ -240,6 +277,13 @@ sh update_all.sh
 
 # 9. Check the proofs (needs Lean, through elan)
 sh proofs/check.sh
+
+# 10. The earthquake: the 12 checks; Doxa against clingo (needs clingo, about 1 min)
+sh case_study/earthquake/run.sh
+case_study/earthquake/planner/compare.sh
+
+# 11. The web application of the earthquake: http://127.0.0.1:8090/field.html
+(cd case_study/earthquake/hq && go run .)
 ```
 
 ---
@@ -255,7 +299,7 @@ sh proofs/check.sh
    - All 30 objections are now in [atkinson/atkinson.doxa](atkinson/atkinson.doxa); `2c`, `3b`, `11b` and `11c` are tested in [atkinson/objections.doxa](atkinson/objections.doxa). See [dokumentation/objections-modal.md](dokumentation/objections-modal.md) (§Part III).
    - Extend `doxac/lib/kelsen.doxa` to FIPA ontology translation morphisms (to decide: see [PLAN.md](PLAN.md)). The system OS is done since 2026-12-17: `is_forbidden` is entailment by the forbidden states, with exceptions, `coherent` and `conflicting`; norms about actions are formulas too (`to_act`, `does (a ; b)`), with `breaches` for a finished course of conduct; a conflict does not spread (`banned`). A course of conduct (`conduct`, `complies_after`, `broken`, `outstanding`) and sanctions (`norm ... upon N`, `sanctions`, `delicts`) are done too. The frame `resolved` of `kelsen_model` takes precedence and exceptions into account and agrees with `complies`; `pierson_post.doxa` keeps `cumulative` on purpose (it asks what occupancy alone says) ([ANALYSIS.md](ANALYSIS.md) lines 92, 98).
 4. **Compiler & Runtime Roadmap ([PLAN.md](PLAN.md), "Later")**:
-   - Determinism of higher-order calls; extend the Lean models to `pi` and `=>`.
+   - Determinism of closures held in a variable or captured by a lambda (those written at the call are done); relate the Lean models to the generated code.
 5. **Communicating Hearing in *Pierson v. Post* (only if the user asks)**:
    - Fill the empty `ieq` field of `hearing_model` (e.g. via `comm_ihl_model` from what each judge observes after the hearing), keeping the `iedge` paths so the paper's decisions stay unchanged; and/or add a conference round in the $\pi$-calculus layer with a case-specific persuasion rule. Either may change results versus Atkinson & Bench-Capon — ask first.
    - The two library gaps found here are closed (sender check, `conversation`). Still by hand: `Worlds`, `Val` and `Obs` at the start of a conversation.
