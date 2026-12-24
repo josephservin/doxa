@@ -125,12 +125,18 @@ The previous version of Doxa is archived in
      out of Jojutla close at 1:00, with the radio all three towns are helped by 13:50; without
      it Cholula never is, because the team that could go does not know that it is needed.
      Checked on 66 cases that to be told at once is never worse than to find out.
+     A radio that is late, or silent for hours: done (2026-12-23). No agent knows how the radio
+     is. A team that finds something out says what it will do alone until it gets orders;
+     headquarters plan from the time when their orders will be heard; orders given without
+     knowing what the team knows are not followed; when there is contact again, all tell
+     what they did and know. Checked on 72 cases, with three rules broken on purpose. Found,
+     in the case above: with messages an hour late Cholula is helped by 14:50, with silence
+     until 8:00 by 14:40.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
      - to break off an action under way (a team on a road that closes), which
        `choose_again` does not do;
-     - in `field2017.doxa`: messages that take time or get lost; a radio that comes back,
-       after which what each knows has to be put together; news that are not true;
+     - in `field2017.doxa`: news that are not true, or that two teams tell differently;
      - durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV

@@ -77,15 +77,19 @@ for what in "0 jojutla-atzala" "0 ZACATEPEC,IXTLA" "180 IZUCAR" "310 jojutla-cho
   i=$((i + 1))
   "$OUT/field2017" data ${what%% *} "${what#* }" > "$OUT/field2017-$i.out" 2>&1 &
 done
+# (here a team gets orders from who does not know yet what it knows)
+"$OUT/field2017" data 60 "jojutla-atzala,jojutla-cholula" 240 400 > "$OUT/field2017-6.out" 2>&1 &
 wait
 cat "$OUT/field2017-a.out" "$OUT/field2017-b.out" > "$OUT/field2017.out"
 [ "${1:-}" = "--update" ] && cp "$OUT/field2017.out" expected/field2017.out
 check field2017 expected/field2017.out "$OUT/field2017.out"
 check field-schedule "$OUT/field2017-a.out" "$OUT/field2017-schedule.out"
-# the four utilities of each run: as planned, told at once, by radio, no radio
-for i in a b 1 2 3 4 5; do
+# the utilities of each run: as planned, told at once, by radio, no radio, late, silence;
+# and no team does what another does at the same time, or relies on what was never so
+for i in a b 1 2 3 4 5 6; do
+  grep -H "in conflict\|it is not so\|it is so" "$OUT/field2017-$i.out"
   sed -n 's/.*utility \([-0-9.]*\)$/\1/p' "$OUT/field2017-$i.out" | tr '\n' ' ' |
-    awk -v r="$i" '{ if (NF != 4 || $2 > $1 || $3 > $2 || $4 > $2) print "run " r ": " $0 } END { if (NR == 0) print "run " r ": nothing" }'
+    awk -v r="$i" '{ if (NF != 6 || $2 > $1 || $3 > $2 || $4 > $2 || $5 > $2 || $6 > $2) print "run " r ": " $0 } END { if (NR == 0) print "run " r ": nothing" }'
 done > "$OUT/told.out"
 check told "$OUT/none.out" "$OUT/told.out"
 

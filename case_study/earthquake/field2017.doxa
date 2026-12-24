@@ -6,28 +6,40 @@
 -- is the case is known to one process alone, the land: it has the clock and the radio, and
 -- the agents act through it. An agent that relies on something that is not so finds
 -- it out half way, and comes back with nothing done.
---   The same mission is carried out four times:
+--   The same mission is carried out six times:
 --     as planned     nothing happens
 --     told at once   headquarters know what happens when it happens
 --     by radio       who finds it out tells headquarters, which plan again and give new orders
---     no radio       after the first orders nobody hears of the others: who finds something
---                    out plans again alone, taking it that the others do as they were ordered
+--     no radio       after the first orders nobody hears of the others
+--     late           what is said is heard an hour later
+--     silence        nobody hears anything until contact comes back at 8:00
+--   No agent knows how the radio is. So
+--     a team that finds something out tells headquarters, and also what it will do alone until
+--     it gets orders: it takes it that the others do as they were ordered;
+--     headquarters plan from the time when their orders will be heard;
+--     a team does not follow orders given by who did not know what it knows;
+--     when there is contact again, each team tells what it has done and what it knows.
 --
---   field2017 [folder of the data [minute [what]]]
+--   field2017 [folder of the data [minute [what [late [back]]]]]
 --     (default: data 240 jojutla-cholula,ZACATEPEC: when, and what closes: roads, both
---     ways, and hospitals, by a part of the name)
+--     ways, and hospitals, by a part of the name. Late and back, for the last two cases,
+--     in minutes: 60 480)
 module field2017.
 accumulate lists, kelsen, schedules, mission2017.
 
 -- ===========================================================================
 -- What is said
 
-kind radio ::= at_once | by_radio | no_radio.
+-- radio Told Late Back: whether headquarters are told at once of what happens; how much later one
+-- hears what is said; and when there is contact (what is said before is lost, but for
+-- the first orders, which are given before anybody leaves)
+kind radio ::= radio yes_no int int.
 
 -- what an agent hears from the land
 kind tidings ::= start                                     -- to headquarters: make a plan
              | orders (list job) (list (news fact))      -- the plan, and what headquarters know
-             | finds string (news fact)                  -- a team has found out something: its trip is in vain
+             | report string (list job) (list (news fact))  -- a team: what it has done and will do, and what it knows
+             | contact                                   -- the radio works again
              | happened (list (news fact))               -- (told at once)
              | blocked (news fact)                       -- what you rely on is not so
              | ended                                     -- your action has ended
@@ -77,11 +89,13 @@ serve Up Radio Truth Calls St0 St :-
     Calls ? C, ( C = listen -> St = St0 ; once (fulfil Up Radio Truth C St0 St1), serve Up Radio Truth Calls St1 St ).
 enter T Rank To Ev (land_state Now I Q Log) (land_state Now I1 Q1 Log) :- I1 is I + 1, sort [coming T Rank I To Ev | Q] Q1.
 
-fulfil _ _ _ (wake M T) St0 St :- enter T 2 M woken St0 St.
+-- (headquarters think when all that is said at the time has been heard, before anybody goes on)
+fulfil _ _ _ (wake M T) St0 St :- Rank = (if M = "hq" then 1 else 2), enter T Rank M woken St0 St.
 fulfil _ Radio _ (say M Ev) St0 St :-
     St0 = land_state Now _ _ _,
     -- the first orders are given before anybody leaves
-    ( (Radio = no_radio, Now > 0) -> St = St0 ; enter Now 1 M Ev St0 St ).
+    Radio = radio _ Late Back,
+    ( Now = 0 -> enter 0 1 M Ev St0 St ; Now < Back -> St = St0 ; T is Now + Late, enter T 1 M Ev St0 St ).
 fulfil (setup _ K Ts Lasts _ _) _ Truth (act M A) St0 St :-
     St0 = land_state Now I Q Log, world K W, lasts Lasts A D, E is Now + D, act_of Ts M A (action _ Pre _),
     -- what is the case now
@@ -127,6 +141,15 @@ type vain  string -> int -> list job -> list job -> o.
 vain M Now Js Js1 :-
     map (J\ J1\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job N B E A, (if (N = M, B < Now, E > Now) then J1 = job N B E in_vain else J1 = J))) Js Js1.
 
+-- jobs_of M Jobs Mine Others
+type jobs_of  string -> list job -> list job -> list job -> o.
+jobs_of M Js Mine Others :-
+    filter (J\ sigma B\ sigma E\ sigma A\ J = job M B E A) Js Mine, filter (J\ not (sigma B\ sigma E\ sigma A\ J = job M B E A)) Js Others.
+
+-- unknown_to Xs Ys Zs: the news Ys that are not among Xs
+type unknown_to  list (news fact) -> list (news fact) -> list (news fact) -> o.
+unknown_to Xs Ys Zs :- filter (Y\ sigma T\ sigma N\ sigma P\ (Y = news T N P, not (sigma T1\ sigma P1\ member (news T1 N P1) Xs))) Ys Zs.
+
 type tell_time  int -> string -> string -> o.
 tell_time Now Who What :- printf "    %5s  %-6s %s\n" [s (clock (Now * 5)), s Who, s What].
 
@@ -134,41 +157,55 @@ type news_names  list (news fact) -> string -> o.
 news_names Xs S :- map (X\ N\ sigma T\ sigma P\ X = news T N P) Xs Ns, S = join "; " Ns.
 
 -- ===========================================================================
--- Headquarters: hq ... Jobs News: the plan in force, and what is known
+-- Headquarters: hq ... Jobs News New: what the teams do, for all it knows; what it knows; and whether
+-- it has learned something since it planned
 
-type hq         setup -> channel heard -> channel call -> list job -> list (news fact) -> o.
+type hq         setup -> int -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
 type give       setup -> channel call -> list job -> list (news fact) -> o.
-type plan_anew  setup -> int -> channel call -> list job -> list (news fact) -> list job -> o.
-hq Up In Land Js Xs :-
+hq Up Late In Land Js Xs New :-
     In ? heard Now Ev,
     ( Ev = over -> true
-    ; ( Ev = start -> Up = setup O K Ts Lasts Fs H, choose_teams O K Ts Lasts Fs H (joint Js1 _ _ _), Xs1 = Xs, give Up Land Js1 Xs1
+    ; ( Ev = start -> Up = setup O K Ts Lasts Fs H, choose_teams O K Ts Lasts Fs H (joint Js1 _ _ _), Xs1 = Xs, New1 = no, give Up Land Js1 Xs1
       ; Ev = happened News -> news_names News Said, tell_time Now "hq" ("is told: " ^ Said),
-          append Xs News Xs1, plan_anew Up Now Land Js Xs1 Js1
-      ; Ev = finds M X -> append Xs [X] Xs1, vain M Now Js Js0, plan_anew Up Now Land Js0 Xs1 Js1
-      ; Js1 = Js, Xs1 = Xs ),
-      Land ! listen, hq Up In Land Js1 Xs1 ).
-plan_anew Up Now Land Js Xs Js1 :- once (replan Up "hq" Now Js Xs Js1), tell_time Now "hq" "plans again, and gives new orders", give Up Land Js1 Xs.
+          append Xs News Xs1, Js1 = Js, New1 = yes, Land ! wake "hq" Now
+      ; Ev = report M Ks Ys ->
+          -- what the team says of itself is better than what one thought it did
+          unknown_to Xs Ys Zs, append Xs Zs Xs1, jobs_of M Ks Mine _, jobs_of M Js Old Others, append Mine Others Js1, sort Mine S1, sort Old S2,
+          ( Zs = nil -> true ; news_names Zs Said, tell_time Now "hq" ("hears from " ^ M ^ ": " ^ Said) ),
+          ( (Zs = nil, S1 = S2) -> New1 = New ; New1 = yes, Land ! wake "hq" Now )
+      ; (Ev = woken, New = yes) ->
+          -- the orders will be heard later: until then the teams go on as they do
+          Then is Now + Late, once (replan Up "hq" Then Js Xs Js1), Xs1 = Xs, New1 = no,
+          tell_time Now "hq" "plans again, and gives new orders", give Up Land Js1 Xs
+      ; Js1 = Js, Xs1 = Xs, New1 = New ),
+      Land ! listen, hq Up Late In Land Js1 Xs1 New1 ).
 give (setup _ _ Ts _ _ _) Land Js Xs :- forall (member (team M _) Ts) (Land ! say M (orders Js Xs)).
 
 -- ===========================================================================
 -- A team: Jobs is the plan as it knows it, News what it knows; Busy whether it is doing something
 
-type crew  setup -> radio -> string -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
-crew Up Radio Me In Land Js Xs Busy :-
+type crew  setup -> string -> channel heard -> channel call -> list job -> list (news fact) -> yes_no -> o.
+crew Up Me In Land Js Xs Busy :-
     In ? heard Now Ev,
     ( Ev = over -> true
-    ; ( Ev = orders Js1 Xs1 -> Busy0 = Busy
+    ; ( Ev = orders Ks Ys -> Busy0 = Busy, unknown_to Ys Xs Zs,
+          ( Zs = nil ->
+              -- what it has done it knows better itself
+              Xs1 = Ys, jobs_of Me Js Mine _, jobs_of Me Ks Mine1 Others,
+              filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B < Now)) Mine Done,
+              filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, B >= Now)) Mine1 ToDo,
+              append Done ToDo Js0, append Js0 Others Js1
+          ; Js1 = Js, Xs1 = Xs, tell_time Now Me "gets orders that do not know what it knows, and keeps to its plan" )
       ; Ev = blocked X -> X = news _ Said _, Busy0 = Busy, vain Me Now Js Js0, append Xs [X] Xs1,
           tell_time Now Me ("finds out: " ^ Said),
-          ( Radio = no_radio -> once (replan Up Me Now Js0 Xs1 Js1), tell_time Now Me "plans again, alone"
-          ; Land ! say "hq" (finds Me X), Js1 = Js0 )
+          once (replan Up Me Now Js0 Xs1 Js1), Land ! say "hq" (report Me Js1 Xs1)
+      ; Ev = contact -> Js1 = Js, Xs1 = Xs, Busy0 = Busy, Land ! say "hq" (report Me Js Xs)
       ; Js1 = Js, Xs1 = Xs, Busy0 = (if Ev = ended then no else Busy) ),
       ( Busy0 = yes -> Busy1 = yes
       -- there may be other orders in the same moment: first hear them all
       ; Ev = orders _ _ -> Land ! wake Me Now, Busy1 = no
       ; next_job Me Now Land Js1 Busy1 ),
-      Land ! listen, crew Up Radio Me In Land Js1 Xs1 Busy1 ).
+      Land ! listen, crew Up Me In Land Js1 Xs1 Busy1 ).
 
 -- next_job Me Now Land Jobs Busy: begins the next job of the plan, if it is time
 type next_job  string -> int -> channel call -> list job -> yes_no -> o.
@@ -184,14 +221,19 @@ type carry_out  setup -> string -> radio -> list (news fact) -> o.
 carry_out Up Title Radio Truth :-
     printf "\n%s\n" [s Title],
     Up = setup O K Ts _ Fs _, map (T\ M\ sigma As\ T = team M As) Ts Ms, new_channel Calls, new_channel Done,
-    map (M\ X\ sigma C\ (new_channel C, X = pr M C)) ("hq" :: Ms) Boxes,
-    forall (member (pr M C) Boxes) (if M = "hq" then spawn (hq Up C Calls nil nil) else spawn (crew Up Radio M C Calls nil nil no)),
-    Q0 = [coming 0 0 0 "hq" start],
-    ( (Radio = at_once, Truth = (news T _ _ :: _)) -> Q = [coming 0 0 0 "hq" start, coming T 0 1 "hq" (happened Truth)] ; Q = Q0 ),
-    spawn (land Up Radio Truth Boxes Calls Done (land_state 0 2 Q nil)), Done ? Log,
+    map (M\ X\ sigma C\ (new_channel C, X = pr M C)) ("hq" :: Ms) Boxes, Radio = radio _ Late _,
+    forall (member (pr M C) Boxes) (if M = "hq" then spawn (hq Up Late C Calls nil nil no) else spawn (crew Up M C Calls nil nil no)),
+    Q0 = [coming 0 0 0 "hq" start], Radio = radio Told _ Back,
+    ( (Told = yes, Truth = (news T _ _ :: _)) -> append Q0 [coming T 0 1 "hq" (happened Truth)] Q1 ; Q1 = Q0 ),
+    ( (Back > 0, Back =< 288) -> findall (X\ sigma M\ (member M Ms, X = coming Back 0 2 M contact)) Cs, append Q1 Cs Q2 ; Q2 = Q1 ), sort Q2 Q,
+    spawn (land Up Radio Truth Boxes Calls Done (land_state 0 3 Q nil)), Done ? Log,
     -- what it was worth, as it really went
     map (J\ X\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, X = pr B J)) Log Ps, sort Ps SPs, map (X\ J\ sigma B\ X = pr B J) SPs Js,
     filter (J\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, not (A = in_vain))) Js Useful, length Js N, length Useful N1, Vain is N - N1,
+    -- (teams that do not hear of each other could do the same work at the same time)
+    forall (nth I1 Js (job M1 B1 E1 A1), nth I2 Js (job M2 B2 E2 A2), I1 < I2, B1 < E2, B2 < E1,
+            act_of Ts M1 A1 X1, act_of Ts M2 A2 X2, once (M1 = M2 ; in_conflict X1 X2))
+        (printf "    in conflict: %s, %s and %s, %s\n" [s M1, s A1, s M2, s A2]),
     weigh_history O K Ts Fs Truth Js (joint _ Rd Bs U), map (X\ Y\ sigma I\ X = pr Y I) Bs Broken,
     foldl (J\ E0\ E1\ sigma M\ sigma B\ sigma E\ sigma A\ (J = job M B E A, E1 is max E0 E)) Js 0 End,
     printf "    completes %s; ends at %s; %d in vain; breaks %s; utility %d.%02d\n"
@@ -220,7 +262,11 @@ main :-
     map (P\ X\ X = news At (says P (-1.0)) [effect P (-1.0)]) Facts Truth,
     printf "The mission of two teams, in the field. What happens at %s (invented):\n" [s (clock Minute)],
     forall (member (news _ Said _) Truth) (printf "  %s\n" [s Said]),
-    carry_out Up "1. As planned: nothing happens" by_radio nil,
-    carry_out Up "2. Headquarters are told at once" at_once Truth,
-    carry_out Up "3. By radio: who finds it out tells headquarters" by_radio Truth,
-    carry_out Up "4. No radio: who finds it out plans again alone" no_radio Truth.
+    carry_out Up "1. As planned: nothing happens" (radio no 0 0) nil,
+    carry_out Up "2. Headquarters are told at once" (radio yes 0 0) Truth,
+    carry_out Up "3. By radio: who finds it out tells headquarters" (radio no 0 0) Truth,
+    carry_out Up "4. No radio: who finds it out plans again alone" (radio no 0 289) Truth,
+    ( Args = [_, _, _, L1 | _], string_to_int L1 L2 -> Late = L2 ; Late = 60 ),
+    ( Args = [_, _, _, _, B1 | _], string_to_int B1 B2 -> Back = B2 ; Back = 480 ),
+    carry_out Up (format "5. By radio, but what is said is heard %s later" [s (clock Late)]) (radio no (Late div 5) 0) Truth,
+    carry_out Up (format "6. Silence, and contact again at %s" [s (clock Back)]) (radio no 0 (Back div 5)) Truth.
