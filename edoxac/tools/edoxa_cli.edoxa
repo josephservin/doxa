@@ -1014,6 +1014,181 @@ show_tree([N | Rest], Resolved, Prefix, Seen0, Seen) :-
       show_tree(SubDeps, Resolved, NextPref, [N | Seen0], Seen1) ),
     show_tree(Rest, Resolved, Prefix, Seen1, Seen).
 
+-- ---------------------------------------------------------------------------
+-- Formatting (edoxa fmt) and Markdown API doc generation (edoxa doc)
+
+func rtrim_ws  string -> string.
+rtrim_ws(S) = rtrim_at(S, size(S) - 1).
+func rtrim_at  string -> int -> string.
+rtrim_at(_, I) = "" :- I < 0.
+rtrim_at(S, I) = Out :-
+    I >= 0, byte_at(S, I, B),
+    ( (B = 32 ; B = 9 ; B = 13) -> Out = rtrim_at(S, I - 1)
+    ; Out = substring(S, 0, I + 1) ).
+
+type fmt_lines  list string -> int -> list string -> list string -> o.
+fmt_lines([], _, Acc, Out) :-
+    trim_trailing_blanks(Acc, Acc1),
+    rev(Acc1, Out).
+fmt_lines([Raw | Rest], Blanks, Acc, Out) :-
+    Line = rtrim_ws(Raw),
+    ( Line = "" ->
+        ( Blanks >= 1 -> fmt_lines(Rest, Blanks + 1, Acc, Out)
+        ; fmt_lines(Rest, 1, ["" | Acc], Out) )
+    ; fmt_lines(Rest, 0, [Line | Acc], Out) ).
+
+type trim_trailing_blanks  list string -> list string -> o.
+trim_trailing_blanks([], []).
+trim_trailing_blanks(["" | Rest], Out) :- trim_trailing_blanks(Rest, Out).
+trim_trailing_blanks([H | Rest], [H | Rest]) :- not(H = "").
+
+type fmt_file  string -> o.
+fmt_file(Path) :-
+    ( read_file(Path, Text) ->
+        fmt_lines(lines_of(Text), 0, [], Clean),
+        ( Clean = [] -> NewText = "" ; NewText = join("\n", Clean) ^ "\n" ),
+        ( NewText = Text -> true
+        ; ( write_file(Path, NewText) ->
+              printf("    Formatted %s\n", [s(Path)])
+          ; io_error(E), die("cannot write " ^ Path ^ ": " ^ E) ) )
+    ; die("cannot read " ^ Path) ).
+
+type cmd_fmt  list string -> o.
+cmd_fmt([]) :-
+    cwd(Cur), find_root(Cur, Root),
+    SrcDir = path_join(Root, "src"),
+    ( list_dir(SrcDir, Entries) ->
+        filter(E\ ends_with(".edoxa", E), Entries, Files),
+        map(F\ Path\ Path = path_join(SrcDir, F), Files, Paths),
+        iter_fmt(Paths)
+    ; die("no src/ directory in " ^ Root) ).
+cmd_fmt(Files) :-
+    not(Files = []),
+    iter_fmt(Files).
+
+type iter_fmt  list string -> o.
+iter_fmt([]).
+iter_fmt([P | Ps]) :- fmt_file(P), iter_fmt(Ps).
+
+type is_doc_decl  string -> o.
+is_doc_decl(Line) :-
+    T = trim(Line),
+    ( starts_with("module ", T)
+    ; starts_with("kind ", T)
+    ; starts_with("type ", T)
+    ; starts_with("func ", T)
+    ; starts_with("mode ", T)
+    ; starts_with("foreign ", T)
+    ; starts_with("agent ", T)
+    ; starts_with("template ", T)
+    ; starts_with("system ", T)
+    ; starts_with("model ", T) ).
+
+type extract_doc_items  list string -> list string -> list string -> list string -> o.
+extract_doc_items([], _, Acc, Out) :- rev(Acc, Out).
+extract_doc_items([Raw | Rest], Comments, Acc, Out) :-
+    T = trim(Raw),
+    ( starts_with("--", T) ->
+        ( starts_with("-- ", T) -> Drop = 3 ; Drop = 2 ),
+        C = substring(T, Drop, size(T) - Drop),
+        extract_doc_items(Rest, [C | Comments], Acc, Out)
+    ; is_doc_decl(T) ->
+        rev(Comments, RComments),
+        ( RComments = [] -> DocPart = "" ; DocPart = join("\n", RComments) ^ "\n\n" ),
+        Block = "```edoxa\n" ^ T ^ "\n```\n\n" ^ DocPart,
+        extract_doc_items(Rest, [], [Block | Acc], Out)
+    ; extract_doc_items(Rest, [], Acc, Out) ).
+
+type doc_module_md  string -> string -> o.
+doc_module_md(Path, Md) :-
+    read_file(Path, Text),
+    extract_doc_items(lines_of(Text), [], [], Blocks),
+    Header = "## " ^ base_name(Path) ^ "\n\n",
+    ( Blocks = [] -> Md = Header ^ "_No declarations found._\n"
+    ; Md = Header ^ join("\n", Blocks) ).
+
+type cmd_doc  list string -> o.
+cmd_doc(Args) :-
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, _, _, _, _)),
+    ( Args = [OutFile | _] -> Target = OutFile
+    ; Target = path_join(path_join(Root, "docs"), "api.md") ),
+    SrcDir = path_join(Root, "src"),
+    ( list_dir(SrcDir, Entries) ->
+        filter(E\ ends_with(".edoxa", E), Entries, Files0),
+        sort(Files0, Files),
+        map(F\ Md\ doc_module_md(path_join(SrcDir, F), Md), Files, Sections),
+        Body = "# " ^ PN ^ " v" ^ PV ^ " — API Documentation\n\n" ^ join("\n", Sections),
+        mkdir_p(parent_dir(Target)),
+        ( write_file(Target, Body) ->
+            printf("    Wrote %s\n", [s(Target)])
+        ; io_error(E), die("cannot write " ^ Target ^ ": " ^ E) )
+    ; die("no src/ directory in " ^ Root) ).
+
+-- ---------------------------------------------------------------------------
+-- Linter (edoxa lint): style checks + optional compiler diagnostics
+
+type has_trailing_ws  string -> o.
+has_trailing_ws(S) :-
+    Len = size(S), Len > 0, byte_at(S, Len - 1, B),
+    ( B = 32 ; B = 9 ; B = 13 ).
+
+type has_tab_indent  string -> o.
+has_tab_indent(S) :-
+    size(S) > 0, byte_at(S, 0, 9).
+
+type lint_lines  string -> list string -> int -> int -> int -> int -> o.
+lint_lines(_, [], _, HasMod, Warns, Warns) :-
+    ( HasMod = 1 -> true ; true ).
+lint_lines(Path, [Raw | Rest], Ln, HasMod0, W0, WOut) :-
+    T = trim(Raw),
+    ( starts_with("module ", T) -> HasMod1 = 1 ; HasMod1 = HasMod0 ),
+    ( has_trailing_ws(Raw) ->
+        printf("%s:%d: warning: trailing whitespace\n", [s(Path), i(Ln)]),
+        W1 is W0 + 1
+    ; W1 = W0 ),
+    ( has_tab_indent(Raw) ->
+        printf("%s:%d: warning: tab indentation (prefer spaces)\n", [s(Path), i(Ln)]),
+        W2 is W1 + 1
+    ; W2 = W1 ),
+    ( size(Raw) > 120 ->
+        printf("%s:%d: warning: line exceeds 120 characters (%d)\n", [s(Path), i(Ln), i(size(Raw))]),
+        W3 is W2 + 1
+    ; W3 = W2 ),
+    Ln1 is Ln + 1,
+    lint_lines(Path, Rest, Ln1, HasMod1, W3, WOut).
+
+type lint_file  string -> int -> int -> o.
+lint_file(Path, W0, WOut) :-
+    ( read_file(Path, Text) ->
+        Lines = lines_of(Text),
+        lint_lines(Path, Lines, 1, 0, W0, W1),
+        ( once((member(L, Lines), starts_with("module ", trim(L)))) ->
+            WOut = W1
+        ; printf("%s:1: warning: missing module declaration\n", [s(Path)]),
+          WOut is W1 + 1 )
+    ; die("cannot read " ^ Path) ).
+
+type iter_lint  list string -> int -> int -> o.
+iter_lint([], W, W).
+iter_lint([P | Ps], W0, WOut) :- lint_file(P, W0, W1), iter_lint(Ps, W1, WOut).
+
+type cmd_lint  list string -> o.
+cmd_lint([]) :-
+    cwd(Cur), find_root(Cur, Root),
+    SrcDir = path_join(Root, "src"),
+    ( list_dir(SrcDir, Entries) ->
+        filter(E\ ends_with(".edoxa", E), Entries, Files),
+        map(F\ Path\ Path = path_join(SrcDir, F), Files, Paths),
+        iter_lint(Paths, 0, Warns),
+        ( Warns = 0 -> print("    0 warnings\n")
+        ; printf("    %d warning(s)\n", [i(Warns)]), halt(1) )
+    ; die("no src/ directory in " ^ Root) ).
+cmd_lint(Files) :-
+    not(Files = []),
+    iter_lint(Files, 0, Warns),
+    ( Warns = 0 -> print("    0 warnings\n")
+    ; printf("    %d warning(s)\n", [i(Warns)]), halt(1) ).
+
 type usage  o.
 usage :-
     print("usage: edoxa <command> [args]\n"),
@@ -1027,7 +1202,9 @@ usage :-
     print("  fetch                fetch locked dependencies into $EDOXA_HOME\n"),
     print("  update               re-resolve dependencies to latest matching\n"),
     print("  tree                 print the resolved dependency tree\n"),
-    print("  fmt / doc            not implemented yet\n").
+    print("  fmt [files...]       format Edoxa source files\n"),
+    print("  lint [files...]      lint Edoxa source files\n"),
+    print("  doc [out.md]         generate Markdown API documentation\n").
 
 type main  o.
 main :-
@@ -1046,6 +1223,7 @@ main :-
     ; Args = ["fetch" | _]  -> cmd_fetch
     ; Args = ["update" | _] -> cmd_update
     ; Args = ["tree" | _]   -> cmd_tree
-    ; Args = ["fmt" | _]    -> die("edoxa fmt is not implemented yet")
-    ; Args = ["doc" | _]    -> die("edoxa doc is not implemented yet")
+    ; Args = ["fmt" | R]    -> cmd_fmt(R)
+    ; Args = ["lint" | R]   -> cmd_lint(R)
+    ; Args = ["doc" | R]    -> cmd_doc(R)
     ; usage, halt(2) ).

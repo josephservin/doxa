@@ -1,0 +1,17 @@
+-- Test crypto module: SHA-256, HMAC-SHA256 (RFC 4231 test vector), hex, CSPRNG, const-time eq.
+module crypto_test.
+accumulate crypto.
+
+type main o.
+main :-
+    H = sha256_hex("abc"),
+    printf("sha256: %s\n", [s(H)]),
+    hmac_sha256("key", "The quick brown fox jumps over the lazy dog", Mac),
+    printf("hmac: %s\n", [s(Mac)]),
+    hex_encode("edoxa", Hex),
+    hex_decode(Hex, Back),
+    printf("hex: %s -> %s\n", [s(Hex), s(Back)]),
+    random_hex(8, R),
+    printf("rand_len: %d\n", [i(size(R))]),
+    ( const_time_eq("abc", "abc") -> print "eq yes\n" ; print "eq no\n" ),
+    ( const_time_eq("abc", "abd") -> print "neq yes\n" ; print "neq no\n" ).

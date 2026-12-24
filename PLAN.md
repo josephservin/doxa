@@ -468,10 +468,12 @@ general-purpose use, these gaps must be addressed:
    prerelease precedence, non-destructive `add`/`remove`, lazy git tag checkouts,
    actionable conflict errors, `[assumes]` / `paradox` checking on composition,
    and automated tests (`edoxac/tests/cli.sh`).
-   An HTTP client (`http`) and pure-Edoxa concurrent HTTP/1.1 server
-   (`http_server`, `tests/http_server_test.edoxa`) exist.
-   Still needed: a sparse HTTP index/registry later, plus SQL/databases, regex,
-   compression, and crypto libraries.
+   Ecosystem libraries now include `http` (client), `http_server` (concurrent
+   HTTP/1.1 server), `regex` (ECMAScript regex via `std::regex`), `crypto`
+   (SHA-256, HMAC-SHA256, hex, CSPRNG, constant-time compare), `zlib` (C FFI
+   over `libz`), and `sqlite` (C FFI over `libsqlite3`), verified by
+   `edoxac/tests/ecosystem.sh`.
+   Still needed: a sparse HTTP package registry/index later.
 
    *To look at for the `edoxa` manager:*
    - **Vocabulary & naming (checked 2026-12-24):** `doxeme` (unit/package, like
@@ -498,10 +500,10 @@ general-purpose use, these gaps must be addressed:
    (compiling `.c` files cleanly as C with automatic `-I` for `edoxart.h`;
    verified by `edoxac/tests/ffi.sh`).
 4. **IDE and developer tooling:** VS Code has syntax highlighting (`0.3.0`),
-   a DAP server (`vscode-edoxa/dap.js` on top of `--debug-json`), and a baseline
-   LSP server (`vscode-edoxa/lsp.js`: diagnostics, document symbols,
-   go-to-definition, hover, completion). Remaining: built-in formatter (`fmt`),
-   linter, and doc generator (`doc`).
+   a DAP server (`vscode-edoxa/dap.js` on top of `--debug-json`, with file:line
+   and function breakpoints), and a baseline LSP server (`vscode-edoxa/lsp.js`:
+   diagnostics, document symbols, go-to-definition, hover, completion).
+   `edoxa fmt`, `edoxa lint`, and `edoxa doc` are now implemented in `edoxa_cli.edoxa`.
 5. **Ergonomics for everyday code:** backtracking and relational style excel
    for search, compilers, parsers, rules, and symbolic AI, and π-calculus
    excels for concurrent services — while heavy mutable state, tight numerical

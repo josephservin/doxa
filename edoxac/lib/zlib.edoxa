@@ -1,0 +1,7 @@
+-- zlib: compression and decompression via system libz.
+-- Compile with: edoxac --link edoxac/lib/zlib_ext.c -lz your_program.edoxa
+module zlib.
+
+foreign "edoxa_zlib_version"    zlib_version    (out) semidet : string -> o.
+foreign "edoxa_zlib_compress"   zlib_compress   (in, out) semidet : string -> string -> o.
+foreign "edoxa_zlib_decompress" zlib_decompress (in, out) semidet : string -> string -> o.

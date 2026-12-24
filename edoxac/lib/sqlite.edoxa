@@ -1,0 +1,10 @@
+-- sqlite: SQLite 3 database bindings via system libsqlite3.
+-- Compile with: edoxac --link edoxac/lib/sqlite_ext.c -lsqlite3 your_program.edoxa
+module sqlite.
+
+-- sqlite_open Path Handle: opens (or creates) a SQLite DB; ":memory:" for in-memory
+foreign "edoxa_sqlite_open"         sqlite_open         (in, out) semidet : string -> int -> o.
+foreign "edoxa_sqlite_close"        sqlite_close        (in) semidet : int -> o.
+foreign "edoxa_sqlite_exec"         sqlite_exec         (in, in) semidet : int -> string -> o.
+-- sqlite_query_scalar Handle Sql Result: first column of first row as string
+foreign "edoxa_sqlite_query_scalar" sqlite_query_scalar (in, in, out) semidet : int -> string -> string -> o.

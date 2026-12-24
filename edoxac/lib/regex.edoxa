@@ -1,0 +1,14 @@
+-- regex: regular expression matching, search, replacement, and splitting
+-- (ECMAScript syntax via C++ std::regex). Invalid patterns fail cleanly.
+module regex.
+
+-- regex_match Pattern Text: succeeds if the entire Text matches Pattern
+foreign "edoxa_regex_match"    regex_match    (in, in) semidet : string -> string -> o.
+-- regex_find Pattern Text Match: binds Match to the first match in Text
+foreign "edoxa_regex_find"     regex_find     (in, in, out) semidet : string -> string -> string -> o.
+-- regex_find_all Pattern Text Matches: all non-overlapping matches in order
+foreign "edoxa_regex_find_all" regex_find_all (in, in, out) semidet : string -> string -> list string -> o.
+-- regex_replace Pattern Replacement Text Out: replaces all matches
+foreign "edoxa_regex_replace"  regex_replace  (in, in, in, out) semidet : string -> string -> string -> string -> o.
+-- regex_split Pattern Text Parts: splits Text on matches of Pattern
+foreign "edoxa_regex_split"    regex_split    (in, in, out) semidet : string -> string -> list string -> o.

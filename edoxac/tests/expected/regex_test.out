@@ -1,0 +1,7 @@
+match1 yes
+match2 no
+find: 12
+all: ["1", "22", "333"]
+replace: a# b# c#
+split: ["one", "two", "three"]
+bad no

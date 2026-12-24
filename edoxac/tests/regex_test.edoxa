@@ -1,0 +1,17 @@
+-- Test regex module: match, find, find_all, replace, split, invalid pattern.
+module regex_test.
+accumulate regex.
+
+type main o.
+main :-
+    ( regex_match("[a-z]+-[0-9]+", "edoxa-42") -> print "match1 yes\n" ; print "match1 no\n" ),
+    ( regex_match("[0-9]+", "edoxa-42") -> print "match2 yes\n" ; print "match2 no\n" ),
+    regex_find("[0-9]+", "item 12 costs 34", F),
+    printf("find: %s\n", [s(F)]),
+    regex_find_all("[0-9]+", "a1 b22 c333", All),
+    print "all: ", print All, nl,
+    regex_replace("[0-9]+", "#", "a1 b22 c333", Rep),
+    printf("replace: %s\n", [s(Rep)]),
+    regex_split("[,;]+\\s*", "one, two;;  three", Parts),
+    print "split: ", print Parts, nl,
+    ( regex_match("[invalid", "x") -> print "bad yes\n" ; print "bad no\n" ).

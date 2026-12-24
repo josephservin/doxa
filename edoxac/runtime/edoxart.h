@@ -89,6 +89,7 @@ int32_t edoxa_run_pending(void); /* perform the call that edoxa_tail has recorde
 /* Numbers that compiled code keeps in registers (codegen.cpp, "Numbers") */
 int64_t edoxa_int_value(edoxaTerm *t);   /* an error unless t is a number */
 double edoxa_float_value(edoxaTerm *t);
+const char *edoxa_string_value(edoxaTerm *t, size_t *len); /* NULL unless t is a string */
 edoxaTerm *edoxa_deref(edoxaTerm *t);
 int64_t edoxa_idiv(int64_t x, int64_t d); /* errors if d = 0 */
 int64_t edoxa_imod(int64_t x, int64_t d);

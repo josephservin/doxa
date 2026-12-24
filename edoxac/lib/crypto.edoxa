@@ -1,0 +1,20 @@
+-- crypto: SHA-256, HMAC-SHA256, hex encoding, constant-time equality,
+-- and CSPRNG random bytes (backed by the Edoxa runtime, zero extra link flags).
+module crypto.
+
+-- sha256_hex Data: lowercase hex SHA-256 digest of Data (alias of builtin sha256)
+func sha256_hex  string -> string.
+sha256_hex(Data) = sha256(Data).
+
+-- hmac_sha256 Key Message: lowercase hex HMAC-SHA256 (RFC 2104)
+foreign "edoxa_hmac_sha256" hmac_sha256 (in, in, out) semidet : string -> string -> string -> o.
+
+-- hex_encode Bytes Hex / hex_decode Hex Bytes
+foreign "edoxa_hex_encode" hex_encode (in, out) semidet : string -> string -> o.
+foreign "edoxa_hex_decode" hex_decode (in, out) semidet : string -> string -> o.
+
+-- random_hex N Hex: N cryptographically random bytes encoded as 2*N hex chars
+foreign "edoxa_random_hex" random_hex (in, out) semidet : int -> string -> o.
+
+-- const_time_eq A B: succeeds if strings A and B are equal (constant-time scan)
+foreign "edoxa_const_time_eq" const_time_eq (in, in) semidet : string -> string -> o.

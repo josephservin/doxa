@@ -1,0 +1,11 @@
+module zlib_test.
+accumulate zlib.
+
+type main o.
+main :-
+    Input = "edoxa edoxa edoxa edoxa edoxa edoxa edoxa edoxa",
+    zlib_compress(Input, Comp),
+    zlib_decompress(Comp, Out),
+    ( Out = Input, size(Comp) < size(Input) ->
+        print "ok    zlib roundtrip\n"
+    ; print "FAIL  zlib roundtrip\n", halt(1) ).

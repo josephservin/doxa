@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <filesystem>
 #include <mutex>
+#include <regex>
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -617,6 +618,150 @@ EDOXA_FN edoxa_io_exec_replace(edoxaTerm **a) {
   return ioFail(prog + ": " + strerror(errno));
 }
 
+static std::string toHex(const uint8_t *data, size_t n) {
+  static const char *hex = "0123456789abcdef";
+  std::string out(n * 2, '0');
+  for (size_t i = 0; i < n; ++i) {
+    out[2 * i]     = hex[data[i] >> 4];
+    out[2 * i + 1] = hex[data[i] & 0x0f];
+  }
+  return out;
+}
+
+static int hexVal(unsigned char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// Compact FIPS 180-4 SHA-256 returning 32 raw digest bytes.
+static void sha256Raw(const uint8_t *in, size_t len, uint8_t digest[32]) {
+  static const uint32_t K[64] = {
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  std::vector<uint8_t> msg(in, in + len);
+  uint64_t bitlen = (uint64_t)len * 8;
+  msg.push_back(0x80);
+  while ((msg.size() % 64) != 56) msg.push_back(0);
+  for (int i = 7; i >= 0; --i) msg.push_back((uint8_t)(bitlen >> (i * 8)));
+  auto rotr = [](uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
+  for (size_t off = 0; off < msg.size(); off += 64) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; ++i) {
+      w[i] = ((uint32_t)msg[off + 4 * i] << 24) | ((uint32_t)msg[off + 4 * i + 1] << 16) |
+             ((uint32_t)msg[off + 4 * i + 2] << 8) | msg[off + 4 * i + 3];
+    }
+    for (int i = 16; i < 64; ++i) {
+      uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a0 = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 64; ++i) {
+      uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      uint32_t ch = (e & f) ^ ((~e) & g);
+      uint32_t t1 = hh + S1 + ch + K[i] + w[i];
+      uint32_t S0 = rotr(a0, 2) ^ rotr(a0, 13) ^ rotr(a0, 22);
+      uint32_t maj = (a0 & b) ^ (a0 & c) ^ (b & c);
+      uint32_t t2 = S0 + maj;
+      hh = g; g = f; f = e; e = d + t1;
+      d = c; c = b; b = a0; a0 = t1 + t2;
+    }
+    h[0] += a0; h[1] += b; h[2] += c; h[3] += d;
+    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+  for (int i = 0; i < 8; ++i) {
+    digest[4 * i]     = (uint8_t)(h[i] >> 24);
+    digest[4 * i + 1] = (uint8_t)(h[i] >> 16);
+    digest[4 * i + 2] = (uint8_t)(h[i] >> 8);
+    digest[4 * i + 3] = (uint8_t)(h[i]);
+  }
+}
+
+extern "C" const char *edoxa_string_value(edoxaTerm *t, size_t *len) {
+  t = deref(t);
+  if (t->tag != T_STR) return nullptr;
+  std::string_view sv = SV(t);
+  if (len) *len = sv.size();
+  return sv.data();
+}
+
+EDOXA_FN edoxa_hmac_sha256(edoxaTerm **a) {
+  std::string key, msg;
+  if (!cstr(a[0], key) || !cstr(a[1], msg)) return 0;
+  uint8_t kblk[64] = {0};
+  if (key.size() > 64) {
+    sha256Raw((const uint8_t *)key.data(), key.size(), kblk);
+  } else {
+    memcpy(kblk, key.data(), key.size());
+  }
+  std::vector<uint8_t> ipad(64 + msg.size());
+  for (int i = 0; i < 64; ++i) ipad[i] = kblk[i] ^ 0x36;
+  if (!msg.empty()) memcpy(ipad.data() + 64, msg.data(), msg.size());
+  uint8_t inner[32];
+  sha256Raw(ipad.data(), ipad.size(), inner);
+  uint8_t opad[64 + 32];
+  for (int i = 0; i < 64; ++i) opad[i] = kblk[i] ^ 0x5c;
+  memcpy(opad + 64, inner, 32);
+  uint8_t out[32];
+  sha256Raw(opad, sizeof(opad), out);
+  return retS(a[2], toHex(out, 32));
+}
+
+EDOXA_FN edoxa_hex_encode(edoxaTerm **a) {
+  std::string s;
+  if (!cstr(a[0], s)) return 0;
+  return retS(a[1], toHex((const uint8_t *)s.data(), s.size()));
+}
+
+EDOXA_FN edoxa_hex_decode(edoxaTerm **a) {
+  std::string h;
+  if (!cstr(a[0], h) || (h.size() % 2) != 0) return 0;
+  std::string out;
+  out.reserve(h.size() / 2);
+  for (size_t i = 0; i < h.size(); i += 2) {
+    int hi = hexVal((unsigned char)h[i]);
+    int lo = hexVal((unsigned char)h[i + 1]);
+    if (hi < 0 || lo < 0) return 0;
+    out.push_back((char)((hi << 4) | lo));
+  }
+  return retS(a[1], out);
+}
+
+EDOXA_FN edoxa_random_hex(edoxaTerm **a) {
+  int64_t n = I(a[0]);
+  if (n < 0 || n > 1024 * 1024) return 0;
+  std::vector<uint8_t> buf((size_t)n);
+  if (n > 0) {
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f) return 0;
+    size_t got = fread(buf.data(), 1, (size_t)n, f);
+    fclose(f);
+    if (got != (size_t)n) return 0;
+  }
+  return retS(a[1], toHex(buf.data(), buf.size()));
+}
+
+EDOXA_FN edoxa_const_time_eq(edoxaTerm **a) {
+  std::string x, y;
+  if (!cstr(a[0], x) || !cstr(a[1], y)) return 0;
+  if (x.size() != y.size()) return 0;
+  unsigned char diff = 0;
+  for (size_t i = 0; i < x.size(); ++i) {
+    diff |= (unsigned char)(x[i] ^ y[i]);
+  }
+  return diff == 0 ? 1 : 0;
+}
+
 // Compact FIPS 180-4 SHA-256 returning lowercase 64-char hex digest.
 EDOXA_FN edoxa_sha256(edoxaTerm **a) {
   static const uint32_t K[64] = {
@@ -707,6 +852,69 @@ EDOXA_FN edoxa_exe_path(edoxaTerm **a) {
   if (!ec)
     out = p.string();
   return retS(a[0], out);
+}
+
+// ---------------------------------------------------------------------------
+// Regular expressions (ECMAScript syntax via std::regex)
+
+static bool compileRegex(edoxaTerm *patTerm, std::regex &re) {
+  std::string pat;
+  if (!cstr(patTerm, pat)) return false;
+  try {
+    re.assign(pat, std::regex::ECMAScript);
+    return true;
+  } catch (const std::regex_error &) {
+    return false;
+  }
+}
+
+EDOXA_FN edoxa_regex_match(edoxaTerm **a) {
+  std::regex re;
+  std::string text;
+  if (!compileRegex(a[0], re) || !cstr(a[1], text)) return 0;
+  return std::regex_match(text, re) ? 1 : 0;
+}
+
+EDOXA_FN edoxa_regex_find(edoxaTerm **a) {
+  std::regex re;
+  std::string text;
+  if (!compileRegex(a[0], re) || !cstr(a[1], text)) return 0;
+  std::smatch m;
+  if (!std::regex_search(text, m, re)) return 0;
+  return retS(a[2], m.str(0));
+}
+
+EDOXA_FN edoxa_regex_find_all(edoxaTerm **a) {
+  std::regex re;
+  std::string text;
+  if (!compileRegex(a[0], re) || !cstr(a[1], text)) return 0;
+  edoxaVec xs;
+  for (std::sregex_iterator it(text.begin(), text.end(), re), end; it != end; ++it) {
+    xs.push_back(stringTerm(it->str(0)));
+  }
+  return edoxa_unify(a[2], edoxa_list(xs));
+}
+
+EDOXA_FN edoxa_regex_replace(edoxaTerm **a) {
+  std::regex re;
+  std::string repl, text;
+  if (!compileRegex(a[0], re) || !cstr(a[1], repl) || !cstr(a[2], text)) return 0;
+  try {
+    return retS(a[3], std::regex_replace(text, re, repl));
+  } catch (const std::regex_error &) {
+    return 0;
+  }
+}
+
+EDOXA_FN edoxa_regex_split(edoxaTerm **a) {
+  std::regex re;
+  std::string text;
+  if (!compileRegex(a[0], re) || !cstr(a[1], text)) return 0;
+  edoxaVec xs;
+  for (std::sregex_token_iterator it(text.begin(), text.end(), re, -1), end; it != end; ++it) {
+    xs.push_back(stringTerm(it->str()));
+  }
+  return edoxa_unify(a[2], edoxa_list(xs));
 }
 EDOXA_FN edoxa_exit(edoxaTerm **a) { exitProgram((int)I(a[0])); }
 EDOXA_FN edoxa_gc(edoxaTerm **a) {
