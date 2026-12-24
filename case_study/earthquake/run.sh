@@ -13,7 +13,8 @@
 #                          and that data which do not agree are refused
 #                       6. headquarters and teams as agents (field2017.doxa),
 #                          under both schedules; and that to be told at once is
-#                          never worse than to find out, whatever closes
+#                          never worse than to find out, whatever closes, also
+#                          when a team on the road has to turn back
 #                       7. news that may be false (rumour2017.doxa), under both
 #                          schedules; and that what headquarters foresee is what
 #                          happens, and to weigh a rumour never worse, on average,
@@ -76,7 +77,7 @@ check refused expected/refused.out "$OUT/refused.out"
 "$OUT/rumour2017" data > "$OUT/rumour2017.out" 2>&1 &
 "$OUT/rumour2017" data --workers 8 --quantum 50 > "$OUT/rumour2017-schedule.out" 2>&1 &
 i=0
-for what in "0 jojutla-cholula 60" "30 IZUCAR 60" "150 ZACATEPEC 35"; do
+for what in "0 jojutla-cholula 60" "30 IZUCAR 60" "150 ZACATEPEC 35" "390 IZUCAR 70"; do
   i=$((i + 1))
   "$OUT/rumour2017" data $what > "$OUT/rumour2017-$i.out" 2>&1 &
 done
@@ -86,22 +87,24 @@ done
 "$DOXAC" field2017.doxa -o "$OUT/field2017" || exit 1
 "$OUT/field2017" data > "$OUT/field2017-a.out" 2>&1 &
 "$OUT/field2017" data 60 jojutla-atzala,jojutla-cholula > "$OUT/field2017-b.out" 2>&1 &
+# (and one in which a road closes while a team is on it)
+"$OUT/field2017" data 325 jojutla-cholula > "$OUT/field2017-c.out" 2>&1 &
 "$OUT/field2017" data --workers 8 --quantum 50 > "$OUT/field2017-schedule.out" 2>&1 &
 i=0
-for what in "0 jojutla-atzala" "0 ZACATEPEC,IXTLA" "180 IZUCAR" "310 jojutla-cholula" "0 jojutla-atzala,atzala-cholula"; do
+for what in "0 jojutla-atzala" "0 ZACATEPEC,IXTLA" "180 IZUCAR" "310 jojutla-cholula" "0 jojutla-atzala,atzala-cholula" "305 ZACATEPEC" "20 jojutla-atzala"; do
   i=$((i + 1))
   "$OUT/field2017" data ${what%% *} "${what#* }" > "$OUT/field2017-$i.out" 2>&1 &
 done
 # (here a team gets orders from who does not know yet what it knows)
-"$OUT/field2017" data 60 "jojutla-atzala,jojutla-cholula" 240 400 > "$OUT/field2017-6.out" 2>&1 &
+"$OUT/field2017" data 60 "jojutla-atzala,jojutla-cholula" 240 400 > "$OUT/field2017-8.out" 2>&1 &
 wait
-cat "$OUT/field2017-a.out" "$OUT/field2017-b.out" > "$OUT/field2017.out"
+cat "$OUT/field2017-a.out" "$OUT/field2017-b.out" "$OUT/field2017-c.out" > "$OUT/field2017.out"
 [ "${1:-}" = "--update" ] && cp "$OUT/field2017.out" expected/field2017.out
 check field2017 expected/field2017.out "$OUT/field2017.out"
 check field-schedule "$OUT/field2017-a.out" "$OUT/field2017-schedule.out"
 # the utilities of each run: as planned, told at once, by radio, no radio, late, silence;
 # and no team does what another does at the same time, or relies on what was never so
-for i in a b 1 2 3 4 5 6; do
+for i in a b c 1 2 3 4 5 6 7 8; do
   grep -H "in conflict\|it is not so\|it is so" "$OUT/field2017-$i.out"
   sed -n 's/.*utility \([-0-9.]*\)$/\1/p' "$OUT/field2017-$i.out" | tr '\n' ' ' |
     awk -v r="$i" '{ if (NF != 6 || $2 > $1 || $3 > $2 || $4 > $2 || $5 > $2 || $6 > $2) print "run " r ": " $0 } END { if (NR == 0) print "run " r ": nothing" }'
@@ -114,7 +117,7 @@ check rumour2017 expected/rumour2017.out "$OUT/rumour2017.out"
 check rumour-schedule "$OUT/rumour2017.out" "$OUT/rumour2017-schedule.out"
 # the better of the two worths that headquarters expect is the one of the table; and no
 # team does what another does at the same time
-for f in "$OUT/rumour2017.out" "$OUT/rumour2017-1.out" "$OUT/rumour2017-2.out" "$OUT/rumour2017-3.out"; do
+for f in "$OUT/rumour2017.out" "$OUT/rumour2017-1.out" "$OUT/rumour2017-2.out" "$OUT/rumour2017-3.out" "$OUT/rumour2017-4.out"; do
   grep -H "in conflict" "$f"
   awk -v f="$f" '
     $1 == "believe" || $1 == "ignore" { if ($4 > other) other = $4 }

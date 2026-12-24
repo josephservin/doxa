@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puebla and Morelos, 2017 · Earthquake HQ · Doxa</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="min-h-full bg-slate-950 text-slate-200 antialiased">
+
+<header class="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+  <div class="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
+    <div>
+      <h1 class="text-sm font-semibold uppercase tracking-[0.25em] text-slate-100">19 September 2017</h1>
+      <p class="text-xs text-slate-500">headquarters and two teams, compiled from <span id="program" class="font-mono text-slate-400">field2017.doxa</span></p>
+    </div>
+    <a href="index.html" class="rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-sky-300 ring-1 ring-slate-700 hover:bg-slate-700">← The missions of the paper</a>
+    <div id="runinfo" role="status" class="ml-auto font-mono text-xs text-slate-500"></div>
+  </div>
+  <form id="ask" class="mx-auto flex max-w-[1680px] flex-wrap items-end gap-4 px-5 pb-3 text-xs text-slate-400">
+    <label class="flex flex-col gap-1">What
+      <select name="program" class="rounded bg-slate-900 px-2 py-1.5 text-slate-200 ring-1 ring-slate-700">
+        <option value="field">something closes</option>
+        <option value="rumour">somebody says that something closed</option>
+      </select></label>
+    <label class="flex flex-col gap-1">Which
+      <select name="what" class="max-w-80 rounded bg-slate-900 px-2 py-1.5 text-slate-200 ring-1 ring-slate-700"></select></label>
+    <label class="flex flex-col gap-1">When (after the start)
+      <input name="minute" type="time" step="300" value="05:25" required class="rounded bg-slate-900 px-2 py-1 font-mono text-slate-200 ring-1 ring-slate-700"></label>
+    <label data-for="field" class="flex flex-col gap-1">Radio late by, minutes
+      <input name="late" type="number" min="0" max="1440" step="5" value="60" required class="w-24 rounded bg-slate-900 px-2 py-1 font-mono text-slate-200 ring-1 ring-slate-700"></label>
+    <label data-for="field" class="flex flex-col gap-1">Silence until
+      <input name="back" type="time" step="300" value="08:00" required class="rounded bg-slate-900 px-2 py-1 font-mono text-slate-200 ring-1 ring-slate-700"></label>
+    <label data-for="rumour" class="hidden flex-col gap-1">Right, times in 100
+      <input name="percent" type="number" min="1" max="99" value="70" required class="w-20 rounded bg-slate-900 px-2 py-1 font-mono text-slate-200 ring-1 ring-slate-700"></label>
+    <button id="go" class="rounded-md bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:cursor-wait disabled:opacity-50">Run the mission</button>
+  </form>
+</header>
+
+<main class="mx-auto grid max-w-[1680px] grid-cols-12 gap-4 p-5">
+  <p id="error" role="alert" class="col-span-12 hidden rounded-lg bg-red-950 p-3 font-mono text-xs whitespace-pre-wrap text-red-200 ring-1 ring-red-800"></p>
+
+  <section class="card col-span-12">
+    <div class="card-head"><h2>The runs compared</h2><span class="text-[11px] text-slate-500">choose one to follow it</span></div>
+    <div id="runs" class="overflow-x-auto p-3"></div>
+  </section>
+
+  <section class="card col-span-12">
+    <div class="card-head"><h2>What each team does</h2>
+      <div class="flex flex-wrap gap-3 text-[11px] text-slate-400" id="legend"></div></div>
+    <div class="flex items-center gap-3 px-4 pt-3">
+      <button id="play" class="tbtn w-16">▶ play</button>
+      <input id="scrub" type="range" min="0" value="0" aria-label="time" class="flex-1 accent-sky-500">
+      <span id="clock" class="w-16 text-right font-mono text-lg text-slate-100">0:00</span>
+    </div>
+    <svg id="gantt" class="w-full" role="img" aria-label="The jobs of each team over time"></svg>
+  </section>
+
+  <section class="card col-span-12 lg:col-span-7">
+    <div class="card-head"><h2>The map</h2><span class="text-[11px] text-slate-500">straight lines, not the roads themselves</span></div>
+    <svg id="map" viewBox="0 0 800 460" class="w-full" role="img" aria-label="Towns, hospitals and teams"></svg>
+  </section>
+
+  <section class="card col-span-12 lg:col-span-5">
+    <div class="card-head"><h2>What is said and done</h2></div>
+    <ol id="log" class="max-h-[460px] overflow-y-auto p-3 text-xs"></ol>
+  </section>
+
+  <details class="card col-span-12">
+    <summary class="card-head cursor-pointer"><h2>What the program printed</h2></summary>
+    <pre id="report" class="overflow-x-auto p-4 font-mono text-[11px] text-slate-400"></pre>
+  </details>
+  <p class="col-span-12 text-xs text-slate-500">The towns, hospitals, roads, travel times and damage are data. What closes, the rumours, how reliable they are, the starting place of the teams and how long they work in a town are assumed (data/README.md).</p>
+</main>
+<script src="field.js"></script>
+</body>
+</html>

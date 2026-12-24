@@ -194,6 +194,7 @@ func main() {
 		writeJSON(w, http.StatusOK, last)
 	})
 	mux.HandleFunc("GET /api/live", h.live)
+	(&field{dir: d, doxac: c, runs: map[string]*FieldRun{}}).routes(mux)
 	mux.HandleFunc("POST /api/run", func(w http.ResponseWriter, r *http.Request) {
 		run, err := h.run(r.Context(), intParam(r, "workers"), intParam(r, "quantum"))
 		if err != nil {

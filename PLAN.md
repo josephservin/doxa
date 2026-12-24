@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (211), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (6) |
+| Tests | done: `doxac/tests/run.sh` (211), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (12) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
 | The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | A headquarters for the earthquake: a Go web application (Tailwind) that runs the compiled program with a JSON trace and replays the missions (messages, plan, goals, norms with deadlines, beliefs, sanctions) | done (2026-12-22): [case_study/earthquake/hq/](case_study/earthquake/hq/), §10 of the case document |
@@ -145,10 +145,20 @@ The previous version of Doxa is archived in
      only these two kinds of plan are compared; with several doubts the worth foreseen is an
      estimate; the teams do not hear rumours, and a trip that succeeds does not
      tell headquarters that a rumour was false.
+     Breaking off an action under way: done (2026-12-23), `choose_or_break`. Checked against
+     all the ways to go on, on more than 300 random problems. In `field.doxa` a team turns back when
+     headquarters tell it in time that its road has closed or its hospital is evacuated; the way
+     back is as long as what it has driven, and a rescue that is left is lost. What an action
+     relies on must now hold until half way, not only at the start. Checked on 16 closures and
+     9 rumours, most of them during a trip, with three rules broken on purpose. Found: when the road Jojutla -
+     Cholula closes at 5:25 with a team on it, the three towns are helped by 13:35 if
+     headquarters are told at once, by 13:50 if the team finds it out and has a radio, by
+     15:05 without radio. Limits: a team breaks off only on orders from headquarters; past half
+     way it always gets through.
+     The missions of 2017 in the headquarters web application: done (2026-12-23),
+     `hq/static/field.html`: what closes or what is said, when, and the radio are chosen in the page.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
-     - to break off an action under way (a team on a road that closes), which
-       `choose_again` does not do;
      - in `field.doxa`: a team sent to look whether a rumour is true, and what a trip that
        succeeds says about it;
      - durations in the syntax of actions (`lasting 60`);

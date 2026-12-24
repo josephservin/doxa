@@ -224,6 +224,48 @@ check_again(Seed, R) :-
         ; R = worse, printf("again seed %d: the search finds nothing\n", [i(Seed)]) )
     ; R = no_way ).
 
+-- The same, when what is under way may be broken off, with nothing done, now or a little later:
+-- as good as the best of all the ways to go on after each choice
+kind break_result ::= broke_off yes_no | no_break | bad_break.
+type check_break  int -> break_result -> o.
+check_break(Seed, R) :-
+    joint_problem(Seed, O, K, Ts0, Fs, H), world(K, W),
+    map(T\ X\ sigma N\ sigma As\ (T = team(N, As), X = team(N, [action("left", [cond(p(9), 1.0)], []) | As])), Ts0, Ts),
+    ( choose_teams(O, K, Ts0, joint_lasts, Fs, H, joint(Js0, _, _, _)),
+      draw(3, T0, Seed * 17 + 7, S1), Now is T0 + 1, draw(2, Later, S1, S2), draw(2, More, S2, S3), several(More + 1, some_news(Now), News, S3, _),
+      filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), B < Now), Js0, Past),
+      findall(X\ sigma N\ sigma B\ sigma E\ sigma A\ sigma F\ (member(job(N, B, E, A), Past), E > Now, F is Now + Later, X = break_off(N, F, "left")), Brs), not(Brs = []) ->
+        O = lorder(Ns, _, _, _),
+        -- every history there may be: each job under way as it is, or left
+        findall(X\ sigma Js\ sigma I\ (left_some(Ns, Now, Now + Later, Past, Js, I), X = pr(Js, I)), Pasts),
+        solutions(M\ sigma P\ sigma I\ sigma Js\ sigma Ended\ sigma Busy\ sigma Ws\ sigma W1\ sigma All\ sigma X\ sigma Rs\ sigma Bs\ sigma U\ sigma U1\ sigma E1\ sigma N1\ sigma N2\ sigma T1\
+                      (member(pr(P, I), Pasts),
+                       filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), E =< Now), P, Ended), filter(J\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), E > Now), P, Busy),
+                       states_of(Ts, W, News, Ended, Ws), rev(Ws, [pr(T1, W1) | _]),
+                       every_joint(Ts, W1, Now, H, Busy, Js), append(P, Js, All), weigh_history(O, K, Ts, Fs, News, All, X),
+                       X = joint(_, Rs, Bs, U), not(Rs = []), joint_merit(X, merit(U1, E1, N1)), N2 is N1 - I, M = merit(U1, E1, N2)), Ms), rev(Ms, Best),
+        ( choose_or_break(O, K, Ts, joint_lasts, Fs, H, history(Now, Past, News), Brs, X1) ->
+            joint_merit(X1, merit(U2, E2, N3)), X1 = joint(Js1, _, _, _), filter(J\ sigma N\ sigma B\ sigma E\ J = job(N, B, E, "left"), Js1, Left), length(Left, L), N4 is N3 - L,
+            ( Best = [merit(U2, E2, N4) | _] -> R = broke_off(if L > 0 then yes else no)
+            ; R = bad_break, printf("break seed %d: all %s, search %s after %s %s\n",
+                                    [i(Seed), s(term_to_string(Best)), s(term_to_string(X1)), s(term_to_string(Past)), s(term_to_string(News))]) )
+        ; Best = [] -> R = no_break
+        ; R = bad_break, printf("break seed %d: the search finds nothing\n", [i(Seed)]) )
+    ; R = no_break ).
+type left_some  list (norm fact) -> int -> int -> list job -> list job -> int -> o.
+left_some(_, _, _, [], [], 0).
+left_some(Ns, Now, F, [job(N, B, E, A) | Js], [J | Js1], I) :-
+    left_some(Ns, Now, F, Js, Js1, I0),
+    ( J = job(N, B, E, A), I = I0
+    ; E > Now, not(sigma X\ (member(X, Ns), (sigma L\ sigma C\ sigma I1\ sigma S\ sigma V\ sigma T\ (X = norm(I1, S, V, forbidden, T, C, L), (T = to_do(A) ; (sigma F1\ T = to_act(F1)) ; (sigma Z\ sigma D\ T = timed(Z, A, D))))))),
+      J = job(N, B, F, "left"), I is I0 + 1 ).
+
+type break_checks  int -> int -> o.
+break_checks(First, N) :-
+    range(First, First + N - 1, Seeds), map(check_break, Seeds, Rs),
+    filter(R\ R = bad_break, Rs, Ds), length(Ds, D), filter(R\ R = no_break, Rs, Zs), length(Zs, Z), filter(R\ R = broke_off(yes), Rs, Cs), length(Cs, C), Same is N - D - Z,
+    printf("%d problems where an action may be broken off: as good as the best in %d (%d break one off), nothing to try in %d, worse in %d\n", [i(N), i(Same), i(C), i(Z), i(D)]).
+
 type again_checks  int -> int -> o.
 again_checks(First, N) :-
     range(First, First + N - 1, Seeds), map(check_again, Seeds, Rs),
@@ -324,7 +366,7 @@ main :-
     filter(R\ sigma G\ (R = same(G), G > 0), Rs, Gs), length(Gs, G), Same is N - D - Z,
     printf("%d problems: as good as the best in %d (%d of them wait), no schedule in %d, different in %d\n",
            [i(N), i(Same), i(G), i(Z), i(D)]),
-    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J),
+    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J), break_checks(First, J),
     disaster(O), responder(K),
     Ls = [pr("detect_shock", 1), pr("detect_poison", 1), pr("stop_water", 1), pr("build_shelter", 4),
           pr("evacuate", 5), pr("get_medicine", 3), pr("secure", 3)],

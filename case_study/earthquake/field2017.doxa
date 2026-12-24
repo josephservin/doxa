@@ -28,7 +28,7 @@ main :-
     program_args Args, ( Args = [Dir | _] -> true ; Dir = "data" ), the_setup Dir Up, Up = setup _ K _ _ _ _,
     ( Args = [_, A1 | _], string_to_int A1 A2 -> Minute = A2 ; Minute = 240 ), At is Minute div 5,
     ( Args = [_, _, What | _] -> true ; What = "jojutla-cholula,ZACATEPEC" ),
-    split "," What = Whats, map (closes K) Whats Fss, foldl (X\ L0\ L\ append L0 X L) Fss nil Facts,
+    trace_places K, split "," What = Whats, map (closes K) Whats Fss, foldl (X\ L0\ L\ append L0 X L) Fss nil Facts,
     map (P\ X\ X = news At (says P (-1.0)) [effect P (-1.0)]) Facts Truth,
     printf "The mission of two teams, in the field. What happens at %s (invented):\n" [s (clock Minute)],
     forall (member (news _ Said _) Truth) (printf "  %s\n" [s Said]),

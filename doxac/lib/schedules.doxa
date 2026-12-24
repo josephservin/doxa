@@ -190,6 +190,13 @@ weigh_history(O, K, Ts, Fs, Xs, Js, joint(Js, Rs, Bs, U)) :-
 -- too, and weighs the whole period: what is past is the same for every continuation,
 -- but the deadlines that run go on. Durations are those of the jobs to come.
 --
+-- choose_or_break(O, K, Teams, Durations, Fades, H, History, Breaks, Out): the same, when some of the
+-- actions under way may be broken off now. break_off(Team, End, Action): what the team has
+-- under way may be left, and then the team is free at End (Now or later: it may have to come back), and
+-- what it did counts as Action, a job of its own in the history (one without effects, say). So
+-- an obligation to do what was broken off has not been met. What a norm forbids cannot be
+-- broken off here: it was begun, and the history would no longer show it. If to go on is as good, one goes on.
+--
 -- The state of a course has, besides what choose (kelsen) keeps, the time left to each pending
 -- instance and to each action under way. What a desire has lost when it is reached
 -- counts as paid; since nothing rises, a course that was in a state before, having paid
@@ -208,28 +215,57 @@ weigh_history(O, K, Ts, Fs, Xs, Js, joint(Js, Rs, Bs, U)) :-
 -- (one that may be put off) could start does it go by units, and then only such actions
 -- start between two ends. An action put off for a deadline is put off just enough: see
 -- put_off. The coarser the unit, the faster this is.
+kind break_off ::= break_off string int string.
 type choose_schedule  lorder P -> agent P -> list (pair string int) -> int -> schedule -> o.
 type choose_fading    lorder P -> agent P -> list (pair string int) -> list fades -> int -> schedule -> o.
 type choose_again     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P -> joint -> o.
+type choose_or_break  lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P -> list break_off -> joint -> o.
 type choose_teams     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> joint -> o.
 choose_schedule(O, K, Lasts, H, Out) :- choose_fading(O, K, Lasts, [], H, Out).
 choose_fading(O, K, Lasts, Fs, H, schedule(Slots, Rs, Bs, U)) :-
     agent_name(K, Ag), actions(K, As), choose_teams(O, K, [team(Ag, As)], Lasts, Fs, H, joint(Js, Rs, Bs, U)),
     map(J\ S\ sigma N\ sigma B\ sigma E\ sigma A\ (J = job(N, B, E, A), S = slot(B, E, A)), Js, Slots).
 choose_teams(O, K, Teams, Lasts, Fs, H, Out) :- choose_again(O, K, Teams, Lasts, Fs, H, history(0, [], []), Out).
-choose_again(O, K, Teams, Lasts, Fs, H, Hist, Out) :-
-    check_fades(Fs), check_history(Teams, Hist), Hist = history(Now, Past, News),
+choose_again(O, K, Teams, Lasts, Fs, H, Hist, Out) :- choose_or_break(O, K, Teams, Lasts, Fs, H, Hist, [], Out).
+choose_or_break(O, K, Teams, Lasts, Fs, H, Hist, Breaks, Out) :-
+    check_fades(Fs), Hist = history(Now, Past, News), check_breaks(Now, Breaks),
+    -- one beginning for each choice of what to break off: the search goes on from all of them
+    pasts(O, Now, Breaks, Past, Pasts), all(X\ sigma Js\ sigma I\ (X = pr(Js, I), check_history(Teams, history(Now, Js, News))), Pasts),
     problem_of(O, K, Pb, Most, course_to(W0, _, Ws0, Ps0, _, _)), Pb = problem(_, _, _, Gs, _, _, Rs, _),
-    replay(Pb, Fs, Teams, Hist, course_to(W0, [], Ws0, Ps0, 0, []), Start, Busy),
     map(T\ C\ sigma N\ sigma As\ sigma Xs\
             (T = team(N, As),
              map(A\ X\ sigma M\ sigma D\ sigma Pre\ sigma Post\ sigma L\
                      (A = action(M, Pre, Post), lasts(Lasts, M, D), D > 0, put_off(Rs, Gs, A, L),
                       X = task(A, D, L)), As, Xs),
              C = crew(N, Xs)), Teams, Cs),
-    empty_map(M0), S0 = moment(Start, Busy, [], yes, []), look_at(Pb, Fs, Most, Cs, H, Now, 0, S0, nothing, M0, Seen, leaf, Q),
-    explore(Pb, Fs, Most, Cs, H, Q, Seen, nothing, found(_, _, _, Rev)),
-    rev(Rev, New), append(Past, New, Js), weigh_history(O, K, Teams, Fs, News, Js, Out0), no_delay(O, K, Teams, Fs, Now, News, Out0, Out).
+    empty_map(M0),
+    foldl(X\ Y0\ Y1\ sigma Js0\ sigma I\ sigma Start\ sigma Busy\ sigma Rev0\ sigma Seen0\ sigma Seen1\ sigma Q0\ sigma Q1\
+              (X = pr(Js0, I), Y0 = pr(Seen0, Q0), Y1 = pr(Seen1, Q1),
+               replay(Pb, Fs, Teams, history(Now, Js0, News), course_to(W0, [], Ws0, Ps0, 0, []), Start, Busy), rev(Js0, Rev0),
+               look_at(Pb, Fs, Most, Cs, H, Now, I, moment(Start, Busy, [], yes, Rev0), nothing, Seen0, Seen1, Q0, Q1)),
+          Pasts, pr(M0, leaf), pr(Seen, Q)),
+    explore(Pb, Fs, Most, Cs, H, Q, Seen, nothing, found(_, _, _, Rev)), rev(Rev, Js), weigh_history(O, K, Teams, Fs, News, Js, Out0), no_delay(O, K, Teams, Fs, Now, News, Out0, Out).
+
+-- pasts(O, Now, Breaks, Jobs, Pasts): what may have been done by the time Now: the jobs, with all
+-- that is under way, or with some of it broken off; each with how much is broken off
+type pasts  lorder P -> int -> list break_off -> list job -> list (pair (list job) int) -> o.
+pasts(O, Now, Breaks, Js, Pasts) :-
+    norms_of(O, Ns),
+    foldl(X\ Ps0\ Ps\ sigma M\ sigma F\ sigma C\ sigma B\ sigma E\ sigma A\ sigma Ps1\
+              (X = break_off(M, F, C),
+               ( once((member(job(M, B, E, A), Js), B < Now, E > Now)), not(is_forbidden(Ns, A)) ->
+                   map(P\ P1\ sigma Js0\ sigma I\ sigma Js1\ sigma I1\
+                           (P = pr(Js0, I), I1 is I + 1, P1 = pr(Js1, I1),
+                            map(J\ J1\ (if (J = job(M, B, E, A)) then J1 = job(M, B, F, C) else J1 = J), Js0, Js1)), Ps0, Ps1), append(Ps0, Ps1, Ps)
+               ; Ps = Ps0 )), Breaks, [pr(Js, 0)], Pasts).
+type is_forbidden  list (norm P) -> string -> o.
+is_forbidden(Ns, A) :-
+    once((member(norm(_, _, _, forbidden, T, _, _), Ns), ( T = timed(_, A, _) ; T = to_do(A) ; T = to_act(_) ))).
+type check_breaks  int -> list break_off -> o.
+check_breaks(Now, Bs) :-
+    ( member(break_off(M, F, _), Bs), F < Now -> error("schedules: what is broken off cannot end before now: " ^ M)
+    ; once((nth(I, Bs, break_off(M, _, _)), nth(I1, Bs, break_off(M, _, _)), I < I1)) -> error("schedules: two ways to break off for one team: " ^ M)
+    ; true ).
 
 -- check_history(Teams, History): stops if the history cannot be
 type check_history  list (team P) -> history P -> o.
