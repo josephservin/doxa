@@ -1,0 +1,11 @@
+-- C FFI test: links tests/ffi_ext.c and -lm using edoxac --link / -l.
+module ffi.
+
+foreign "c_hypot_fn"   c_hypot      : real -> real -> real.
+foreign "c_triple_add" c_triple_add (in, in, out) det : int -> int -> int -> o.
+
+type main o.
+main :-
+    H is c_hypot(3.0, 4.0),
+    c_triple_add(10, 5, T),
+    printf("hypot=%g triple_add=%d\n", [r(H), i(T)]).

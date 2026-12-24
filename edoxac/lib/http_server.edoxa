@@ -1,0 +1,115 @@
+-- http_server: a lightweight concurrent HTTP/1.1 server library in pure Edoxa.
+-- Built on `net.serve_socket`, so each request runs in its own pi-calculus process.
+--
+-- Example:
+--   accumulate http_server.
+--   handler(http_req("GET", "/hello", _, _), Resp) :- Resp = text_resp(200, "hello\n").
+--   handler(_, Resp) :- Resp = text_resp(404, "not found\n").
+--   main :- serve_http("127.0.0.1", 8080, handler).
+module http_server.
+accumulate lists, net.
+
+-- http_req Method Path Headers Body
+kind http_req  ::= http_req string string (list (pair string string)) string.
+-- http_resp Status ContentType Body
+kind http_resp ::= http_resp int string string.
+
+func text_resp  int -> string -> http_resp.
+text_resp(Status, Body) = http_resp(Status, "text/plain; charset=utf-8", Body).
+
+func json_resp  int -> string -> http_resp.
+json_resp(Status, Body) = http_resp(Status, "application/json", Body).
+
+func status_reason  int -> string.
+status_reason(200) = "OK".
+status_reason(201) = "Created".
+status_reason(204) = "No Content".
+status_reason(400) = "Bad Request".
+status_reason(403) = "Forbidden".
+status_reason(404) = "Not Found".
+status_reason(405) = "Method Not Allowed".
+status_reason(500) = "Internal Server Error".
+status_reason(_)   = "OK".
+
+-- Lowercase ASCII helper for HTTP header names
+func hs_lower  string -> string.
+hs_lower(S) = hs_lower_at(S, 0, size(S)).
+func hs_lower_at  string -> int -> int -> string.
+hs_lower_at(_, I, Len) = "" :- I >= Len.
+hs_lower_at(S, I, Len) = Ch ^ hs_lower_at(S, I + 1, Len) :-
+    I < Len, byte_at(S, I, B),
+    ( B >= 65, B =< 90 -> B1 is B + 32, Ch = codes_to_string([B1])
+    ; Ch = substring(S, I, 1) ).
+
+type hs_strip_cr  string -> string -> o.
+hs_strip_cr(S, Out) :-
+    Len = size(S),
+    ( Len > 0, byte_at(S, Len - 1, 13) -> Out = substring(S, 0, Len - 1) ; Out = S ).
+
+type hs_read_headers  socket -> list (pair string string) -> list (pair string string) -> o.
+hs_read_headers(S, Acc, Out) :-
+    ( receive_line(S, Raw) ->
+        hs_strip_cr(Raw, Line),
+        ( Line = "" -> rev(Acc, Out)
+        ; string_index(":", Line, Colon) ->
+            K = hs_lower(trim(substring(Line, 0, Colon))),
+            V = trim(substring(Line, Colon + 1, size(Line) - Colon - 1)),
+            hs_read_headers(S, [pr(K, V) | Acc], Out)
+        ; hs_read_headers(S, Acc, Out) )
+    ; rev(Acc, Out) ).
+
+type hs_content_length  list (pair string string) -> int -> o.
+hs_content_length(Hs, Len) :-
+    ( once(member(pr("content-length", Raw), Hs)), string_to_int(trim(Raw), N), N > 0 ->
+        Len = N
+    ; Len = 0 ).
+
+type hs_read_body  socket -> int -> string -> o.
+hs_read_body(_, 0, "").
+hs_read_body(S, N, Body) :-
+    N > 0,
+    ( receive_text(S, N, Chunk) -> Body = Chunk ; Body = "" ).
+
+type req_header  string -> http_req -> string -> o.
+req_header(Name, http_req(_, _, Hs, _), Val) :-
+    L = hs_lower(Name),
+    once(member(pr(L, Val), Hs)).
+
+type format_http_resp  http_resp -> string -> o.
+format_http_resp(http_resp(Code, CType, Body), Wire) :-
+    Reason = status_reason(Code),
+    BLen = size(Body),
+    Wire = "HTTP/1.1 " ^ int_to_string(Code) ^ " " ^ Reason ^ "\r\n"
+         ^ "Content-Type: " ^ CType ^ "\r\n"
+         ^ "Content-Length: " ^ int_to_string(BLen) ^ "\r\n"
+         ^ "Connection: close\r\n"
+         ^ "\r\n"
+         ^ Body.
+
+type handle_http_conn  (http_req -> http_resp -> o) -> socket -> o.
+handle_http_conn(Handler, S) :-
+    ( receive_line(S, RawReqLine) ->
+        hs_strip_cr(RawReqLine, ReqLine),
+        Parts = split(" ", ReqLine),
+        ( Parts = [Method, Path | _] ->
+            hs_read_headers(S, [], Headers),
+            hs_content_length(Headers, CLen),
+            hs_read_body(S, CLen, Body),
+            Req = http_req(Method, Path, Headers, Body),
+            ( once(Handler(Req, Resp)) -> true
+            ; Resp = text_resp(500, "internal server error\n") ),
+            format_http_resp(Resp, Wire),
+            ( send_text(S, Wire) -> true ; true )
+        ; ( send_text(S, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") -> true ; true ) )
+    ; true ),
+    close_socket(S).
+
+-- serve_http_on Listener Handler: serve HTTP/1.1 on an already-bound listener
+type serve_http_on  listener -> (http_req -> http_resp -> o) -> o.
+serve_http_on(L, Handler) :- serve_socket(L, handle_http_conn(Handler)).
+
+-- serve_http Host Port Handler: listen on Host:Port and serve HTTP/1.1 requests
+type serve_http  string -> int -> (http_req -> http_resp -> o) -> o.
+serve_http(Host, Port, Handler) :-
+    listen(Host, Port, L),
+    serve_http_on(L, Handler).

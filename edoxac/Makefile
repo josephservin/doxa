@@ -64,6 +64,7 @@ $(BUILD)/src/%.o: src/%.cpp $(EDOXAC_HEADERS)
 test: all
 	sh tests/run.sh
 	sh tests/cli.sh
+	sh tests/ffi.sh
 
 test-cli: all
 	sh tests/cli.sh

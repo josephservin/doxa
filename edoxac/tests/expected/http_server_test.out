@@ -1,0 +1,3 @@
+GET /hello -> 200 hello world
+POST /echo -> 200 {"ok":true}
+GET /missing -> 404 not found

@@ -46,6 +46,9 @@ using namespace llvm;
 struct Options {
   std::string Input, Output;
   std::vector<std::string> Includes;
+  std::vector<std::string> LinkDirs;
+  std::vector<std::string> LinkLibs;
+  std::vector<std::string> LinkFiles;
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;
@@ -57,6 +60,9 @@ static void usage() {
           "  (source files end in .edoxa; the former extension .k is still accepted)\n"
           "  -o <file>      name of the executable (default: main module name)\n"
           "  -I <dir>       search <dir> for imported modules\n"
+          "  -L <dir>       add <dir> to the linker library search path\n"
+          "  -l <lib>       link against system/C library <lib>\n"
+          "  --link <file>  link an extra C/C++ source, object, or archive file\n"
           "  --check        stop after semantic analysis\n"
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
@@ -73,6 +79,16 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Output = argv[++I];
     } else if (A == "-I" && I + 1 < argc) {
       O.Includes.push_back(argv[++I]);
+    } else if (A == "-L" && I + 1 < argc) {
+      O.LinkDirs.push_back(argv[++I]);
+    } else if (A.size() > 2 && A[0] == '-' && A[1] == 'L') {
+      O.LinkDirs.push_back(A.substr(2));
+    } else if (A == "-l" && I + 1 < argc) {
+      O.LinkLibs.push_back(argv[++I]);
+    } else if (A.size() > 2 && A[0] == '-' && A[1] == 'l') {
+      O.LinkLibs.push_back(A.substr(2));
+    } else if (A == "--link" && I + 1 < argc) {
+      O.LinkFiles.push_back(argv[++I]);
     } else if (A == "--emit-llvm") {
       O.EmitLLVM = true;
     } else if (A == "-c") {
@@ -354,8 +370,33 @@ int main(int argc, char **argv) {
   }
   std::string Link = commandOr("EDOXA_CXX", EDOXAC_CXX, "c++") +
                      // the macOS version of the object; elsewhere the linker may be gcc, which has no -target
-                     (TT.isOSDarwin() ? " -target " + quote(TT.str()) : std::string()) + " " + quote(Obj) + " " +
-                     quote(Tools.Runtime) + " -o " + quote(O.Output);
+                     (TT.isOSDarwin() ? " -target " + quote(TT.str()) : std::string()) + " " + quote(Obj);
+  if (!O.LinkFiles.empty()) {
+    // Allow C/C++ foreign files to #include <edoxart.h> directly.
+    std::string IncDir = dirOf(Tools.Runtime) + "/../runtime";
+    if (!exists(IncDir + "/edoxart.h")) {
+      IncDir = dirOf(Tools.Runtime) + "/../include/edoxa";
+    }
+    if (exists(IncDir + "/edoxart.h")) {
+      Link += " -I" + quote(IncDir);
+    }
+    for (auto &F : O.LinkFiles) {
+      bool IsC = F.size() > 2 && F.substr(F.size() - 2) == ".c";
+      if (IsC) {
+        Link += " -x c " + quote(F) + " -x none";
+      } else {
+        Link += " " + quote(F);
+      }
+    }
+  }
+  Link += " " + quote(Tools.Runtime);
+  for (auto &D : O.LinkDirs) {
+    Link += " -L" + quote(D);
+  }
+  for (auto &L : O.LinkLibs) {
+    Link += " -l" + quote(L);
+  }
+  Link += " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "edoxac: link failed: %s\n", Link.c_str());
     return 1;

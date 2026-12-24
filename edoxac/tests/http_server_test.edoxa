@@ -1,0 +1,25 @@
+-- Test http_server (pure Edoxa HTTP/1.1 server) against http (HTTP client).
+module http_server_test.
+accumulate http_server, http.
+
+type app_handler  http_req -> http_resp -> o.
+app_handler(http_req("GET", "/hello", _, _), text_resp(200, "hello world")).
+app_handler(http_req("POST", "/echo", _, Body), json_resp(200, Body)).
+app_handler(_, text_resp(404, "not found")).
+
+type main  o.
+main :-
+    listen("127.0.0.1", 0, L),
+    Port = port_of(L),
+    spawn (serve_http_on(L, app_handler)),
+    Base = "http://127.0.0.1:" ^ int_to_string(Port),
+    http_get(Base ^ "/hello", R1),
+    status_of(R1, S1), body_of(R1, B1),
+    printf("GET /hello -> %d %s\n", [i(S1), s(B1)]),
+    http_request("POST", Base ^ "/echo", [pr "Content-Type" "application/json"], "{\"ok\":true}", R2),
+    status_of(R2, S2), body_of(R2, B2),
+    printf("POST /echo -> %d %s\n", [i(S2), s(B2)]),
+    http_get(Base ^ "/missing", R3),
+    status_of(R3, S3), body_of(R3, B3),
+    printf("GET /missing -> %d %s\n", [i(S3), s(B3)]),
+    close_listener(L).

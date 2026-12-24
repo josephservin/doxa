@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang llvm-dev libzstd-dev openssl perl curl python3 nodejs
+
+      - name: Build edoxac, runtime, and edoxa CLI
+        run: make -C edoxac all
+
+      - name: Run CLI and FFI tests
+        run: |
+          sh edoxac/tests/cli.sh
+          sh edoxac/tests/ffi.sh
+
+      - name: Run compiler and standard library suite
+        run: sh edoxac/tests/run.sh
+
+      - name: Run DAP adapter smoke test
+        run: node vscode-edoxa/test/dap.js

@@ -461,19 +461,17 @@ compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
 normative, epistemic, and doxastic libraries). To be practical for everyday
 general-purpose use, these gaps must be addressed:
 
-1. **Ecosystem and package manager:** the Cargo-model CLI is now **self-hosted
+1. **Ecosystem and package manager:** the Cargo-model CLI is **self-hosted
    in Edoxa itself** ([edoxac/tools/edoxa_cli.edoxa](edoxac/tools/edoxa_cli.edoxa),
-   compiled to native binary `edoxac/build/edoxa`, using the new pure-Edoxa
-   [edoxac/lib/toml.edoxa](edoxac/lib/toml.edoxa) and runtime OS/process/SHA-256
-   builtins in `edoxac/runtime/builtins.cpp` and `edoxac/lib/builtin.edoxa`). It
-   provides `new [--lib]`, `build`, `run`, `test [--update]`, `check`, `add`,
-   `remove`, `fetch`, `update`, `tree`, `edoxa.toml` (with legacy `edoxa.project`
-   fallback), deterministic `edoxa.lock` with SHA-256 tamper checking, a SemVer
-   backtracking transitive resolver, and a global `$EDOXA_HOME` git cache.
-   (The Python prototype remains at [edoxac/tools/edoxa](edoxac/tools/edoxa).)
-   Still needed: a sparse HTTP index/registry later, plus ready-made libraries
-   (an HTTP server, SQL/databases, regex, compression, crypto, web UIs). An
-   HTTP client exists (module `http`, reference §14.5).
+   compiled to native binary `edoxac/build/edoxa` and installed by `make install`,
+   using [edoxac/lib/toml.edoxa](edoxac/lib/toml.edoxa)). It includes SemVer 2.0.0
+   prerelease precedence, non-destructive `add`/`remove`, lazy git tag checkouts,
+   actionable conflict errors, `[assumes]` / `paradox` checking on composition,
+   and automated tests (`edoxac/tests/cli.sh`).
+   An HTTP client (`http`) and pure-Edoxa concurrent HTTP/1.1 server
+   (`http_server`, `tests/http_server_test.edoxa`) exist.
+   Still needed: a sparse HTTP index/registry later, plus SQL/databases, regex,
+   compression, and crypto libraries.
 
    *To look at for the `edoxa` manager:*
    - **Vocabulary & naming (checked 2026-12-24):** `doxeme` (unit/package, like
@@ -493,17 +491,17 @@ general-purpose use, these gaps must be addressed:
      and belief consistency (`doxalogos.edoxa`).
 2. **Packaging and portability:** `make dist` already makes a package with LLVM
    inside `edoxac`, which needs only the system's C++ compiler, and
-   `Formula/edoxa.rb` installs with Homebrew (`--HEAD`). Remaining: a tagged
-   release with packages, a stable URL in the formula, and tests on Linux run
-   automatically on every commit (now by hand, `tests/linux-dist.sh`).
-3. **FFI and interoperability:** calling C and system libraries cleanly needs to
-   be a first-class workflow so Edoxa can reuse existing ecosystems instead of
-   reimplementing everything.
-4. **IDE and developer tooling:** VS Code currently has syntax highlighting
-   (`0.3.0`), not a full LSP server (hover types, go-to-definition,
-   autocomplete, inline diagnostics); there is also no built-in formatter,
-   linter, or doc generator. The profiler works (`--profile`, reference §13.8),
-   but only for programs compiled with `-g`, which are slower.
+   `Formula/edoxa.rb` installs with Homebrew (`--HEAD`). GitHub Actions Linux CI
+   is added at `.github/workflows/ci.yml`. Remaining: a tagged release with
+   packages and a stable URL in the formula.
+3. **FFI and interoperability:** `edoxac` now supports `-L`, `-l`, and `--link`
+   (compiling `.c` files cleanly as C with automatic `-I` for `edoxart.h`;
+   verified by `edoxac/tests/ffi.sh`).
+4. **IDE and developer tooling:** VS Code has syntax highlighting (`0.3.0`),
+   a DAP server (`vscode-edoxa/dap.js` on top of `--debug-json`), and a baseline
+   LSP server (`vscode-edoxa/lsp.js`: diagnostics, document symbols,
+   go-to-definition, hover, completion). Remaining: built-in formatter (`fmt`),
+   linter, and doc generator (`doc`).
 5. **Ergonomics for everyday code:** backtracking and relational style excel
    for search, compilers, parsers, rules, and symbolic AI, and π-calculus
    excels for concurrent services — while heavy mutable state, tight numerical
