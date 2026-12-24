@@ -471,9 +471,10 @@ general-purpose use, these gaps must be addressed:
    Ecosystem libraries now include `http` (client), `http_server` (concurrent
    HTTP/1.1 server), `regex` (ECMAScript regex via `std::regex`), `crypto`
    (SHA-256, HMAC-SHA256, hex, CSPRNG, constant-time compare), `zlib` (C FFI
-   over `libz`), and `sqlite` (C FFI over `libsqlite3`), verified by
-   `edoxac/tests/ecosystem.sh`.
-   Still needed: a sparse HTTP package registry/index later.
+   over `libz`), and `sqlite` (C FFI over `libsqlite3`, with bound parameters
+   and multi-row queries), verified by `edoxac/tests/ecosystem.sh`.
+   Sparse HTTP package registry/index support is implemented via
+   `$EDOXA_REGISTRY` (`<base>/<name>.toml`).
 
    *To look at for the `edoxa` manager:*
    - **Vocabulary & naming (checked 2026-12-24):** `doxeme` (unit/package, like

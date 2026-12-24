@@ -5,9 +5,14 @@ type main o.
 main :-
     sqlite_open(":memory:", DB),
     sqlite_exec(DB, "CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT);"),
-    sqlite_exec(DB, "INSERT INTO kv VALUES ('lang', 'edoxa');"),
+    sqlite_exec_params(DB, "INSERT INTO kv VALUES (?, ?);", ["lang", "edoxa"]),
+    sqlite_exec_params(DB, "INSERT INTO kv VALUES (?, ?);", ["quote", "it's safe; DROP TABLE kv;--"]),
     sqlite_query_scalar(DB, "SELECT v FROM kv WHERE k = 'lang';", Val),
+    sqlite_query_rows(DB, "SELECT k, v FROM kv ORDER BY k;", [], Rows),
+    sqlite_query_rows(DB, "SELECT v FROM kv WHERE k = ?;", ["quote"], QRows),
     sqlite_close(DB),
-    ( Val = "edoxa" ->
-        print "ok    sqlite roundtrip\n"
-    ; printf("FAIL  sqlite got %s\n", [s(Val)]), halt(1) ).
+    ( Val = "edoxa",
+      Rows = [["lang", "edoxa"], ["quote", "it's safe; DROP TABLE kv;--"]],
+      QRows = [["it's safe; DROP TABLE kv;--"]] ->
+        print "ok    sqlite roundtrip + params + multi-row\n"
+    ; print "FAIL  sqlite\n", halt(1) ).

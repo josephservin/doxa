@@ -1,6 +1,7 @@
 -- sqlite: SQLite 3 database bindings via system libsqlite3.
 -- Compile with: edoxac --link edoxac/lib/sqlite_ext.c -lsqlite3 your_program.edoxa
 module sqlite.
+accumulate lists.
 
 -- sqlite_open Path Handle: opens (or creates) a SQLite DB; ":memory:" for in-memory
 foreign "edoxa_sqlite_open"         sqlite_open         (in, out) semidet : string -> int -> o.
@@ -8,3 +9,58 @@ foreign "edoxa_sqlite_close"        sqlite_close        (in) semidet : int -> o.
 foreign "edoxa_sqlite_exec"         sqlite_exec         (in, in) semidet : int -> string -> o.
 -- sqlite_query_scalar Handle Sql Result: first column of first row as string
 foreign "edoxa_sqlite_query_scalar" sqlite_query_scalar (in, in, out) semidet : int -> string -> string -> o.
+
+-- Prepared statements (1-based parameter indexes, 0-based column indexes)
+foreign "edoxa_sqlite_prepare"      sqlite_prepare      (in, in, out) semidet : int -> string -> int -> o.
+foreign "edoxa_sqlite_bind_text"    sqlite_bind_text    (in, in, in) semidet : int -> int -> string -> o.
+foreign "edoxa_sqlite_bind_int"     sqlite_bind_int     (in, in, in) semidet : int -> int -> int -> o.
+foreign "edoxa_sqlite_step_row"     sqlite_step_row     (in) semidet : int -> o.
+foreign "edoxa_sqlite_step_done"    sqlite_step_done    (in) semidet : int -> o.
+foreign "edoxa_sqlite_column_count" sqlite_column_count (in, out) semidet : int -> int -> o.
+foreign "edoxa_sqlite_column_text"  sqlite_column_text  (in, in, out) semidet : int -> int -> string -> o.
+foreign "edoxa_sqlite_column_int"   sqlite_column_int   (in, in, out) semidet : int -> int -> int -> o.
+foreign "edoxa_sqlite_finalize"     sqlite_finalize     (in) semidet : int -> o.
+
+-- Helper: bind a list of text parameters starting at index 1
+type sqlite_bind_texts  int -> int -> list string -> o.
+sqlite_bind_texts(_, _, []).
+sqlite_bind_texts(Stmt, Idx, [P | Rest]) :-
+    sqlite_bind_text(Stmt, Idx, P),
+    Idx1 is Idx + 1,
+    sqlite_bind_texts(Stmt, Idx1, Rest).
+
+-- sqlite_exec_params DB Sql Params: safe parameterized INSERT/UPDATE/DELETE
+type sqlite_exec_params  int -> string -> list string -> o.
+sqlite_exec_params(DB, Sql, Params) :-
+    sqlite_prepare(DB, Sql, Stmt),
+    ( sqlite_bind_texts(Stmt, 1, Params), sqlite_step_done(Stmt) ->
+        sqlite_finalize(Stmt)
+    ; sqlite_finalize(Stmt), fail ).
+
+-- Collect one row as list string
+type sqlite_read_row  int -> int -> int -> list string -> o.
+sqlite_read_row(_, Col, N, []) :- Col >= N.
+sqlite_read_row(Stmt, Col, N, [V | Rest]) :-
+    Col < N,
+    sqlite_column_text(Stmt, Col, V),
+    Col1 is Col + 1,
+    sqlite_read_row(Stmt, Col1, N, Rest).
+
+-- Collect all rows as list (list string)
+type sqlite_collect_rows  int -> int -> list (list string) -> o.
+sqlite_collect_rows(Stmt, NCols, Rows) :-
+    ( sqlite_step_row(Stmt) ->
+        sqlite_read_row(Stmt, 0, NCols, Row),
+        sqlite_collect_rows(Stmt, NCols, Rest),
+        Rows = [Row | Rest]
+    ; Rows = [] ).
+
+-- sqlite_query_rows DB Sql Params Rows: safe parameterized multi-row SELECT
+type sqlite_query_rows  int -> string -> list string -> list (list string) -> o.
+sqlite_query_rows(DB, Sql, Params, Rows) :-
+    sqlite_prepare(DB, Sql, Stmt),
+    ( sqlite_bind_texts(Stmt, 1, Params),
+      sqlite_column_count(Stmt, NCols),
+      sqlite_collect_rows(Stmt, NCols, Rows) ->
+        sqlite_finalize(Stmt)
+    ; sqlite_finalize(Stmt), fail ).

@@ -8,7 +8,7 @@
 -- Compile:
 --   edoxac/build/edoxac edoxac/tools/edoxa_cli.edoxa -o edoxac/build/edoxa
 module edoxa_cli.
-accumulate lists, toml.
+accumulate lists, toml, http.
 
 -- ---------------------------------------------------------------------------
 -- Data types
@@ -16,7 +16,8 @@ accumulate lists, toml.
 kind semver ::= semver int int int string.  -- major, minor, patch, prerelease ("" for release)
 
 kind dep_spec ::= dep_path_spec string string                -- path, req ("*" if any)
-                | dep_git_spec  string string string string. -- url, kind("rev"|"tag"|"branch"|"ver"), ref, req
+                | dep_git_spec  string string string string  -- url, kind("rev"|"tag"|"branch"|"ver"), ref, req
+                | dep_reg_spec  string.                      -- req ("*" if any), resolved via $EDOXA_REGISTRY
 
 kind dep_entry ::= dep_entry string dep_spec.
 
@@ -313,8 +314,7 @@ parse_assume_entry(pr(K, tbool(0)), pr(K, "false")).
 parse_assume_entry(pr(K, V),        pr(K, show_toml_val(V))).
 
 type parse_dep_entry  pair string toml_val -> dep_entry -> o.
-parse_dep_entry(pr(Name, tstr(Req)), dep_entry(Name, dep_git_spec("", "ver", "", Req))) :-
-    die("dependency '" ^ Name ^ "' specifies version without git or path source").
+parse_dep_entry(pr(Name, tstr(Req)), dep_entry(Name, dep_reg_spec(Req))).
 parse_dep_entry(pr(Name, ttable(Kvs)), dep_entry(Name, Spec)) :-
     ( kv_str(Kvs, "path", P) ->
         ( kv_str(Kvs, "version", Req) -> true ; Req = "*" ),
@@ -325,7 +325,9 @@ parse_dep_entry(pr(Name, ttable(Kvs)), dep_entry(Name, Spec)) :-
         ; kv_str(Kvs, "tag", Tag) -> Spec = dep_git_spec(Url, "tag", Tag, Req)
         ; kv_str(Kvs, "branch", Br) -> Spec = dep_git_spec(Url, "branch", Br, Req)
         ; Spec = dep_git_spec(Url, "ver", "", Req) )
-    ; die("dependency '" ^ Name ^ "' must specify git or path") ).
+    ; kv_str(Kvs, "version", Req) ->
+        Spec = dep_reg_spec(Req)
+    ; die("dependency '" ^ Name ^ "' must specify path, git, or version (for $EDOXA_REGISTRY)") ).
 
 type parse_legacy_manifest  string -> manifest -> o.
 parse_legacy_manifest(Text, Man) :-
@@ -459,6 +461,8 @@ format_dep_entry(dep_entry(N, dep_git_spec(Url, Kind, Ref, Req)), Line) :-
     ( Req = "*" -> VerPart = "" ; VerPart = ", version = " ^ toml_escape(Req) ),
     ( Kind = "ver" -> RefPart = "" ; RefPart = ", " ^ Kind ^ " = " ^ toml_escape(Ref) ),
     Line = N ^ " = { git = " ^ toml_escape(Url) ^ RefPart ^ VerPart ^ " }".
+format_dep_entry(dep_entry(N, dep_reg_spec(Req)), Line) :-
+    Line = N ^ " = " ^ toml_escape(Req).
 
 type load_lockfile  string -> list resolved -> o.
 load_lockfile(Root, Pkgs) :-
@@ -621,6 +625,53 @@ describe_spec(dep_git_spec(Url, "rev", Ref, Req), "git=" ^ Url ^ " rev=" ^ first
 describe_spec(dep_git_spec(Url, "tag", Ref, Req), "git=" ^ Url ^ " tag=" ^ Ref ^ " (" ^ Req ^ ")").
 describe_spec(dep_git_spec(Url, "branch", Ref, Req), "git=" ^ Url ^ " branch=" ^ Ref ^ " (" ^ Req ^ ")").
 describe_spec(dep_git_spec(Url, "ver", _, Req), "git=" ^ Url ^ " (" ^ Req ^ ")").
+describe_spec(dep_reg_spec(Req), "registry (" ^ Req ^ ")").
+
+-- ---------------------------------------------------------------------------
+-- Sparse HTTP package registry/index ($EDOXA_REGISTRY/<name>.toml)
+-- Index entry format:
+--   [[version]]
+--   version = "1.0.0"
+--   git = "https://github.com/org/pkg.git"
+--   rev = "abc123..."
+
+type registry_url  string -> o.
+registry_url(Base) :-
+    getenv("EDOXA_REGISTRY", Raw),
+    T = trim(Raw), not(T = ""),
+    ( ends_with("/", T) -> Base = drop_suffix("/", T) ; Base = T ).
+
+type fetch_registry_versions  string -> list (pair semver (pair string string)) -> o.
+fetch_registry_versions(Name, Sorted) :-
+    ( registry_url(Base) -> true
+    ; die("dependency '" ^ Name ^ "' requires EDOXA_REGISTRY to be set (or pass --git / --path)") ),
+    Url = Base ^ "/" ^ Name ^ ".toml",
+    ( http_get(Url, response(Status, _, Body)) ->
+        ( Status = 200 ->
+            parse_toml(Body, Doc),
+            ( toml_array(Doc, "version", Entries) ->
+                findall(P\ sigma Kvs\ sigma VerS\ sigma Ver\ sigma GitUrl\ sigma Rev\
+                    (member(Kvs, Entries),
+                     kv_str(Kvs, "version", VerS),
+                     parse_semver(VerS, Ver),
+                     kv_str(Kvs, "git", GitUrl),
+                     ( kv_str(Kvs, "rev", Rev) -> true ; Rev = "" ),
+                     P = pr(Ver, pr(GitUrl, Rev))),
+                    Pairs),
+                sort_reg_desc(Pairs, Sorted)
+            ; Sorted = [] )
+        ; die("registry lookup failed for '" ^ Name ^ "': " ^ Url ^ " returned HTTP " ^ int_to_string(Status)) )
+    ; io_error(E), die("registry lookup failed for '" ^ Name ^ "': " ^ E) ).
+
+type sort_reg_desc  list (pair semver (pair string string)) -> list (pair semver (pair string string)) -> o.
+sort_reg_desc([], []).
+sort_reg_desc([X | Xs], Out) :-
+    sort_reg_desc(Xs, SXs), insert_reg_desc(X, SXs, Out).
+type insert_reg_desc  pair semver (pair string string) -> list (pair semver (pair string string)) -> list (pair semver (pair string string)) -> o.
+insert_reg_desc(X, [], [X]).
+insert_reg_desc(pr(V1, R1), [pr(V2, R2) | Rest], Out) :-
+    ( semver_ge(V1, V2) -> Out = [pr(V1, R1), pr(V2, R2) | Rest]
+    ; insert_reg_desc(pr(V1, R1), Rest, Rest1), Out = [pr(V2, R2) | Rest1] ).
 
 -- Lazily yields candidate packages (newest matching SemVer tag checked out on demand)
 type candidate_for  string -> dep_spec -> string -> int -> resolved -> o.
@@ -661,6 +712,18 @@ candidate_for(Name, dep_git_spec(Url, Kind, Ref, Req), _, Refresh, Cand) :-
         matches_req(Ver, Req),
         pkg_checksum(P, Ck), dep_names(Deps, DNs),
         Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs) ) ).
+candidate_for(Name, dep_reg_spec(Req), _, Refresh, Cand) :-
+    fetch_registry_versions(Name, Versions),
+    filter(P\ sigma V\ (P = pr(V, _), matches_req(V, Req)), Versions, Matching),
+    member(pr(Ver, pr(GitUrl, Rev0)), Matching),
+    ensure_git_mirror(GitUrl, Refresh, Mirror),
+    ( Rev0 = "" -> resolve_git_rev(Mirror, "tag", "v" ^ show_semver(Ver), Rev) ; Rev = Rev0 ),
+    checkout_commit(Name, Mirror, Rev, P),
+    load_manifest(P, manifest(_, VerS, _, Deps, _, _)),
+    ( parse_semver(VerS, MVer) -> true ; MVer = Ver ),
+    matches_req(MVer, Req),
+    pkg_checksum(P, Ck), dep_names(Deps, DNs),
+    Cand = resolved(Name, MVer, "git+" ^ GitUrl, P, Rev, Ck, DNs).
 
 type compatible_spec  resolved -> dep_spec -> string -> o.
 compatible_spec(resolved(_, Ver, Src, _, _, _, _), dep_path_spec(Rel, Req), BaseDir) :-
@@ -669,6 +732,9 @@ compatible_spec(resolved(_, Ver, Src, _, _, _, _), dep_path_spec(Rel, Req), Base
 compatible_spec(resolved(_, Ver, Src, _, Rev, _, _), dep_git_spec(Url, Kind, Ref, Req), _) :-
     Src = "git+" ^ Url,
     ( Kind = "rev" -> starts_with(Ref, Rev) ; true ),
+    matches_req(Ver, Req).
+compatible_spec(resolved(_, Ver, Src, _, _, _, _), dep_reg_spec(Req), _) :-
+    starts_with("git+", Src),
     matches_req(Ver, Req).
 
 type solve_deps  list req_item -> list req_item -> list resolved -> int -> list resolved -> o.
@@ -947,7 +1013,9 @@ cmd_add([Target | Opts]) :-
         ( is_dir(path_join(AbsT, ".git")), Req = "*", Rev = "" ->
             make_git_spec(AbsT, Tag, Rev, Br, Req, Spec)
         ; Spec = dep_path_spec(AbsT, Req) )
-    ; die("cannot determine source for '" ^ Target ^ "'; pass --git URL or --path DIR") ),
+    ; registry_url(_) ->
+        Name = Target, Spec = dep_reg_spec(Req)
+    ; die("cannot determine source for '" ^ Target ^ "'; pass --git URL, --path DIR, or set EDOXA_REGISTRY") ),
     Entry = dep_entry(Name, Spec),
     set_dep(Deps, Entry, Deps1),
     Man1 = manifest(PN, PV, PM, Deps1, BF, Ass),
