@@ -24,7 +24,7 @@ The grammar is in [doxagrammar.md](doxagrammar.md).
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`doxac/lib`) |
 | Atkinson's theory, *Pierson v. Post*, trains, diet in the new syntax, with agent blocks | done (`atkinson/`); same results as the previous version |
 | Miller & Nadathur ch. 11 in Doxa | done (`doxac/examples/miller.doxa`); same output as before |
-| Tests | done: `doxac/tests/run.sh` (209), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (6) |
+| Tests | done: `doxac/tests/run.sh` (210), `make -C atkinson test` (4), `case_study/pierson/run.sh` (3), `case_study/earthquake/run.sh` (6) |
 | *Pierson v. Post* as posed by Atkinson & Bench-Capon (2005), in the multi-agent model of *LanguageInLaw.pdf* | done: [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md), with its sources in `case_study/pierson/` |
 | The earthquake of Shams et al. (2017) by a team of agents: a coordinator and five crews that exchange messages, norms with deadlines and costs, replanning after events, sanctions | done (2026-12-22): [case_study/earthquake/__earthquake_case.md](case_study/earthquake/__earthquake_case.md) |
 | A headquarters for the earthquake: a Go web application (Tailwind) that runs the compiled program with a JSON trace and replays the missions (messages, plan, goals, norms with deadlines, beliefs, sanctions) | done (2026-12-22): [case_study/earthquake/hq/](case_study/earthquake/hq/), §10 of the case document |
@@ -77,9 +77,18 @@ The previous version of Doxa is archived in
      people trapped or injured, nor beds: those will be assumptions.
 
   Next:
-  2. a planner that scales: `plans_after` weighs every sequence (6 actions
-     0.2 s, 7 1.1 s, 8 8.3 s). A bounded or heuristic search in Doxa, or clingo
-     (see "To decide");
+  2. A planner that scales: a first step done (2026-12-23), in Doxa: `choose` and
+     `choose_after` (`kelsen`) visit each state once instead of weighing every
+     sequence, and give the same plan (checked against `best_plans_after` on
+     20,000 random problems; `doxac/tests/planner_test.doxa` runs 300). The paper's
+     problem with 8 actions: 8.3 s before, 1.5 ms now. Independent sites
+     still multiply the states
+     ([planner/sites.doxa](case_study/earthquake/planner/sites.doxa), 3 actions
+     each, time for 2 of 3 of them): 5 sites 0.2 s, 6 1.5 s, 7 11 s. clingo, with a
+     plain encoding (`sites.lp`), used only to compare: the same utilities; 0.04 s,
+     0.7 s, and no proof of the optimum after 20 s. So clingo does not remove the
+     limit, and Doxa does not depend on it. Enough for three towns; for dozens of
+     sites, plan each town by itself or accept a good plan without proof;
   3. actions that last and crews that work at the same time;
   4. quantities (people trapped, litres of water), which real norms need, and
      travel times.

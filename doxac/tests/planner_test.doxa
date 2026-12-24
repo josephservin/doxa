@@ -1,0 +1,94 @@
+-- choose_after (module kelsen) finds its plan without weighing every plan. Here it
+-- must give the very plan that best_plans_after, which weighs them all, gives first,
+-- on random problems: actions with random conditions and effects, desires, norms of
+-- every kind (about actions and about states, with and without a deadline,
+-- exceptions, conditions), and a conduct already begun.
+module planner_test.
+accumulate lists, kelsen.
+
+kind fact ::= p int.
+
+-- pseudo-random numbers: draw(N, X, S, S1): X is in 0..N-1
+type draw  int -> int -> int -> int -> o.
+draw(N, X, S, S1) :- S1 is (S * 1103515245 + 12345) mod 2147483648, X is (S1 div 65536) mod N.
+
+-- several(N, G, Xs, S, S1): N values made by G
+type several  int -> (A -> int -> int -> o) -> list A -> int -> int -> o.
+several(N, G, Xs, S, S1) :-
+    if (N = 0) then (Xs = [], S1 = S) else (G(X, S, S2), several(N - 1, G, Ys, S2, S1), Xs = [X | Ys]).
+
+type sign  int -> real -> o.
+sign(X, C) :- C = (if (X = 0) then -1.0 else 1.0).
+
+func act_name  int -> string.
+act_name(I) = "a" ^ int_to_string(I).
+
+type a_cond    cond fact -> int -> int -> o.
+type an_effect effect fact -> int -> int -> o.
+type a_goal    formula fact -> int -> int -> o.
+type a_deed    string -> int -> int -> o.
+a_cond(cond(p(F), C), S, S1) :- draw(5, F, S, S2), draw(3, X, S2, S1), sign(X, C).
+an_effect(effect(p(F), C), S, S1) :- draw(5, F, S, S2), draw(3, X, S2, S1), sign(X, C).
+a_goal(lit(p(F), C), S, S1) :- draw(5, F, S, S2), draw(3, X, S2, S1), sign(X, C).
+a_deed(A, S, S1) :- draw(4, I, S, S1), A = act_name(I).
+
+type an_action  int -> action fact -> int -> int -> o.
+an_action(I, action(act_name(I), Pre, Post), S, S1) :-
+    draw(3, N, S, S2), several(N, a_cond, Pre, S2, S3), draw(2, M, S3, S4), several(M + 1, an_effect, Post, S4, S1).
+
+type a_desire  int -> desire fact -> int -> int -> o.
+a_desire(I, desire("d" ^ int_to_string(I), all_of(Fs), active, V), S, S1) :-
+    draw(2, N, S, S2), several(N + 1, a_goal, Fs, S2, S3), draw(20, V0, S3, S1), V is V0 + 1.
+
+type a_norm  int -> norm fact -> int -> int -> o.
+a_norm(I, norm("n" ^ int_to_string(I), "sys", [], M, T, C, Cost), S, S1) :-
+    draw(5, K, S, S2), draw(2, D, S2, S3), M0 = (if (D = 0) then obliged else forbidden),
+    a_deed(A, S3, S4), a_deed(B, S4, S5), draw(4, L, S5, S6), a_goal(F, S6, S7), draw(8, Cost, S7, S8), draw(4, X, S8, S9),
+    a_goal(G, S9, S1), C = (if (X = 0) then G else all_of([])),
+    ( K = 0 -> M = M0, T = to_do(A)
+    ; K = 1 -> M = M0, T = to_act(all_of([lit(A, 1.0), lit(B, 1.0)]))
+    ; K = 2 -> M = forbidden, T = to_be(F)
+    ; K = 3 -> M = M0, T = timed("", B, L)
+    ; M = M0, T = timed(A, B, L) ).
+
+-- a problem: an order, a conduct, and how many actions may follow
+type a_problem  int -> lorder fact -> conduct fact -> int -> o.
+a_problem(Seed, lorder(Ns, [], Ls, [pr("b", "sys")]), conduct(K, Done), N) :-
+    draw(3, X, Seed, S0), foldl(I\ Q0\ Q\ sigma As0\ sigma S1\ sigma S2\ sigma Y\
+        (Q0 = pr(As0, S1), an_action(I, Y, S1, S2), append(As0, [Y], As1), Q = pr(As1, S2)), [0, 1, 2, 3], pr([], S0), pr(As, S3)),
+    a_desire(1, D1, S3, S4), a_desire(2, D2, S4, S5), a_norm(1, N1, S5, S6), a_norm(2, N2, S6, S7), a_norm(3, N3, S7, S8),
+    Ns = [N1, N2, N3], Ls = [pr("b", "n1"), pr("b", "n2"), pr("b", "n3")],
+    draw(3, L, S8, S9), several(L, a_deed, Done, S9, S10), several(2, a_belief, W0, S10, _),
+    foldl(B\ V0\ V\ sigma P\ sigma C\ (B = belief(P, C), set_belief(V0, P, C, V)), W0, [], W),
+    K = agent("x", W, As, [D1, D2], [], [], []), N is X + 3.
+
+type a_belief  belief fact -> int -> int -> o.
+a_belief(belief(P, C), S, S1) :- a_cond(cond(P, C), S, S1).
+
+-- check(Seed, R): R tells how the two compare
+kind result ::= same_plan int | no_plan | differ.
+type check  int -> result -> o.
+check(Seed, R) :-
+    a_problem(Seed, O, C, N),
+    ( best_plans_after(O, C, N, [X | _]) ->
+        ( choose_after(O, C, N, Y) ->
+            (if (X = Y) then (X = outcome(P, _, Bs, _), length(Bs, L), R = same_plan(L))
+             else (R = differ, printf("seed %d, %s:\n  all:    %s\n  search: %s\n", [i(Seed), s(term_to_string(C)), s(term_to_string(X)), s(term_to_string(Y))])))
+        ; R = differ, printf("seed %d: the search finds nothing, but there is %s\n", [i(Seed), s(term_to_string(X))]) )
+    ; choose_after(O, C, N, Y) -> R = differ, printf("seed %d: there is no plan, but the search finds %s\n", [i(Seed), s(term_to_string(Y))])
+    ; R = no_plan ).
+
+type range  int -> int -> list int -> o.
+range(I, N, L) :- if (I > N) then L = [] else (range(I + 1, N, L1), L = [I | L1]).
+
+type main o.
+main :-
+    program_args(Args),
+    -- arguments: how many problems, and the seed of the first
+    (if (Args = [A | _], string_to_int(A, N0)) then N = N0 else N = 300),
+    (if (Args = [_, B1 | _], string_to_int(B1, F0)) then First = F0 else First = 1),
+    range(First, First + N - 1, Seeds), map(check, Seeds, Rs),
+    filter(R\ R = differ, Rs, Ds), length(Ds, D), filter(R\ R = no_plan, Rs, Zs), length(Zs, Z),
+    filter(R\ sigma B\ (R = same_plan(B), B > 0), Rs, Bs), length(Bs, B), Same is N - D - Z,
+    printf("%d problems: the same plan in %d (%d of them break a norm), no plan in %d, different in %d\n",
+           [i(N), i(Same), i(B), i(Z), i(D)]).

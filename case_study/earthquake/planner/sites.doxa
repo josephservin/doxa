@@ -1,0 +1,31 @@
+-- How far the planner of kelsen (choose) goes: T sites, each to be searched, then
+-- the people rescued, then treated; treating a site is worth 10 to 20, and who is
+-- rescued must be treated within 2 actions, or it costs 6. There are H actions, one
+-- at a time. An invented problem, made to measure; not the data of 2017.
+--
+--   sites T H                                 this program
+--   clingo sites.lp -c s=T -c h=H --quiet=1   the same problem in ASP, to compare:
+--                                             the utility and the number of actions
+--                                             must be equal ("Optimization: -utility actions")
+module sites.
+accumulate lists, kelsen, dates.
+kind fact ::= found int | freed int | treated int.
+func nm string -> int -> string.
+nm(A, I) = A ^ "_" ^ int_to_string(I).
+type range int -> int -> list int -> o.
+range(I, N, L) :- if (I > N) then L = [] else (range(I + 1, N, L1), L = [I | L1]).
+type site_actions int -> list (action fact) -> o.
+site_actions(I, [action(nm("search", I), [cond(found(I), -1.0)], [effect(found(I), 1.0)]),
+                 action(nm("rescue", I), [cond(found(I), 1.0), cond(freed(I), -1.0)], [effect(freed(I), 1.0)]),
+                 action(nm("treat", I), [cond(freed(I), 1.0), cond(treated(I), -1.0)], [effect(treated(I), 1.0)])]).
+type main o.
+main :-
+    program_args([A, B]), string_to_int(A, T), string_to_int(B, H), range(1, T, Is),
+    map(site_actions, Is, Ass), condense(Ass, As),
+    map(I\ D\ sigma V\ (V is 10 + (I * 7) mod 11, D = desire(nm("save", I), lit(treated(I), 1.0), active, V)), Is, Ds),
+    map(I\ X\ X = norm(nm("care", I), "s", [], obliged, timed(nm("rescue", I), nm("treat", I), 2), all_of([]), 6), Is, Ns),
+    map(I\ X\ X = pr("b", nm("care", I)), Is, Ls),
+    map(I\ X\ X = [belief(found(I), -1.0), belief(freed(I), -1.0), belief(treated(I), -1.0)], Is, Wss), condense(Wss, W),
+    K = agent("c", W, As, Ds, [], [], []), O = lorder(Ns, [], Ls, [pr("b", "s")]),
+    stopwatch(T0), choose(O, K, H, outcome(P, _, Bs, U)), stopwatch(T1), length(P, L), length(Bs, NB),
+    printf("sites %d steps %d: utility %d, %d actions, %d norms broken, %d ms\n", [i(T), i(H), i(U), i(L), i(NB), i((T1 - T0) div 1000)]).

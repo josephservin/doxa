@@ -176,7 +176,9 @@ mission, the past binds the future: an aftershock at step 4 forbids the shelter
 until step 7, whatever the coordinator planned before. `best_plans_after(O, C,
 N, Os)` weighs each continuation *together with* what has been done (the conduct
 `C`): the past is the same for every continuation, so the ranking is that of the
-continuations, but the norms the past has started are counted.
+continuations, but the norms the past has started are counted. The coordinator
+uses `choose_after`, which gives the first of these plans without weighing them
+all: it visits each state once (what is believed, reached and still pending).
 
 **(d) The crews are processes that exchange messages.** Every crew is a
 $\pi$-calculus process serving an inbox (`serve_agent`). The coordinator:
@@ -693,8 +695,10 @@ changed.
 | `paper` | no comparison with the paper says `DIFFERS` (Part 1, and every crew's knowledge in missions A and B) |
 | `schedule` | the output is the same with 8 workers and time slices of 50 reductions: the processes may run in any order and on any thread, and the result does not change |
 | `trace` | the trace for the headquarters (§10) is the same under both schedules |
+| `puebla2017` | the scenario read from the data of 2017 ([data/](data/README.md)) |
+| `refused` | data that do not agree with each other, or a number that is not one, are refused |
 
-Result: `4 passed, 0 failed`. The run takes about 2 seconds.
+Result: `6 passed, 0 failed`.
 
 The library features the case study rests on are tested on their own in the
 compiler's suite (`doxac/tests/run.sh`): `choice_test` (costs, worth, the best

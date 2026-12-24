@@ -42,7 +42,7 @@
 -- The whole model K, as a model of intuitionistic hybrid logic, is
 -- kelsen_model, at the end of this module.
 module kelsen.
-accumulate agents, lists, ihl.
+accumulate agents, lists, maps, ihl.
 
 kind deontic ::= obliged | permitted | forbidden.
 kind target P ::= to_do string | to_act (formula string) | to_be (formula P)
@@ -717,10 +717,149 @@ best_of(Os, Best) :-
 
 -- choose(O, K, N, Out): the plan the agent chooses: the first of the best.
 -- choose_after(O, C, N, Out): the same, after the conduct C
+--
+-- It is the plan that best_plans_after would give first, found without weighing
+-- every plan. Two courses that lead to the same state have the same future; of
+-- the state of a course, all that can still matter is
+--   what the agent believes, and which desires it has reached;
+--   which of the actions that norms without a deadline speak of it has done;
+--   the pending instances of the norms with a deadline, and the steps left to each;
+-- and what it has already paid for the instances broken for good. The search goes
+-- by length, one more action at a time, and goes on from a state only the first
+-- time, or when it comes to it having paid less: a course that was there before, with
+-- as many steps left or more, does as well. It stops when no course can do better
+-- than the best one found. The beliefs, conditions and effects must be ground.
 type choose        lorder P -> agent P -> int -> outcome -> o.
 type choose_after  lorder P -> conduct P -> int -> outcome -> o.
-choose(O, K, N, Out) :- best_plans(O, K, N, [Out | _]).
-choose_after(O, C, N, Out) :- best_plans_after(O, C, N, [Out | _]).
+choose(O, K, N, Out) :- choose_after(O, conduct(K, []), N, Out).
+choose_after(O, C, N, Out) :-
+    C = conduct(K, Done), agent_name(K, Ag), world(K, W0), actions(K, As), desires(K, All),
+    findall(G\ sigma D\ sigma F\ sigma V\ (member(desire(D, F, active, V), All), G = goal(D, F, V)), Gs),
+    findall(B\ sigma I\ sigma Co\ sigma X\ (act_ban_on(O, Ag, W0, X), X = ban(I, _, _), cost_of(O, I, Co), B = pr(X, Co)), Bs),
+    solutions(A\ sigma I\ sigma G\ sigma Es\ sigma Co\ sigma Ls\
+                  (member(pr(ban(I, G, Es), Co), Bs), literals_in([G | Es], Ls), member(A, Ls)), Watched),
+    norms_of(O, Ns),
+    findall(R\ sigma X\ sigma I\ sigma M\ sigma T\ sigma A\ sigma L\ sigma Co\
+                (member(X, Ns), X = norm(I, _, _, M, timed(T, A, L), _, _), prevailing(O, Ag, W0, X),
+                 cost_of(O, I, Co), R = rule(T, running(M, A, (if (L = 0) then -1 else L), Co))), Rs),
+    (if (some(X\ sigma F\ state_form(X, _, F), Ns)) then OnStates = yes else OnStates = no),
+    Pb = problem(O, Ag, As, Gs, Bs, Watched, Rs, OnStates),
+    foldl(G\ S0\ S\ sigma V\ (G = goal(_, _, V), S is S0 + V), Gs, 0, Most),
+    -- the state after what is done already
+    findall(R\ member(rule("", R), Rs), Ps0), reached_by(Gs, W0, [], Ds0),
+    foldl(step(Pb, K), Done, course_to(W0, Ds0, [], Ps0, 0, []), S1),
+    S1 = course_to(W1, Ds1, Ws1, Ps1, Paid1, _), Start = course_to(W1, Ds1, Ws1, Ps1, Paid1, []),
+    empty_map(M0), better(Pb, Start, none, Best0), new_state(Start, M0, M1, _),
+    search(Pb, Most, N, [Start], M1, Best0, best(_, Rev)),
+    rev(Rev, Plan), weigh_after(O, C, Plan, Out).
+
+-- goal(Desire, Formula, Worth); running(Modality, Action, StepsLeft, Cost): a pending
+-- instance (-1 steps: to the end); rule(After, Instance): the instance made by the
+-- action After, or at the beginning ("")
+kind goal P ::= goal string (formula P) int.
+kind running ::= running deontic string int int.
+kind rule ::= rule string running.
+-- problem(Order, Agent, Actions, Goals, Bans with their costs, Actions they speak of,
+--         Rules, whether some norm is about states)
+kind problem P ::= problem (lorder P) string (list (action P)) (list (goal P)) (list (pair (ban string) int))
+                           (list string) (list rule) yes_no.
+-- course_to(Beliefs, Reached, WatchedDone, Pending, Paid, Actions): a course by the state
+-- it leads to; its last action is the first
+kind course_to P ::= course_to (list (belief P)) (list string) (list string) (list running) int (list string).
+kind state P ::= state (list (belief P)) (list string) (list string) (list running).
+kind yes_no ::= yes | no.
+kind best ::= none | best int (list string).
+
+type reached_by  list (goal P) -> list (belief P) -> list string -> list string -> o.
+reached_by([], _, _, []).
+reached_by([goal(D, F, _) | Gs], W, Ds0, Ds) :-
+    reached_by(Gs, W, Ds0, Ds1), (if (memb(D, Ds0) ; true_in(W, F)) then Ds = [D | Ds1] else Ds = Ds1).
+
+-- step(Pb, K, A, S, S1): the action named A of the agent K; do_step: an action as a value
+type step     problem P -> agent P -> string -> course_to P -> course_to P -> o.
+type do_step  problem P -> action P -> course_to P -> course_to P -> o.
+step(Pb, K, A, S, S1) :- (if (has_action(K, A, Act)) then X = Act else X = action(A, [], [])), do_step(Pb, X, S, S1).
+do_step(problem(_, _, _, Gs, _, Watched, Rs, _), Act, course_to(W, Ds, Ws, Ps, Paid, Rev),
+        course_to(W1, Ds1, Ws1, Ps2, Paid1, [A | Rev])) :-
+    Act = action(A, _, _), after(W, Act, W1), reached_by(Gs, W1, Ds, Ds1),
+    (if (memb(A, Watched)) then sort_unique([A | Ws], Ws1) else Ws1 = Ws),
+    pass(A, Ps, Paid, Ps1, Paid1),
+    findall(R\ member(rule(A, R), Rs), New), append(New, Ps1, Ps2).
+
+-- pass(A, Ps, Paid, Ps1, Paid1): the pending instances after one more action, A, and
+-- what has been paid for those that are now broken
+type pass  string -> list running -> int -> list running -> int -> o.
+pass(_, [], Paid, [], Paid).
+pass(A, [running(M, B, L, Co) | Ps], Paid0, Ps1, Paid) :-
+    pass(A, Ps, Paid0, Ps0, Paid1),
+    ( A = B -> Ps1 = Ps0, (if (M = forbidden) then Paid is Paid1 + Co else Paid = Paid1)
+    ; L = 1 -> Ps1 = Ps0, (if (M = obliged) then Paid is Paid1 + Co else Paid = Paid1)
+    ; (if (L = -1) then L1 = L else L1 is L - 1), Ps1 = [running(M, B, L1, Co) | Ps0], Paid = Paid1 ).
+
+-- utility_of(Pb, S, U): the utility of the course, if the period ends with it
+type utility_of  problem P -> course_to P -> int -> o.
+utility_of(problem(O, Ag, _, Gs, Bs, _, _, OnStates), course_to(W, Ds, Ws, Ps, Paid, _), U) :-
+    foldl(G\ S0\ S\ sigma D\ sigma V\ (G = goal(D, _, V), (if (memb(D, Ds)) then S is S0 + V else S = S0)), Gs, 0, Gain),
+    foldl(R\ S0\ S\ sigma M\ sigma Co\ (R = running(M, _, _, Co), (if (M = obliged) then S is S0 + Co else S = S0)),
+          Ps, Paid, L1),
+    solutions(X\ sigma I\ sigma G\ sigma Es\ sigma Co\ sigma As\ sigma Cs\
+                  (member(pr(ban(I, G, Es), Co), Bs), literals_in([G | Es], As),
+                   map(A\ B\ B = belief(A, (if (memb(A, Ws)) then 1.0 else -1.0)), As, Cs),
+                   infringed(Cs, ban(I, G, Es)), X = pr(I, Co)), Broken),
+    foldl(X\ S0\ S\ sigma Co\ (X = pr(_, Co), S is S0 + Co), Broken, L1, L2),
+    (if (OnStates = yes) then
+        (violations(O, Ag, W, Is), foldl(I\ S0\ S\ sigma Co\ (cost_of(O, I, Co), S is S0 + Co), Is, L2, L3))
+     else L3 = L2),
+    U is Gain - L3.
+
+-- better(Pb, S, B0, B): B is the course to S if it reaches a desire and is better than B0
+type better  problem P -> course_to P -> best -> best -> o.
+better(Pb, S, B0, B) :-
+    S = course_to(_, Ds, _, _, _, Rev),
+    ( Ds = [] -> B = B0
+    ; utility_of(Pb, S, U), (B0 = best(U0, _), U =< U0 -> B = B0 ; B = best(U, Rev)) ).
+
+-- new_state(S, Seen, Seen1, IsNew): yes, unless the state of S has been seen, reached by a
+-- course that had paid no more
+type new_state  course_to P -> map (state P) int -> map (state P) int -> yes_no -> o.
+new_state(S, Seen, Seen1, IsNew) :-
+    S = course_to(W, Ds, Ws, Ps, Paid, _), sort(W, SW), sort(Ps, SPs), Key = state(SW, Ds, Ws, SPs),
+    ( get_map(Key, Seen, Paid0), Paid0 =< Paid -> Seen1 = Seen, IsNew = no
+    ; put_map(Key, Paid, Seen, Seen1), IsNew = yes ).
+
+-- search(Pb, Most, N, Ss, Seen, B0, B): at most N more actions from each of the courses Ss,
+-- all of one length. Most: what all the desires are worth
+type search     problem P -> int -> int -> list (course_to P) -> map (state P) int -> best -> best -> o.
+type go_on      problem P -> int -> list (course_to P) -> map (state P) int -> list (course_to P) -> best ->
+                map (state P) int -> list (course_to P) -> best -> o.
+type try_each   problem P -> course_to P -> list (action P) -> map (state P) int -> list (course_to P) -> best ->
+                map (state P) int -> list (course_to P) -> best -> o.
+search(Pb, Most, N, Ss, Seen, B0, B) :-
+    ( N =< 0 -> B = B0
+    ; Ss = [] -> B = B0
+    ; go_on(Pb, Most, Ss, Seen, [], B0, Seen1, Rev, B1), turned(Rev, [], Ss1),
+      search(Pb, Most, N - 1, Ss1, Seen1, B1, B) ).
+-- turned(L, [], R): R is L from its last to its first. This and the next two are
+-- loops over all the states, so they must use no stack. They are written with
+-- if-then-else, and with `once`, to have one solution in every mode: the compiler
+-- does not always know that their arguments are bound
+type turned  list A -> list A -> list A -> o.
+turned(L, R0, R) :- ( L = [X | Xs] -> turned(Xs, [X | R0], R) ; R = R0 ).
+go_on(Pb, Most, Ss0, Seen0, New0, B0, Seen, New, B) :-
+    ( Ss0 = [S | Ss] ->
+        S = course_to(_, _, _, _, Paid, _), Pb = problem(_, _, As, _, _, _, _, _),
+        ( B0 = best(U, _), Most - Paid =< U -> go_on(Pb, Most, Ss, Seen0, New0, B0, Seen, New, B)
+        ; once(try_each(Pb, S, As, Seen0, New0, B0, Seen1, New1, B1)), go_on(Pb, Most, Ss, Seen1, New1, B1, Seen, New, B) )
+    ; Seen = Seen0, New = New0, B = B0 ).
+try_each(Pb, S, As0, Seen0, New0, B0, Seen, New, B) :-
+    ( As0 = [Act | As] ->
+        S = course_to(W, _, _, _, _, _), Act = action(_, Pre, _),
+        ( sat_s(W, Pre) ->
+            once((do_step(Pb, Act, S, S1), new_state(S1, Seen0, Seen1, IsNew),
+                  ( IsNew = yes -> New1 = [S1 | New0], better(Pb, S1, B0, B1) ; New1 = New0, B1 = B0 ))),
+            try_each(Pb, S, As, Seen1, New1, B1, Seen, New, B)
+        ; try_each(Pb, S, As, Seen0, New0, B0, Seen, New, B) )
+    ; Seen = Seen0, New = New0, B = B0 ).
 
 -- ---------------------------------------------------------------------------
 -- Combining legal orders, and the model K = <(N, <), {D, R^n_{a,g}, ν}>
