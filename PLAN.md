@@ -55,8 +55,12 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cpp`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
-| Linux on x86-64 and arm64, besides macOS on arm64 | done; tested by hand, not yet on every commit |
-| VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac` | done (`vscode-edoxa/`) |
+| Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
+| VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
+| Self-hosted `edoxa` package manager (`edoxa.toml`, `edoxa.lock`, SemVer 2.0.0 prereleases, lazy git checkouts, `[assumes]`/`paradox` checking, sparse HTTP registry `$EDOXA_REGISTRY`, `fmt`/`lint`/`doc`) | done 2026-12-24 (`edoxac/tools/edoxa_cli.edoxa`; `edoxac/tests/cli.sh`) |
+| Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
+| Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
+| Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -199,12 +203,14 @@ The previous version of Edoxa is archived in
   - show a variable of the clause by its name (`p X`): the tracer knows the
     arguments of a call but not the variables of the clause that runs; `-g`
     could give each clause a table of its slots, as it does for LLDB;
-  - stop at a line (`b ports.edoxa:15`) as well as at a predicate;
+  - *Done (2026-12-24):* stop at a line (`b ports.edoxa:15`) as well as at a
+    predicate (`edoxac/runtime/tools.cpp`, `vscode-edoxa/dap.js`);
   - the place of each call in `--trace` too, behind an option, since it makes
     the lines longer;
   - replace the Python of `edoxa_lldb.py` (show terms with a C++ function of the
     runtime, called from LLDB commands), for crashes in the runtime;
-  - a Debug Adapter Protocol server on top of `--debug`, for VS Code.
+  - *Done (2026-12-24):* a Debug Adapter Protocol server on top of `--debug-json`,
+    for VS Code (`vscode-edoxa/dap.js`, `vscode-edoxa/test/dap.js`).
 - **From the LLVM toolkit, not yet used** (noted 2026-12-23):
   - a JIT (LLVM's ORC): an interactive prompt that compiles and runs a query at
     once, as `?-` does in Prolog. Needs the LLVM context, builder and module,
@@ -453,7 +459,7 @@ To look at in step 4:
 
 ### Becoming a practical general-purpose agent logic language
 
-*Status: roadmap items; not yet started.*
+*Status: items 1, 3, and 4 done (2026-12-24); item 2 has Linux CI (tagged release remaining).*
 
 Edoxa is already a **general-purpose agent logic language** at the core (LLVM
 compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
@@ -513,12 +519,10 @@ general-purpose use, these gaps must be addressed:
 6. **Small language rough edges:** determinism of higher-order calls is done for
    closures written at the call; a closure held in a variable, or captured by a
    lambda, is still nondet, so such loops over `map` need `once` (see "Later").
-   Also finishing the remaining
-   mode/determinism checks (`det`/`multi`, stronger head/result analysis).
+   *Done (2026-12-24):* `det`/`multi` mode checks (`ALO` least fixpoint) and
+   stronger head/body/guard exclusion (`det_excl_test.edoxa`).
 
-Highest-leverage order: **(1) clean C FFI**, **(2) a tagged
-release + Linux CI**, **(3) minimal HTTP server/CLI/SQL story**, and **(4) an LSP
-server**.
+Highest-leverage order: **(1) clean C FFI** *(done)*, **(2) Linux CI** *(done; tagged release remaining)*, **(3) HTTP server/CLI/SQL/regex/zlib/crypto/registry** *(done)*, and **(4) LSP server + `fmt`/`lint`/`doc`** *(done)*.
 
 ## Testing
 - *Pierson v. Post* (Atkinson & Bench-Capon 2005), with judges as agent blocks in the multi-agent model of Vidal-López et al. (2023), documented in [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md) with sources in `case_study/pierson/`.
