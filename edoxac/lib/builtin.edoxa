@@ -141,6 +141,7 @@ foreign "edoxa_io_error"       io_error (out) : string -> o.
 -- program_args As: the command-line arguments (without runtime options)
 foreign "edoxa_args"   program_args (out) : list string -> o.
 foreign "edoxa_getenv" getenv (in, out) semidet : string -> string -> o.
+foreign "edoxa_exe_path" exe_path (out) semidet : string -> o.
 -- halt Status: end the whole program
 foreign "edoxa_exit" halt : int -> o.
 -- garbage_collect: collect now (the runtime does so by itself when needed)

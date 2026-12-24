@@ -17,6 +17,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #define EDOXA_FN extern "C" int32_t
 
@@ -681,6 +684,29 @@ EDOXA_FN edoxa_getenv(edoxaTerm **a) {
   std::string name;
   const char *v = cstr(a[0], name) ? getenv(name.c_str()) : nullptr;
   return v && retS(a[1], v);
+}
+EDOXA_FN edoxa_exe_path(edoxaTerm **a) {
+  std::string out;
+#ifdef __APPLE__
+  uint32_t sz = 0;
+  _NSGetExecutablePath(nullptr, &sz);
+  std::string buf(sz, '\0');
+  if (_NSGetExecutablePath(buf.data(), &sz) != 0)
+    return 0;
+  out = buf.c_str();
+#else
+  char buf[4096];
+  ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  if (n <= 0)
+    return 0;
+  buf[n] = '\0';
+  out = buf;
+#endif
+  std::error_code ec;
+  auto p = std::filesystem::weakly_canonical(out, ec);
+  if (!ec)
+    out = p.string();
+  return retS(a[0], out);
 }
 EDOXA_FN edoxa_exit(edoxaTerm **a) { exitProgram((int)I(a[0])); }
 EDOXA_FN edoxa_gc(edoxaTerm **a) {

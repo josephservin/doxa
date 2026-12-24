@@ -48,6 +48,8 @@ extern "C" void edoxa_traceable(edoxaTraceInfo **infos, int32_t n) {
 
 // The debugger, below
 bool Debugging = false;
+static bool DebugJson = false;
+static int DebugInFd = -1, DebugOutFd = -1;
 static std::string DebugInput; // a file of commands; "" for the terminal
 static bool debugStops(const char *port, const TraceBox *b);
 static void debugPrompt(const char *port, const TraceBox *b);
@@ -69,6 +71,21 @@ bool traceOption(const std::string &option) {
     Debugging = Tracing = true;
     TraceProgram = true;
     DebugInput = option.size() > 7 ? option.substr(8) : "";
+    return true;
+  }
+  if (option == "--debug-json" || option.rfind("--debug-json=", 0) == 0) {
+    Debugging = Tracing = true;
+    DebugJson = true;
+    TraceProgram = true;
+    TraceAll = true;
+    if (option.size() > 13) {
+      std::string fds = option.substr(13);
+      size_t comma = fds.find(',');
+      if (comma != std::string::npos) {
+        DebugInFd = std::atoi(fds.substr(0, comma).c_str());
+        DebugOutFd = std::atoi(fds.substr(comma + 1).c_str());
+      }
+    }
     return true;
   }
   if (option == "--trace") {
@@ -178,8 +195,12 @@ static void report(const char *port, const TraceBox *b) {
   if (!TraceAny && !stop) {
     return;
   }
-  std::string line = stop ? placedLine(port, b) : traceLine(port, b);
   fflush(stdout); // what the program has written so far comes first
+  if (stop && DebugJson) {
+    debugPrompt(port, b);
+    return;
+  }
+  std::string line = stop ? placedLine(port, b) : traceLine(port, b);
   fwrite(line.data(), 1, line.size(), stderr);
   if (stop) {
     debugPrompt(port, b);
@@ -288,6 +309,69 @@ int64_t TargetDepth = 0;       // next and out: stop at this depth or above
 const TraceState *Target = nullptr; // in this process
 std::vector<bool> Breaks;      // of each predicate
 FILE *DebugIn = nullptr;
+FILE *DebugOut = nullptr;
+
+std::string jsonEscape(const std::string &s) {
+  std::string out = "\"";
+  for (unsigned char c : s) {
+    switch (c) {
+    case '"':  out += "\\\""; break;
+    case '\\': out += "\\\\"; break;
+    case '\b': out += "\\b"; break;
+    case '\f': out += "\\f"; break;
+    case '\n': out += "\\n"; break;
+    case '\r': out += "\\r"; break;
+    case '\t': out += "\\t"; break;
+    default:
+      if (c < 0x20) {
+        char buf[8];
+        snprintf(buf, sizeof buf, "\\u%04x", c);
+        out += buf;
+      } else {
+        out.push_back((char)c);
+      }
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+
+void emitJson(const std::string &line) {
+  if (!DebugOut) {
+    DebugOut = DebugOutFd >= 0 ? fdopen(DebugOutFd, "w") : stderr;
+    if (!DebugOut) {
+      DebugOut = stderr;
+    }
+  }
+  fwrite(line.data(), 1, line.size(), DebugOut);
+  fputc('\n', DebugOut);
+  fflush(DebugOut);
+}
+
+std::string jsonBreakpoints() {
+  std::string s = "{\"event\":\"breakpoints\",\"names\":[";
+  bool first = true;
+  if (!Breaks.empty()) {
+    for (int32_t i = 0; i < NumInfos; ++i) {
+      if (Breaks[(size_t)i]) {
+        if (!first) s += ",";
+        first = false;
+        s += jsonEscape(std::string(Infos[i]->name) + "/" + std::to_string(Infos[i]->arity));
+      }
+    }
+  }
+  s += "]}";
+  return s;
+}
+
+const char *boxFile(const TraceBox *b) {
+  if (b->site && b->site->file) return b->site->file;
+  return b->info && b->info->file ? b->info->file : "";
+}
+int32_t boxLine(const TraceBox *b) {
+  if (b->site && b->site->line > 0) return b->site->line;
+  return b->info ? b->info->line : 0;
+}
 
 const char *DebugHelp = "  s, step, (empty)  stop at the next event\n"
                         "  n, next           stop at the end of this call (exit or fail), skipping what it calls\n"
@@ -307,27 +391,35 @@ void say(const std::string &s) { fwrite(s.data(), 1, s.size(), stderr); }
 
 bool readCommand(std::string &line) {
   if (!DebugIn) {
-    DebugIn = DebugInput.empty() ? fopen("/dev/tty", "r") : fopen(DebugInput.c_str(), "r");
-    if (!DebugIn && DebugInput.empty()) {
-      DebugIn = stdin;
+    if (DebugJson) {
+      DebugIn = DebugInFd >= 0 ? fdopen(DebugInFd, "r") : stdin;
+    } else {
+      DebugIn = DebugInput.empty() ? fopen("/dev/tty", "r") : fopen(DebugInput.c_str(), "r");
+      if (!DebugIn && DebugInput.empty()) {
+        DebugIn = stdin;
+      }
     }
     if (!DebugIn) {
       say("--debug: cannot read " + DebugInput + ": " + strerror(errno) + "\n");
       exit(2);
     }
   }
-  say("debug> ");
-  fflush(stderr);
-  char buf[1024];
+  if (!DebugJson) {
+    say("debug> ");
+    fflush(stderr);
+  }
+  char buf[4096];
   if (!fgets(buf, sizeof buf, DebugIn)) {
-    say(DebugInput.empty() ? "\n" : "(end of the commands)\n");
+    if (!DebugJson) {
+      say(DebugInput.empty() ? "\n" : "(end of the commands)\n");
+    }
     return false;
   }
   line = buf;
   while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
     line.pop_back();
   }
-  if (!DebugInput.empty()) {
+  if (!DebugJson && !DebugInput.empty()) {
     say(line + "\n"); // a transcript reads like a session at the terminal
   }
   return true;
@@ -380,6 +472,18 @@ static bool debugStops(const char *, const TraceBox *b) {
 }
 
 static void debugPrompt(const char *port, const TraceBox *b) {
+  if (DebugJson) {
+    bool isBp = !Breaks.empty() && Breaks[(size_t)b->info->on - 1];
+    std::string reason = isBp ? "breakpoint" : "step";
+    emitJson("{\"event\":\"stopped\",\"reason\":" + jsonEscape(reason)
+             + ",\"port\":" + jsonEscape(port)
+             + ",\"name\":" + jsonEscape(b->info->name)
+             + ",\"arity\":" + std::to_string(b->info->arity)
+             + ",\"func\":" + (b->info->func ? "true" : "false")
+             + ",\"depth\":" + std::to_string(b->depth)
+             + ",\"file\":" + jsonEscape(boxFile(b))
+             + ",\"line\":" + std::to_string(boxLine(b)) + "}");
+  }
   for (std::string line; readCommand(line);) {
     size_t sp = line.find(' ');
     std::string cmd = line.substr(0, sp), arg = sp == std::string::npos ? "" : line.substr(sp + 1);
@@ -402,27 +506,79 @@ static void debugPrompt(const char *port, const TraceBox *b) {
       return;
     }
     if (cmd == "b" || cmd == "break" || cmd == "d" || cmd == "delete") {
-      breakpoint(arg, cmd[0] == 'b');
+      if (DebugJson) {
+        if (Breaks.empty()) Breaks.assign((size_t)NumInfos, false);
+        bool on = cmd[0] == 'b';
+        if (arg.empty() && !on) {
+          Breaks.assign((size_t)NumInfos, false);
+        } else if (!arg.empty()) {
+          for (int32_t i : predicatesNamed(arg)) {
+            Breaks[(size_t)i] = on;
+            if (on) Reported[(size_t)i] = true;
+          }
+        }
+        emitJson(jsonBreakpoints());
+      } else {
+        breakpoint(arg, cmd[0] == 'b');
+      }
     } else if (cmd == "bt" || cmd == "where") {
-      for (const TraceBox *x = b; x; x = x->parent) {
-        if (x->number) { // a call that the debugger follows
-          say(placedLine(x == b ? port : "", x));
+      if (DebugJson) {
+        std::string s = "{\"event\":\"frames\",\"frames\":[";
+        bool first = true;
+        int id = 0;
+        for (const TraceBox *x = b; x; x = x->parent) {
+          if (x->number) {
+            if (!first) s += ",";
+            first = false;
+            std::string label = std::string(x->info->name) + "/" + std::to_string(x->info->arity);
+            s += "{\"id\":" + std::to_string(id++)
+               + ",\"name\":" + jsonEscape(label)
+               + ",\"port\":" + jsonEscape(x == b ? port : "")
+               + ",\"file\":" + jsonEscape(boxFile(x))
+               + ",\"line\":" + std::to_string(boxLine(x)) + "}";
+          }
+        }
+        s += "]}";
+        emitJson(s);
+      } else {
+        for (const TraceBox *x = b; x; x = x->parent) {
+          if (x->number) { // a call that the debugger follows
+            say(placedLine(x == b ? port : "", x));
+          }
         }
       }
     } else if (cmd == "a" || cmd == "args") {
       int32_t n = b->info->arity;
-      for (int32_t i = 0; i < n; ++i) {
-        std::string v = quietly([&] { return showTerm(b->args[i]); });
-        say("  " + std::string(b->info->func && i == n - 1 ? "=" : std::to_string(i + 1)) + "  " + v + "\n");
+      if (DebugJson) {
+        std::string s = "{\"event\":\"args\",\"args\":[";
+        for (int32_t i = 0; i < n; ++i) {
+          if (i) s += ",";
+          std::string v = quietly([&] { return showTerm(b->args[i]); });
+          std::string nm = b->info->func && i == n - 1 ? "=" : std::to_string(i + 1);
+          s += "{\"name\":" + jsonEscape(nm) + ",\"value\":" + jsonEscape(v) + "}";
+        }
+        s += "]}";
+        emitJson(s);
+      } else {
+        for (int32_t i = 0; i < n; ++i) {
+          std::string v = quietly([&] { return showTerm(b->args[i]); });
+          say("  " + std::string(b->info->func && i == n - 1 ? "=" : std::to_string(i + 1)) + "  " + v + "\n");
+        }
       }
     } else if (cmd == "p" || cmd == "print") {
       say(placedLine(port, b, (size_t)-1));
     } else if (cmd == "q" || cmd == "quit") {
       fflush(stdout);
-      say("quit\n");
+      if (DebugJson) {
+        emitJson("{\"event\":\"exited\",\"exitCode\":1}");
+      } else {
+        say("quit\n");
+      }
       std::_Exit(1);
     } else if (cmd == "h" || cmd == "help") {
       say(DebugHelp);
+    } else if (DebugJson) {
+      emitJson("{\"event\":\"error\",\"message\":" + jsonEscape("unknown command: " + cmd) + "}");
     } else {
       say("no command " + cmd + "; h lists them\n");
     }

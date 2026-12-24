@@ -79,6 +79,36 @@
             "body": { "type": "edoxa", "request": "launch", "name": "Debug Edoxa file", "source": "^\"\\${file}\"", "args": [] }
           }
         ]
+      },
+      {
+        "type": "edoxa-dap",
+        "label": "Edoxa (DAP)",
+        "languages": ["edoxa"],
+        "runtime": "node",
+        "program": "./dap.js",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "source": { "type": "string", "description": "The .edoxa file to compile with edoxac -g and debug.", "default": "${file}" },
+              "program": { "type": "string", "description": "A program already compiled with edoxac -g (instead of source)." },
+              "args": { "type": "array", "items": { "type": "string" }, "description": "The program's arguments.", "default": [] },
+              "cwd": { "type": "string", "description": "The working directory (default: the folder of source).", "default": "${fileDirname}" },
+              "stopOnEntry": { "type": "boolean", "description": "Stop at the first event.", "default": true },
+              "compilerPath": { "type": "string", "description": "Optional path to edoxac." },
+              "includeDirs": { "type": "array", "items": { "type": "string" }, "description": "Extra directories searched for accumulated modules." }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "edoxa-dap", "request": "launch", "name": "Debug Edoxa (DAP)", "source": "${file}", "args": [], "stopOnEntry": true }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Edoxa: debug a file (DAP)",
+            "description": "Compile the current .edoxa file with -g and debug it via edoxa-dap (--debug-json)",
+            "body": { "type": "edoxa-dap", "request": "launch", "name": "Debug Edoxa (DAP)", "source": "^\"\\${file}\"", "args": [], "stopOnEntry": true }
+          }
+        ]
       }
     ],
     "configuration": {

@@ -40,15 +40,18 @@ RT_OBJ      = $(patsubst %.cpp,$(BUILD)/%.o,$(RT_SOURCES))
 # frame pointers: the debugger follows them to where a process waits
 RT_CXXFLAGS = -std=c++17 -O2 -g -Wall -fno-omit-frame-pointer
 
-.PHONY: all clean test test-debugger test-install test-dist install dist
+.PHONY: all clean test test-cli test-debugger test-install test-dist install dist
 
-all: $(BUILD)/edoxac $(BUILD)/libedoxart.a
+all: $(BUILD)/edoxac $(BUILD)/libedoxart.a $(BUILD)/edoxa
 
 $(BUILD)/edoxac: $(EDOXAC_OBJ)
 	$(CXX) $^ $(EDOXAC_LDFLAGS) -o $@
 
 $(BUILD)/libedoxart.a: $(RT_OBJ)
 	ar rcs $@ $^
+
+$(BUILD)/edoxa: tools/edoxa_cli.edoxa lib/toml.edoxa $(BUILD)/edoxac $(BUILD)/libedoxart.a
+	$(BUILD)/edoxac tools/edoxa_cli.edoxa -o $@
 
 $(BUILD)/runtime/%.o: runtime/%.cpp runtime/*.h
 	@mkdir -p $(dir $@)
@@ -60,6 +63,10 @@ $(BUILD)/src/%.o: src/%.cpp $(EDOXAC_HEADERS)
 
 test: all
 	sh tests/run.sh
+	sh tests/cli.sh
+
+test-cli: all
+	sh tests/cli.sh
 
 test-debugger: all
 	./tests/debugger.sh
@@ -72,10 +79,11 @@ install: all
 	install -m 755 debug/edoxa-lldb "$(PREFIX)/bin/edoxa-lldb"
 	install -m 644 debug/edoxa_lldb.py "$(PREFIX)/share/edoxa/debug/"
 	install -m 755 "$(BUILD)/edoxac" "$(PREFIX)/bin/edoxac"
+	install -m 755 "$(BUILD)/edoxa" "$(PREFIX)/bin/edoxa"
 	install -m 644 "$(BUILD)/libedoxart.a" "$(PREFIX)/lib/libedoxart.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/edoxa/"
 	install -m 644 lib/*.edoxa "$(PREFIX)/share/edoxa/lib/"
-	@echo "Installed edoxac and edoxa-lldb in $(PREFIX)/bin, which should be in your PATH"
+	@echo "Installed edoxac, edoxa, and edoxa-lldb in $(PREFIX)/bin, which should be in your PATH"
 
 # A package for other computers of the same system and processor:
 # build/edoxa-<version>-<system>-<processor>.tar.gz. Unpacked anywhere, its bin

@@ -13,15 +13,15 @@ accumulate lists, toml.
 -- ---------------------------------------------------------------------------
 -- Data types
 
-kind semver ::= semver int int int.
+kind semver ::= semver int int int string.  -- major, minor, patch, prerelease ("" for release)
 
 kind dep_spec ::= dep_path_spec string string                -- path, req ("*" if any)
                 | dep_git_spec  string string string string. -- url, kind("rev"|"tag"|"branch"|"ver"), ref, req
 
 kind dep_entry ::= dep_entry string dep_spec.
 
-kind manifest ::= manifest string string string (list dep_entry) (list string).
---                         name   ver    main   deps             build_flags
+kind manifest ::= manifest string string string (list dep_entry) (list string) (list (pair string string)).
+--                         name   ver    main   deps             build_flags   assumes
 
 kind resolved ::= resolved string semver string string string string (list string).
 --                         name   ver    source path   rev    cksum  deps
@@ -143,29 +143,74 @@ first12(S) = Out :-
     ( size(S) >= 12 -> Out = substring(S, 0, 12) ; Out = S ).
 
 -- ---------------------------------------------------------------------------
--- SemVer parsing, comparison, and Cargo requirement matching
+-- SemVer 2.0.0 parsing, prerelease comparison, and Cargo requirement matching
 
 func show_semver  semver -> string.
-show_semver(semver(A, B, C)) =
+show_semver(semver(A, B, C, "")) =
     int_to_string(A) ^ "." ^ int_to_string(B) ^ "." ^ int_to_string(C).
+show_semver(semver(A, B, C, Pre)) =
+    int_to_string(A) ^ "." ^ int_to_string(B) ^ "." ^ int_to_string(C) ^ "-" ^ Pre :-
+    not(Pre = "").
 
 type parse_semver  string -> semver -> o.
-parse_semver(Raw, semver(Maj, Min, Pat)) :-
+parse_semver(Raw, semver(Maj, Min, Pat, Pre)) :-
     T0 = trim(Raw),
     ( starts_with("v", T0) -> T = drop_prefix("v", T0) ; T = T0 ),
-    -- drop any -prerelease / +build suffix for numeric core
-    ( string_index("-", T, D) -> T1 = substring(T, 0, D) ; T1 = T ),
-    ( string_index("+", T1, P) -> Core = substring(T1, 0, P) ; Core = T1 ),
+    -- drop any +build metadata (ignored for precedence per SemVer 2.0.0)
+    ( string_index("+", T, P) -> NoBuild = substring(T, 0, P) ; NoBuild = T ),
+    -- split off -prerelease suffix if present
+    ( string_index("-", NoBuild, D) ->
+        Core = substring(NoBuild, 0, D),
+        Pre  = substring(NoBuild, D + 1, size(NoBuild) - D - 1),
+        not(Pre = "")
+    ; Core = NoBuild, Pre = "" ),
     split(".", Core) = [S1, S2, S3],
     string_to_int(S1, Maj), string_to_int(S2, Min), string_to_int(S3, Pat),
     Maj >= 0, Min >= 0, Pat >= 0.
 
+type str_cmp  string -> string -> int -> o.
+str_cmp(A, B, R) :- str_cmp_at(A, B, 0, size(A), size(B), R).
+type str_cmp_at  string -> string -> int -> int -> int -> int -> o.
+str_cmp_at(_, _, I, LA, LB, R) :-
+    ( I >= LA ; I >= LB ),
+    ( LA < LB -> R = -1 ; LA > LB -> R = 1 ; R = 0 ).
+str_cmp_at(A, B, I, LA, LB, R) :-
+    I < LA, I < LB, byte_at(A, I, BA), byte_at(B, I, BB),
+    ( BA < BB -> R = -1 ; BA > BB -> R = 1
+    ; I1 is I + 1, str_cmp_at(A, B, I1, LA, LB, R) ).
+
+type pre_id_cmp  string -> string -> int -> o.
+pre_id_cmp(A, B, R) :-
+    ( string_to_int(A, NA) -> IsNA = 1 ; IsNA = 0, NA = 0 ),
+    ( string_to_int(B, NB) -> IsNB = 1 ; IsNB = 0, NB = 0 ),
+    ( IsNA = 1, IsNB = 1 ->
+        ( NA < NB -> R = -1 ; NA > NB -> R = 1 ; R = 0 )
+    ; IsNA = 1, IsNB = 0 -> R = -1
+    ; IsNA = 0, IsNB = 1 -> R = 1
+    ; str_cmp(A, B, R) ).
+
+type pre_list_cmp  list string -> list string -> int -> o.
+pre_list_cmp([], [], 0).
+pre_list_cmp([], [_ | _], -1).
+pre_list_cmp([_ | _], [], 1).
+pre_list_cmp([A | As], [B | Bs], R) :-
+    pre_id_cmp(A, B, R0),
+    ( R0 = 0 -> pre_list_cmp(As, Bs, R) ; R = R0 ).
+
+type pre_cmp  string -> string -> int -> o.
+pre_cmp("", "", 0).
+pre_cmp("", P, 1) :- not(P = "").
+pre_cmp(P, "", -1) :- not(P = "").
+pre_cmp(P1, P2, R) :-
+    not(P1 = ""), not(P2 = ""),
+    pre_list_cmp(split(".", P1), split(".", P2), R).
+
 type semver_cmp  semver -> semver -> int -> o.
-semver_cmp(semver(A1, B1, C1), semver(A2, B2, C2), R) :-
+semver_cmp(semver(A1, B1, C1, P1), semver(A2, B2, C2, P2), R) :-
     ( A1 < A2 -> R = -1 ; A1 > A2 -> R = 1
     ; B1 < B2 -> R = -1 ; B1 > B2 -> R = 1
     ; C1 < C2 -> R = -1 ; C1 > C2 -> R = 1
-    ; R = 0 ).
+    ; pre_cmp(P1, P2, R) ).
 
 type semver_lt  semver -> semver -> o.
 semver_lt(V1, V2) :- semver_cmp(V1, V2, -1).
@@ -176,20 +221,24 @@ semver_ge(V1, V2) :- semver_cmp(V1, V2, R), R >= 0.
 type semver_gt  semver -> semver -> o.
 semver_gt(V1, V2) :- semver_cmp(V1, V2, 1).
 
-type parse_partial  string -> int -> int -> int -> int -> int -> o.
--- parse_partial(Str, Maj, Min, Pat, HasMin, HasPat)
-parse_partial(Raw, Maj, Min, Pat, HasMin, HasPat) :-
+type parse_partial  string -> int -> int -> int -> string -> int -> int -> o.
+-- parse_partial(Str, Maj, Min, Pat, Pre, HasMin, HasPat)
+parse_partial(Raw, Maj, Min, Pat, Pre, HasMin, HasPat) :-
     T0 = trim(Raw),
-    ( starts_with("v", T0) -> T = drop_prefix("v", T0) ; T = T0 ),
-    Parts = split(".", T),
+    ( starts_with("v", T0) -> T1 = drop_prefix("v", T0) ; T1 = T0 ),
+    ( string_index("+", T1, P) -> NoBuild = substring(T1, 0, P) ; NoBuild = T1 ),
+    ( string_index("-", NoBuild, D) ->
+        Core = substring(NoBuild, 0, D),
+        Pre  = substring(NoBuild, D + 1, size(NoBuild) - D - 1)
+    ; Core = NoBuild, Pre = "" ),
+    Parts = split(".", Core),
     ( Parts = [S1] ->
         string_to_int(S1, Maj), Min = 0, Pat = 0, HasMin = 0, HasPat = 0
     ; Parts = [S1, S2] ->
         string_to_int(S1, Maj), string_to_int(S2, Min), Pat = 0, HasMin = 1, HasPat = 0
     ; Parts = [S1, S2, S3 | _],
         string_to_int(S1, Maj), string_to_int(S2, Min),
-        ( string_index("-", S3, D) -> S3c = substring(S3, 0, D) ; S3c = S3 ),
-        string_to_int(S3c, Pat), HasMin = 1, HasPat = 1 ).
+        string_to_int(S3, Pat), HasMin = 1, HasPat = 1 ).
 
 type matches_req  semver -> string -> o.
 matches_req(_, Req) :- trim(Req) = "" ; trim(Req) = "*".
@@ -198,28 +247,28 @@ matches_req(V, Req) :-
     all(C\ matches_clause(V, trim(C)), Clauses).
 
 type matches_clause  semver -> string -> o.
-matches_clause(_, "") .
+matches_clause(_, "").
 matches_clause(_, "*").
 matches_clause(V, C) :-
-    ( starts_with(">=", C) -> parse_partial(drop_prefix(">=", C), M, N, P, _, _), semver_ge(V, semver(M, N, P))
-    ; starts_with("<=", C) -> parse_partial(drop_prefix("<=", C), M, N, P, _, _), semver_le(V, semver(M, N, P))
-    ; starts_with(">",  C) -> parse_partial(drop_prefix(">",  C), M, N, P, _, _), semver_gt(V, semver(M, N, P))
-    ; starts_with("<",  C) -> parse_partial(drop_prefix("<",  C), M, N, P, _, _), semver_lt(V, semver(M, N, P))
-    ; starts_with("=",  C) -> parse_partial(drop_prefix("=",  C), M, N, P, _, _), semver_cmp(V, semver(M, N, P), 0)
+    ( starts_with(">=", C) -> parse_partial(drop_prefix(">=", C), M, N, P, Pre, _, _), semver_ge(V, semver(M, N, P, Pre))
+    ; starts_with("<=", C) -> parse_partial(drop_prefix("<=", C), M, N, P, Pre, _, _), semver_le(V, semver(M, N, P, Pre))
+    ; starts_with(">",  C) -> parse_partial(drop_prefix(">",  C), M, N, P, Pre, _, _), semver_gt(V, semver(M, N, P, Pre))
+    ; starts_with("<",  C) -> parse_partial(drop_prefix("<",  C), M, N, P, Pre, _, _), semver_lt(V, semver(M, N, P, Pre))
+    ; starts_with("=",  C) -> parse_partial(drop_prefix("=",  C), M, N, P, Pre, _, _), semver_cmp(V, semver(M, N, P, Pre), 0)
     ; starts_with("~",  C) ->
-        parse_partial(drop_prefix("~", C), M, N, P, HasMin, _),
-        Low = semver(M, N, P),
-        ( HasMin = 0 -> M1 is M + 1, High = semver(M1, 0, 0)
-        ; N1 is N + 1, High = semver(M, N1, 0) ),
+        parse_partial(drop_prefix("~", C), M, N, P, Pre, HasMin, _),
+        Low = semver(M, N, P, Pre),
+        ( HasMin = 0 -> M1 is M + 1, High = semver(M1, 0, 0, "")
+        ; N1 is N + 1, High = semver(M, N1, 0, "") ),
         semver_ge(V, Low), semver_lt(V, High)
     ; ( starts_with("^", C) -> R = drop_prefix("^", C) ; R = C ),
-      parse_partial(R, M, N, P, HasMin, HasPat),
-      Low = semver(M, N, P),
-      ( M > 0 -> M1 is M + 1, High = semver(M1, 0, 0)
-      ; HasMin = 1, N > 0 -> N1 is N + 1, High = semver(M, N1, 0)
-      ; HasPat = 1 -> P1 is P + 1, High = semver(0, 0, P1)
-      ; HasMin = 1 -> High = semver(0, 1, 0)
-      ; High = semver(1, 0, 0) ),
+      parse_partial(R, M, N, P, Pre, HasMin, HasPat),
+      Low = semver(M, N, P, Pre),
+      ( M > 0 -> M1 is M + 1, High = semver(M1, 0, 0, "")
+      ; HasMin = 1, N > 0 -> N1 is N + 1, High = semver(M, N1, 0, "")
+      ; HasPat = 1 -> P1 is P + 1, High = semver(0, 0, P1, "")
+      ; HasMin = 1 -> High = semver(0, 1, 0, "")
+      ; High = semver(1, 0, 0, "") ),
       semver_ge(V, Low), semver_lt(V, High) ).
 
 -- ---------------------------------------------------------------------------
@@ -247,11 +296,21 @@ load_manifest(Root, Man) :-
             map(parse_dep_entry, RawDeps, Deps)
         ; Deps = [] ),
         ( toml_table(Doc, "build", Bld), kv_list(Bld, "flags", Flags) -> true ; Flags = [] ),
-        Man = manifest(Name, Ver, Main, Deps, Flags)
+        ( toml_table(Doc, "assumes", RawAss) ->
+            map(parse_assume_entry, RawAss, Assumes)
+        ; Assumes = [] ),
+        Man = manifest(Name, Ver, Main, Deps, Flags, Assumes)
     ; file_exists(LegP) ->
         read_file(LegP, Text),
         parse_legacy_manifest(Text, Man)
     ; die("no edoxa.toml in " ^ Root) ).
+
+type parse_assume_entry  pair string toml_val -> pair string string -> o.
+parse_assume_entry(pr(K, tstr(S)),  pr(K, S)).
+parse_assume_entry(pr(K, tint(N)),  pr(K, int_to_string(N))).
+parse_assume_entry(pr(K, tbool(1)), pr(K, "true")).
+parse_assume_entry(pr(K, tbool(0)), pr(K, "false")).
+parse_assume_entry(pr(K, V),        pr(K, show_toml_val(V))).
 
 type parse_dep_entry  pair string toml_val -> dep_entry -> o.
 parse_dep_entry(pr(Name, tstr(Req)), dep_entry(Name, dep_git_spec("", "ver", "", Req))) :-
@@ -272,7 +331,7 @@ type parse_legacy_manifest  string -> manifest -> o.
 parse_legacy_manifest(Text, Man) :-
     parse_leg_lines(lines_of(Text), "", "", [], Man).
 type parse_leg_lines  list string -> string -> string -> list dep_entry -> manifest -> o.
-parse_leg_lines([], Name, Main, Deps, manifest(Name, "0.1.0", Main, RDeps, [])) :-
+parse_leg_lines([], Name, Main, Deps, manifest(Name, "0.1.0", Main, RDeps, [], [])) :-
     ( Name = "" -> die("edoxa.project has no name") ; rev(Deps, RDeps) ).
 parse_leg_lines([Raw | Rest], Name, Main, Deps, Man) :-
     ( string_index("#", Raw, H) -> NoC = substring(Raw, 0, H) ; NoC = Raw ),
@@ -287,16 +346,110 @@ parse_leg_lines([Raw | Rest], Name, Main, Deps, Man) :-
       ; parse_leg_lines(Rest, Name, Main, Deps, Man) ) ).
 
 type write_manifest  string -> manifest -> o.
-write_manifest(Root, manifest(Name, Ver, Main, Deps, Flags)) :-
+write_manifest(Root, manifest(Name, Ver, Main, Deps, Flags, Assumes)) :-
     ( Main = "" -> MainLine = "" ; MainLine = "main = " ^ toml_escape(Main) ^ "\n" ),
     map(format_dep_entry, Deps, DepLines),
     ( DepLines = [] -> DepsBlock = "" ; DepsBlock = join("\n", DepLines) ^ "\n" ),
     ( Flags = [] -> FlagsBlock = ""
     ; FlagsBlock = "\n[build]\nflags = " ^ show_toml_val(tlist(Flags)) ^ "\n" ),
+    ( Assumes = [] -> AssBlock = ""
+    ; map(P\ L\ sigma K\ sigma V\ (P = pr(K, V), L = K ^ " = " ^ toml_escape(V)), Assumes, AssLines),
+      AssBlock = "\n[assumes]\n" ^ join("\n", AssLines) ^ "\n" ),
     Text = "[package]\nname = " ^ toml_escape(Name) ^ "\nversion = " ^ toml_escape(Ver) ^ "\n"
-         ^ MainLine ^ "\n[dependencies]\n" ^ DepsBlock ^ FlagsBlock,
+         ^ MainLine ^ "\n[dependencies]\n" ^ DepsBlock ^ FlagsBlock ^ AssBlock,
     ( write_file(path_join(Root, manifest_name), Text) -> true
     ; io_error(E), die("cannot write edoxa.toml: " ^ E) ).
+
+-- Non-destructive TOML line editing (preserves comments, blank lines, and extra tables)
+type line_is_section  string -> string -> o.
+line_is_section(Raw, SecName) :-
+    strip_comment(Raw, NoC), T = trim(NoC), Len = size(T),
+    Len >= 2, byte_at(T, 0, 91), byte_at(T, Len - 1, 93),
+    not((Len >= 4, byte_at(T, 1, 91))),
+    SecName = trim(substring(T, 1, Len - 2)).
+
+type line_is_dep_key  string -> string -> o.
+line_is_dep_key(Raw, Name) :-
+    strip_comment(Raw, NoC), T = trim(NoC),
+    not(T = ""),
+    string_index("=", T, Eq),
+    trim(substring(T, 0, Eq)) = Name.
+
+type trailing_comment  string -> string -> o.
+trailing_comment(Raw, Comment) :-
+    strip_comment(Raw, NoC),
+    L0 = size(NoC), L1 = size(Raw),
+    ( L1 > L0 -> Comment = " " ^ trim(substring(Raw, L0, L1 - L0)) ; Comment = "" ).
+
+type upsert_dep_toml  string -> manifest -> dep_entry -> o.
+upsert_dep_toml(Root, Man, Entry) :-
+    TomlP = path_join(Root, manifest_name),
+    Entry = dep_entry(Name, _),
+    format_dep_entry(Entry, NewLine),
+    ( file_exists(TomlP) ->
+        read_file(TomlP, Text),
+        Lines = lines_of(Text),
+        upsert_dep_lines(Lines, Name, NewLine, 0, 0, [], OutLines),
+        NewText = join("\n", OutLines) ^ "\n",
+        ( write_file(TomlP, NewText) -> true
+        ; io_error(E), die("cannot write edoxa.toml: " ^ E) )
+    ; write_manifest(Root, Man) ).
+
+-- State: InDeps (0/1), Done (0/1)
+type upsert_dep_lines  list string -> string -> string -> int -> int -> list string -> list string -> o.
+upsert_dep_lines([], _, NewLine, 1, 0, Acc, Out) :-
+    rev([NewLine | Acc], Out).
+upsert_dep_lines([], _, NewLine, 0, 0, Acc, Out) :-
+    rev([NewLine, "[dependencies]", "" | Acc], Out).
+upsert_dep_lines([], _, _, _, 1, Acc, Out) :-
+    rev(Acc, Out).
+upsert_dep_lines([Raw | Rest], Name, NewLine, InDeps, Done, Acc, Out) :-
+    ( Done = 1 ->
+        upsert_dep_lines(Rest, Name, NewLine, 0, 1, [Raw | Acc], Out)
+    ; line_is_section(Raw, SecName) ->
+        ( InDeps = 1 ->
+            -- Leaving [dependencies] without finding key: insert before blank lines preceding next section
+            insert_before_trailing_blanks(Acc, NewLine, Acc1),
+            ( SecName = "dependencies" ->
+                upsert_dep_lines(Rest, Name, NewLine, 1, 1, [Raw | Acc1], Out)
+            ; upsert_dep_lines(Rest, Name, NewLine, 0, 1, [Raw | Acc1], Out) )
+        ; SecName = "dependencies" ->
+            upsert_dep_lines(Rest, Name, NewLine, 1, 0, [Raw | Acc], Out)
+        ; upsert_dep_lines(Rest, Name, NewLine, 0, 0, [Raw | Acc], Out) )
+    ; InDeps = 1, line_is_dep_key(Raw, Name) ->
+        trailing_comment(Raw, Cmt),
+        upsert_dep_lines(Rest, Name, NewLine, 1, 1, [NewLine ^ Cmt | Acc], Out)
+    ; upsert_dep_lines(Rest, Name, NewLine, InDeps, 0, [Raw | Acc], Out) ).
+
+type insert_before_trailing_blanks  list string -> string -> list string -> o.
+insert_before_trailing_blanks([], NewLine, [NewLine]).
+insert_before_trailing_blanks([H | T], NewLine, Out) :-
+    ( trim(H) = "" ->
+        insert_before_trailing_blanks(T, NewLine, T1),
+        Out = [H | T1]
+    ; Out = [NewLine, H | T] ).
+
+type remove_dep_toml  string -> manifest -> string -> o.
+remove_dep_toml(Root, Man, Name) :-
+    TomlP = path_join(Root, manifest_name),
+    ( file_exists(TomlP) ->
+        read_file(TomlP, Text),
+        Lines = lines_of(Text),
+        remove_dep_lines(Lines, Name, 0, [], OutLines),
+        NewText = join("\n", OutLines) ^ "\n",
+        ( write_file(TomlP, NewText) -> true
+        ; io_error(E), die("cannot write edoxa.toml: " ^ E) )
+    ; write_manifest(Root, Man) ).
+
+type remove_dep_lines  list string -> string -> int -> list string -> list string -> o.
+remove_dep_lines([], _, _, Acc, Out) :- rev(Acc, Out).
+remove_dep_lines([Raw | Rest], Name, InDeps, Acc, Out) :-
+    ( line_is_section(Raw, SecName) ->
+        ( SecName = "dependencies" -> InD1 = 1 ; InD1 = 0 ),
+        remove_dep_lines(Rest, Name, InD1, [Raw | Acc], Out)
+    ; InDeps = 1, line_is_dep_key(Raw, Name) ->
+        remove_dep_lines(Rest, Name, InDeps, Acc, Out)
+    ; remove_dep_lines(Rest, Name, InDeps, [Raw | Acc], Out) ).
 
 type format_dep_entry  dep_entry -> string -> o.
 format_dep_entry(dep_entry(N, dep_path_spec(P, Req)), Line) :-
@@ -320,7 +473,7 @@ type lock_entry_to_resolved  list (pair string toml_val) -> resolved -> o.
 lock_entry_to_resolved(Kvs, resolved(Name, Ver, Src, Path, Rev, Cksum, Deps)) :-
     kv_str(Kvs, "name", Name),
     kv_str(Kvs, "version", VerS),
-    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
+    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0, "") ),
     kv_str(Kvs, "source", Src),
     ( kv_str(Kvs, "rev", Rev) -> true ; Rev = "" ),
     ( kv_str(Kvs, "checksum", Cksum) -> true ; Cksum = "" ),
@@ -416,13 +569,11 @@ type list_semver_tags  string -> list (pair semver string) -> o.
 list_semver_tags(Mirror, Sorted) :-
     run_cmd_in(Mirror, "git", ["tag", "-l"], Code, Out),
     ( Code = 0 ->
-        findall(P\ sigma V\ sigma Rev\ sigma T\ sigma ROut\
+        findall(P\ sigma V\ sigma T\ sigma TT\
             (member(T, lines_of(Out)),
              TT = trim(T), not(TT = ""),
              parse_semver(TT, V),
-             run_cmd_in(Mirror, "git", ["rev-parse", "-q", "--verify", "refs/tags/" ^ TT ^ "^{commit}"], 0, ROut),
-             Rev = trim(ROut), not(Rev = ""),
-             P = pr(V, Rev)),
+             P = pr(V, TT)),
             Pairs),
         sort_semver_desc(Pairs, Sorted)
     ; Sorted = [] ).
@@ -457,54 +608,59 @@ checkout_commit(Name, Mirror, Rev, Dest) :-
 -- ---------------------------------------------------------------------------
 -- Conflict-aware backtracking SemVer dependency resolver
 
-kind req_item ::= req_item string dep_spec string.  -- name, spec, base_dir
+kind req_item ::= req_item string dep_spec string string.  -- name, spec, base_dir, requester
 
 type dep_names  list dep_entry -> list string -> o.
 dep_names(Deps, Names) :-
     map(D\ N\ sigma S\ D = dep_entry(N, S), Deps, Names0),
     sort(Names0, Names).
 
-type candidates_for  string -> dep_spec -> string -> int -> list resolved -> o.
-candidates_for(Name, dep_path_spec(Rel, Req), BaseDir, _, Cands) :-
+type describe_spec  dep_spec -> string -> o.
+describe_spec(dep_path_spec(Rel, Req), "path=" ^ Rel ^ " (" ^ Req ^ ")").
+describe_spec(dep_git_spec(Url, "rev", Ref, Req), "git=" ^ Url ^ " rev=" ^ first12(Ref) ^ " (" ^ Req ^ ")").
+describe_spec(dep_git_spec(Url, "tag", Ref, Req), "git=" ^ Url ^ " tag=" ^ Ref ^ " (" ^ Req ^ ")").
+describe_spec(dep_git_spec(Url, "branch", Ref, Req), "git=" ^ Url ^ " branch=" ^ Ref ^ " (" ^ Req ^ ")").
+describe_spec(dep_git_spec(Url, "ver", _, Req), "git=" ^ Url ^ " (" ^ Req ^ ")").
+
+-- Lazily yields candidate packages (newest matching SemVer tag checked out on demand)
+type candidate_for  string -> dep_spec -> string -> int -> resolved -> o.
+candidate_for(Name, dep_path_spec(Rel, Req), BaseDir, _, Cand) :-
     P = resolve_rel(BaseDir, Rel),
     ( is_dir(P) -> true ; die("dependency '" ^ Name ^ "': path not found: " ^ P) ),
-    load_manifest(P, manifest(_, VerS, _, Deps, _)),
-    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
-    ( matches_req(Ver, Req) ->
-        dep_names(Deps, DNs),
-        Cands = [resolved(Name, Ver, "path+" ^ P, P, "", "", DNs)]
-    ; Cands = [] ).
-candidates_for(Name, dep_git_spec(Url, Kind, Ref, Req), _, Refresh, Cands) :-
+    load_manifest(P, manifest(_, VerS, _, Deps, _, _)),
+    ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0, "") ),
+    matches_req(Ver, Req),
+    dep_names(Deps, DNs),
+    Cand = resolved(Name, Ver, "path+" ^ P, P, "", "", DNs).
+candidate_for(Name, dep_git_spec(Url, Kind, Ref, Req), _, Refresh, Cand) :-
     ensure_git_mirror(Url, Refresh, Mirror),
     Src = "git+" ^ Url,
     ( (Kind = "rev" ; Kind = "tag" ; Kind = "branch") ->
         resolve_git_rev(Mirror, Kind, Ref, Rev),
         checkout_commit(Name, Mirror, Rev, P),
-        load_manifest(P, manifest(_, VerS, _, Deps, _)),
-        ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
-        ( matches_req(Ver, Req) ->
-            pkg_checksum(P, Ck), dep_names(Deps, DNs),
-            Cands = [resolved(Name, Ver, Src, P, Rev, Ck, DNs)]
-        ; Cands = [] )
+        load_manifest(P, manifest(_, VerS, _, Deps, _, _)),
+        ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0, "") ),
+        matches_req(Ver, Req),
+        pkg_checksum(P, Ck), dep_names(Deps, DNs),
+        Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs)
     ; list_semver_tags(Mirror, Tagged),
       ( Tagged = [] ->
           resolve_git_rev(Mirror, "head", "HEAD", Rev),
           checkout_commit(Name, Mirror, Rev, P),
-          load_manifest(P, manifest(_, VerS, _, Deps, _)),
-          ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0) ),
-          ( matches_req(Ver, Req) ->
-              pkg_checksum(P, Ck), dep_names(Deps, DNs),
-              Cands = [resolved(Name, Ver, Src, P, Rev, Ck, DNs)]
-          ; Cands = [] )
-      ; findall(Cand\ sigma V\ sigma Rev\ sigma P\ sigma VerS\ sigma Deps\ sigma Ver\ sigma Ck\ sigma DNs\
-            (member(pr(V, Rev), Tagged),
-             matches_req(V, Req),
-             checkout_commit(Name, Mirror, Rev, P),
-             load_manifest(P, manifest(_, VerS, _, Deps, _)),
-             ( parse_semver(VerS, Ver) -> true ; Ver = V ),
-             pkg_checksum(P, Ck), dep_names(Deps, DNs),
-             Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs)),
-            Cands) ) ).
+          load_manifest(P, manifest(_, VerS, _, Deps, _, _)),
+          ( parse_semver(VerS, Ver) -> true ; Ver = semver(0, 1, 0, "") ),
+          matches_req(Ver, Req),
+          pkg_checksum(P, Ck), dep_names(Deps, DNs),
+          Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs)
+      ; filter(P\ sigma V\ (P = pr(V, _), matches_req(V, Req)), Tagged, Matching),
+        member(pr(TagVer, TagName), Matching),
+        resolve_git_rev(Mirror, "tag", TagName, Rev),
+        checkout_commit(Name, Mirror, Rev, P),
+        load_manifest(P, manifest(_, VerS, _, Deps, _, _)),
+        ( parse_semver(VerS, Ver) -> true ; Ver = TagVer ),
+        matches_req(Ver, Req),
+        pkg_checksum(P, Ck), dep_names(Deps, DNs),
+        Cand = resolved(Name, Ver, Src, P, Rev, Ck, DNs) ) ).
 
 type compatible_spec  resolved -> dep_spec -> string -> o.
 compatible_spec(resolved(_, Ver, Src, _, _, _, _), dep_path_spec(Rel, Req), BaseDir) :-
@@ -517,25 +673,73 @@ compatible_spec(resolved(_, Ver, Src, _, Rev, _, _), dep_git_spec(Url, Kind, Ref
 
 type solve_deps  list req_item -> list req_item -> list resolved -> int -> list resolved -> o.
 solve_deps([], _, Chosen, _, Chosen).
-solve_deps([req_item(Name, Spec, BaseDir) | Rest], SeenReqs, Chosen, Refresh, Out) :-
-    AllReqs = [req_item(Name, Spec, BaseDir) | SeenReqs],
+solve_deps([req_item(Name, Spec, BaseDir, Who) | Rest], SeenReqs, Chosen, Refresh, Out) :-
+    AllReqs = [req_item(Name, Spec, BaseDir, Who) | SeenReqs],
     ( once((member(Existing, Chosen), Existing = resolved(Name, _, _, _, _, _, _))) ->
         compatible_spec(Existing, Spec, BaseDir),
         solve_deps(Rest, AllReqs, Chosen, Refresh, Out)
-    ; candidates_for(Name, Spec, BaseDir, Refresh, Cands),
-      member(Cand, Cands),
-      all(R\ (R = req_item(RN, RS, RBD), (RN = Name -> compatible_spec(Cand, RS, RBD) ; true)), AllReqs),
+    ; candidate_for(Name, Spec, BaseDir, Refresh, Cand),
+      all(R\ (R = req_item(RN, RS, RBD, _), (RN = Name -> compatible_spec(Cand, RS, RBD) ; true)), AllReqs),
       Cand = resolved(_, _, _, CP, _, _, _),
-      load_manifest(CP, manifest(_, _, _, SubDeps, _)),
-      map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, CP)), SubDeps, SubReqs),
+      load_manifest(CP, manifest(_, _, _, SubDeps, _, _)),
+      map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, CP, Name)), SubDeps, SubReqs),
       append(Rest, SubReqs, NextQ),
       solve_deps(NextQ, AllReqs, [Cand | Chosen], Refresh, Out) ).
 
+-- Conflict explanation pass (runs only when solve_deps fails)
+type explain_conflict  list req_item -> list req_item -> list resolved -> string -> o.
+explain_conflict([], _, _, "conflicting dependency requirements").
+explain_conflict([req_item(Name, Spec, BaseDir, Who) | Rest], SeenReqs, Chosen, Msg) :-
+    AllReqs = [req_item(Name, Spec, BaseDir, Who) | SeenReqs],
+    ( once((member(Existing, Chosen), Existing = resolved(Name, _, _, _, _, _, _))) ->
+        ( compatible_spec(Existing, Spec, BaseDir) ->
+            explain_conflict(Rest, AllReqs, Chosen, Msg)
+        ; Existing = resolved(_, EVer, ESrc, _, _, _, _),
+          describe_spec(Spec, DSpec),
+          Msg = "dependency '" ^ Name ^ "' conflict: already selected v" ^ show_semver(EVer)
+              ^ " (" ^ ESrc ^ "), but " ^ Who ^ " requires " ^ DSpec )
+    ; ( once(candidate_for(Name, Spec, BaseDir, 0, Cand)) ->
+          Cand = resolved(_, _, _, CP, _, _, _),
+          load_manifest(CP, manifest(_, _, _, SubDeps, _, _)),
+          map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, CP, Name)), SubDeps, SubReqs),
+          append(Rest, SubReqs, NextQ),
+          explain_conflict(NextQ, AllReqs, [Cand | Chosen], Msg)
+      ; describe_spec(Spec, DSpec),
+        Msg = "no version of dependency '" ^ Name ^ "' satisfies " ^ DSpec ^ " (required by " ^ Who ^ ")" ) ).
+
 type resolve_graph  string -> manifest -> int -> list resolved -> o.
-resolve_graph(Root, manifest(_, _, _, Deps, _), Refresh, Resolved) :-
-    map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, Root)), Deps, InitQ),
+resolve_graph(Root, manifest(RootName, _, _, Deps, _, _), Refresh, Resolved) :-
+    map(D\ RI\ sigma DN\ sigma DS\ (D = dep_entry(DN, DS), RI = req_item(DN, DS, Root, RootName)), Deps, InitQ),
     ( once(solve_deps(InitQ, [], [], Refresh, Resolved)) -> true
-    ; die("failed to resolve a compatible dependency graph (conflicting version or source requirements)") ).
+    ; explain_conflict(InitQ, [], [], Msg),
+      die("failed to resolve dependency graph: " ^ Msg) ).
+
+-- ---------------------------------------------------------------------------
+-- Assumption consistency & paradox checking across composed doxemes
+
+type check_assumptions  string -> list (pair string string) -> list resolved -> o.
+check_assumptions(RootName, RootAssumes, Resolved) :-
+    map(P\ T\ sigma K\ sigma V\ (P = pr(K, V), T = pr(K, pr(RootName, V))), RootAssumes, Seed),
+    check_assumptions_pkgs(Resolved, Seed).
+
+type check_assumptions_pkgs  list resolved -> list (pair string (pair string string)) -> o.
+check_assumptions_pkgs([], _).
+check_assumptions_pkgs([resolved(Name, _, _, Path, _, _, _) | Rest], Seen) :-
+    load_manifest(Path, manifest(_, _, _, _, _, Assumes)),
+    merge_assumptions(Name, Assumes, Seen, Seen1),
+    check_assumptions_pkgs(Rest, Seen1).
+
+type merge_assumptions  string -> list (pair string string) ->
+                        list (pair string (pair string string)) ->
+                        list (pair string (pair string string)) -> o.
+merge_assumptions(_, [], Seen, Seen).
+merge_assumptions(Pkg, [pr(K, V) | Rest], Seen0, Seen) :-
+    ( memb(pr(K, pr(OtherPkg, OtherV)), Seen0) ->
+        ( OtherV = V ->
+            merge_assumptions(Pkg, Rest, Seen0, Seen)
+        ; die("paradox: assumption '" ^ K ^ "' conflicts — "
+              ^ OtherPkg ^ " assumes " ^ OtherV ^ ", but " ^ Pkg ^ " assumes " ^ V) )
+    ; merge_assumptions(Pkg, Rest, [pr(K, pr(Pkg, V)) | Seen0], Seen) ).
 
 -- ---------------------------------------------------------------------------
 -- Lockfile-verified fetching
@@ -544,16 +748,17 @@ type find_resolved  list resolved -> string -> resolved -> o.
 find_resolved(Pkgs, Name, R) :- member(R, Pkgs), R = resolved(Name, _, _, _, _, _, _).
 
 type ensure_fetched  string -> manifest -> int -> int -> list resolved -> o.
-ensure_fetched(_, manifest(_, _, _, [], _), _, _, []).
+ensure_fetched(_, manifest(_, _, _, [], _, _), _, _, []).
 ensure_fetched(Root, Man, ForceResolve, Refresh, Resolved) :-
-    Man = manifest(_, _, _, Deps, _), not(Deps = []),
+    Man = manifest(RootName, _, _, Deps, _, RootAssumes), not(Deps = []),
     ( ForceResolve = 0, load_lockfile(Root, LockPkgs),
       all(D\ (D = dep_entry(DN, _), find_resolved(LockPkgs, DN, _)), Deps),
       map(hydrate_locked, LockPkgs, Hydrated),
       all(D\ (D = dep_entry(DN, DS), find_resolved(Hydrated, DN, R), compatible_spec(R, DS, Root)), Deps) ->
         Resolved = Hydrated
     ; resolve_graph(Root, Man, Refresh, Resolved),
-      write_lockfile(Root, Resolved) ).
+      write_lockfile(Root, Resolved) ),
+    check_assumptions(RootName, RootAssumes, Resolved).
 
 type hydrate_locked  resolved -> resolved -> o.
 hydrate_locked(resolved(Name, Ver, Src, Path, Rev, Ck, Deps), Out) :-
@@ -575,9 +780,10 @@ hydrate_locked(resolved(Name, Ver, Src, Path, Rev, Ck, Deps), Out) :-
 type find_edoxac  string -> o.
 find_edoxac(Edoxac) :-
     ( getenv("EDOXAC", E), not(E = "") -> Edoxac = E
-    ; ( file_exists("edoxac/build/edoxac") -> Edoxac = "edoxac/build/edoxac"
-      ; run_cmd("which", ["edoxac"], 0, Out), Edoxac = trim(Out), not(Edoxac = "") -> true
-      ; die("edoxac not found; set EDOXAC or add edoxac to PATH") ) ).
+    ; file_exists("edoxac/build/edoxac") -> Edoxac = "edoxac/build/edoxac"
+    ; exe_path(Self), Sib = path_join(parent_dir(Self), "edoxac"), file_exists(Sib) -> Edoxac = Sib
+    ; run_cmd("which", ["edoxac"], 0, Out), Edoxac = trim(Out), not(Edoxac = "") -> true
+    ; die("edoxac not found; set EDOXAC or add edoxac to PATH") ).
 
 type include_flags  string -> list resolved -> list string -> o.
 include_flags(Root, Resolved, Flags) :-
@@ -590,7 +796,7 @@ include_flags(Root, Resolved, Flags) :-
 
 type build_project  string -> manifest -> list string -> string -> o.
 build_project(Root, Man, ExtraArgs, OutBin) :-
-    Man = manifest(Name, _, Main, _, BFlags),
+    Man = manifest(Name, _, Main, _, BFlags, _),
     ( Main = "" -> die("edoxa.toml names no main module: this is a library package") ; true ),
     ensure_fetched(Root, Man, 0, 0, Resolved),
     find_edoxac(Edoxac),
@@ -616,11 +822,11 @@ cmd_new(Args) :-
     ( file_exists(Name) -> die(Name ^ " already exists") ; true ),
     mkdir_p(path_join(Name, "src")), mkdir_p(path_join(Name, "tests")),
     ( IsLib = 1 ->
-        write_manifest(Name, manifest(Name, "0.1.0", "", [], [])),
+        write_manifest(Name, manifest(Name, "0.1.0", "", [], [], [])),
         write_file(path_join(Name, "src/" ^ Name ^ ".edoxa"),
                    "-- Library module " ^ Name ^ "\nmodule " ^ Name ^ ".\n"),
         printf("    Created library package `%s`\n", [s(Name)])
-    ; write_manifest(Name, manifest(Name, "0.1.0", "src/" ^ Name ^ ".edoxa", [], [])),
+    ; write_manifest(Name, manifest(Name, "0.1.0", "src/" ^ Name ^ ".edoxa", [], [], [])),
       write_file(path_join(Name, "src/" ^ Name ^ ".edoxa"),
                  "-- " ^ Name ^ "\nmodule " ^ Name ^ ".\n\ntype main o.\nmain :- print \"Hello from " ^ Name ^ "!\\n\".\n"),
       printf("    Created binary package `%s`; try: cd %s && edoxa run\n", [s(Name), s(Name)]) ),
@@ -636,7 +842,7 @@ type cmd_check  o.
 cmd_check :-
     cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
     ensure_fetched(Root, Man, 0, 0, Resolved),
-    Man = manifest(_, _, _, _, BFlags),
+    Man = manifest(_, _, _, _, BFlags, _),
     find_edoxac(Edoxac),
     OutDir = path_join(Root, "build"), mkdir_p(OutDir),
     include_flags(Root, Resolved, Inc),
@@ -661,7 +867,7 @@ cmd_test(Args) :-
     ( memb("--update", Args) -> Upd = 1 ; Upd = 0 ),
     cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
     ensure_fetched(Root, Man, 0, 0, Resolved),
-    Man = manifest(_, _, _, _, BFlags),
+    Man = manifest(_, _, _, _, BFlags, _),
     find_edoxac(Edoxac),
     OutDir = path_join(Root, "build/tests"), mkdir_p(OutDir),
     include_flags(Root, Resolved, Inc),
@@ -710,6 +916,8 @@ parse_add_opts(["--branch", Val | Rest], P, G, T, R, _, V, P1, G1, T1, R1, B1, V
     parse_add_opts(Rest, P, G, T, R, Val, V, P1, G1, T1, R1, B1, V1).
 parse_add_opts(["--version", Val | Rest], P, G, T, R, B, _, P1, G1, T1, R1, B1, V1) :-
     parse_add_opts(Rest, P, G, T, R, B, Val, P1, G1, T1, R1, B1, V1).
+parse_add_opts([Opt | _], _, _, _, _, _, _, _, _, _, _, _, _) :-
+    die("unknown option for edoxa add: " ^ Opt).
 
 type set_dep  list dep_entry -> dep_entry -> list dep_entry -> o.
 set_dep([], E, [E]).
@@ -726,7 +934,7 @@ remove_dep([dep_entry(N1, S1) | Rest], N, [dep_entry(N1, S1) | Rest1]) :-
 type cmd_add  list string -> o.
 cmd_add([]) :- die("usage: edoxa add <name-or-url> [--path P | --git URL [--tag T | --rev R | --branch B] | --version V]").
 cmd_add([Target | Opts]) :-
-    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF)),
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF, Ass)),
     parse_add_opts(Opts, "", "", "", "", "", "", DPath, DGit, Tag, Rev, Br, DVer),
     ( DVer = "" -> Req = "*" ; Req = DVer ),
     ( not(DPath = "") -> Name = Target, Spec = dep_path_spec(DPath, Req)
@@ -735,16 +943,17 @@ cmd_add([Target | Opts]) :-
         Name = pkg_name_from_url(Target), make_git_spec(Target, Tag, Rev, Br, Req, Spec)
     ; is_dir(Target) ->
         AbsT = resolve_rel(Cur, Target),
-        load_manifest(AbsT, manifest(Name, _, _, _, _)),
+        load_manifest(AbsT, manifest(Name, _, _, _, _, _)),
         ( is_dir(path_join(AbsT, ".git")), Req = "*", Rev = "" ->
             make_git_spec(AbsT, Tag, Rev, Br, Req, Spec)
         ; Spec = dep_path_spec(AbsT, Req) )
     ; die("cannot determine source for '" ^ Target ^ "'; pass --git URL or --path DIR") ),
-    set_dep(Deps, dep_entry(Name, Spec), Deps1),
-    Man1 = manifest(PN, PV, PM, Deps1, BF),
+    Entry = dep_entry(Name, Spec),
+    set_dep(Deps, Entry, Deps1),
+    Man1 = manifest(PN, PV, PM, Deps1, BF, Ass),
     ( Spec = dep_git_spec(_, _, _, _) -> RefFlag = 1 ; RefFlag = 0 ),
     ensure_fetched(Root, Man1, 1, RefFlag, Resolved),
-    write_manifest(Root, Man1),
+    upsert_dep_toml(Root, Man1, Entry),
     find_resolved(Resolved, Name, resolved(RN, RV, RS, _, RRev, _, _)),
     ( RRev = "" -> RevInfo = "" ; RevInfo = " @ " ^ first12(RRev) ),
     printf("    Added %s v%s (%s%s)\n", [s(RN), s(show_semver(RV)), s(RS), s(RevInfo)]).
@@ -759,11 +968,11 @@ make_git_spec(Url, Tag, Rev, Br, Req, Spec) :-
 type cmd_remove  list string -> o.
 cmd_remove([]) :- die("usage: edoxa remove <name>").
 cmd_remove([Name | _]) :-
-    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF)),
+    cwd(Cur), find_root(Cur, Root), load_manifest(Root, manifest(PN, PV, PM, Deps, BF, Ass)),
     ( memb(dep_entry(Name, _), Deps) -> true ; die("dependency '" ^ Name ^ "' not found in edoxa.toml") ),
     remove_dep(Deps, Name, Deps1),
-    Man1 = manifest(PN, PV, PM, Deps1, BF),
-    write_manifest(Root, Man1),
+    Man1 = manifest(PN, PV, PM, Deps1, BF, Ass),
+    remove_dep_toml(Root, Man1, Name),
     resolve_graph(Root, Man1, 0, Resolved),
     write_lockfile(Root, Resolved),
     printf("    Removed %s\n", [s(Name)]).
@@ -785,7 +994,7 @@ cmd_update :-
 type cmd_tree  o.
 cmd_tree :-
     cwd(Cur), find_root(Cur, Root), load_manifest(Root, Man),
-    Man = manifest(PN, PV, _, Deps, _),
+    Man = manifest(PN, PV, _, Deps, _, _),
     ensure_fetched(Root, Man, 0, 0, Resolved),
     printf("%s v%s (%s)\n", [s(PN), s(PV), s(Root)]),
     dep_names(Deps, TopNames),
