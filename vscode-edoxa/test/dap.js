@@ -69,6 +69,10 @@ proc.stdout.on('data', chunk => {
     const bp = await send('setFunctionBreakpoints', { breakpoints: [{ name: 'likes' }] });
     assert.strictEqual(bp.body.breakpoints[0].verified, true);
 
+    const lbp = await send('setBreakpoints', { source: { path: source }, breakpoints: [{ line: 15 }] });
+    assert.strictEqual(lbp.body.breakpoints[0].verified, true);
+    assert.strictEqual(lbp.body.breakpoints[0].line, 15);
+
     const launch = await send('launch', { source, stopOnEntry: false });
     assert.strictEqual(launch.success, true, launch.message);
 
@@ -76,6 +80,15 @@ proc.stdout.on('data', chunk => {
 
     const stopped = await waitEvent('stopped');
     assert.strictEqual(stopped.body.reason, 'breakpoint');
+
+    const st1 = await send('stackTrace', { threadId: 1 });
+    assert.ok(st1.body.stackFrames.length >= 1, 'expected at least one stack frame');
+    assert.strictEqual(st1.body.stackFrames[0].line, 15, `expected line 15, got ${st1.body.stackFrames[0].line}`);
+
+    await send('setBreakpoints', { source: { path: source }, breakpoints: [] });
+    await send('continue', { threadId: 1 });
+    const stopped2 = await waitEvent('stopped');
+    assert.strictEqual(stopped2.body.reason, 'breakpoint');
 
     const st = await send('stackTrace', { threadId: 1 });
     assert.ok(st.body.stackFrames.length >= 1, 'expected at least one stack frame');

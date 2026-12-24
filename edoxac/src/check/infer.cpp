@@ -48,6 +48,7 @@ struct Proc {
   Pattern In;
   std::vector<bool> Out;
   bool AMO = true;
+  bool ALO = false; // conservatively proven to have at least one solution (least fixpoint)
   // At most one solution if the closures it calls through its parameters do:
   // Reqs, each a parameter and the pattern of the arguments it is called with
   bool AMOIf = true;
@@ -1026,6 +1027,79 @@ public:
     }
   }
 
+  bool goalALO(const GoalP &G) {
+    if (!G) return false;
+    switch (G->K) {
+    case Goal::True:
+      return true;
+    case Goal::Fail:
+    case Goal::Not:
+    case Goal::Select:
+    case Goal::ParConj:
+    case Goal::HOCall:
+      return false;
+    case Goal::Conj:
+      for (auto &S : G->Sub) {
+        if (!goalALO(S)) return false;
+      }
+      return true;
+    case Goal::Disj:
+      for (auto &S : G->Sub) {
+        if (goalALO(S)) return true;
+      }
+      return false;
+    case Goal::ITE:
+      // Sound: either condition is ALO and then is ALO, or both then and else are ALO.
+      if (G->Sub.size() < 3) return false;
+      return (goalALO(G->Sub[0]) && goalALO(G->Sub[1])) || (goalALO(G->Sub[1]) && goalALO(G->Sub[2]));
+    case Goal::Some:
+    case Goal::Pi:
+    case Goal::NewVars:
+    case Goal::Assume:
+      return !G->Sub.empty() && goalALO(G->Sub[0]);
+    case Goal::Unify:
+      // Unifying with an unbound side (not ground before the call) succeeds.
+      return !G->GroundA || !G->GroundB;
+    case Goal::Call: {
+      if (!G->Pred) return false;
+      if (!G->Pred->Foreign.empty()) {
+        auto It = std::find_if(G->Pred->Modes.begin(), G->Pred->Modes.end(),
+                               [&](const ProcMode &PM) { return PM.Index == G->ModeIx; });
+        if (It != G->Pred->Modes.end()) {
+          return It->D == Det::Det || It->D == Det::Multi;
+        }
+        return false;
+      }
+      auto It = CallProc.find(G.get());
+      return It != CallProc.end() && It->second && It->second->ALO;
+    }
+    }
+    return false;
+  }
+
+  // Conservative: a clause is unconditional iff every input head argument is a
+  // distinct bare variable (no constructor match, no repeated variable).
+  bool clauseUnconditional(const Clause &C, const Pattern &In) {
+    std::set<std::string> Seen;
+    for (size_t I = 0; I < C.Head.size() && I < In.size(); ++I) {
+      if (!In[I]) continue;
+      if (!C.Head[I] || C.Head[I]->K != Term::Var) return false;
+      if (C.Head[I]->Name == "_") continue;
+      if (!Seen.insert(C.Head[I]->Name).second) return false;
+    }
+    return true;
+  }
+
+  bool procALO(Proc *P) {
+    if (!P || !P->P || !P->P->Foreign.empty()) return false;
+    for (size_t I = 0; I < P->P->Clauses.size() && I < P->Bodies.size(); ++I) {
+      if (clauseUnconditional(*P->P->Clauses[I], P->In) && goalALO(P->Bodies[I])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Why the procedure P, inferred nondet, may have several solutions
   std::string whyProc(Proc *P) {
     PredDecl &D = *P->P;
@@ -1273,10 +1347,9 @@ public:
           LogErrorAt(M->File, MD.Line, "mode " + Id + ": a foreign predicate states its modes in its foreign declaration");
           continue;
         }
-        if (MD.D != Det::Semidet && MD.D != Det::Nondet) {
+        if (MD.D != Det::Semidet && MD.D != Det::Nondet && MD.D != Det::Det && MD.D != Det::Multi) {
           LogErrorAt(M->File, MD.Line,
-                     "mode " + Id + ": only semidet and nondet can be checked (" + detName(MD.D) +
-                         " also says that a call succeeds, which is not inferred)");
+                     "mode " + Id + ": only det, semidet, multi, and nondet can be checked (got " + detName(MD.D) + ")");
           continue;
         }
         Decls.push_back({&MD, M.get(), get(P, MD.In)});
@@ -1305,6 +1378,16 @@ public:
         }
       }
     }
+    // Least fixpoint for ALO (at least one solution), used by det/multi checks
+    for (bool Changed = true; Changed;) {
+      Changed = false;
+      for (auto &P : All) {
+        if (!P->ALO && procALO(P.get())) {
+          P->ALO = true;
+          Changed = true;
+        }
+      }
+    }
     std::map<Proc *, std::vector<std::pair<Proc *, const Goal *>>> Sites;
     for (auto &P : All) {
       for (auto &B : P->Bodies) {
@@ -1329,12 +1412,16 @@ public:
         annotate(B);
       }
     }
-    // a declared semidet must be inferred semidet; a declared nondet allows
-    // either (semidet is stricter)
+    // Check declared modes against inferred AMO (at most one) and ALO (at least one):
+    //   det     requires AMO && ALO
+    //   semidet requires AMO
+    //   multi   requires ALO
+    //   nondet  accepts any determinism
     for (auto &D : Decls) {
-      if (D.MD->D == Det::Semidet && !D.P->AMO) {
+      std::string Head = D.MD->Name + "/" + std::to_string(D.MD->In.size());
+      if ((D.MD->D == Det::Semidet || D.MD->D == Det::Det) && !D.P->AMO) {
         ProcMode &PM = D.P->P->Modes[D.P->Ix];
-        std::string Msg = D.MD->Name + "/" + std::to_string(D.MD->In.size()) + " is declared semidet, but ";
+        std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but ";
         if (D.P->P->Dynamic) {
           LogErrorAt(D.M->File, D.MD->Line, Msg + "=> may add clauses to it, so it may have several solutions");
           continue;
@@ -1346,6 +1433,10 @@ public:
         if (!PM.Hint.empty()) {
           Msg += "\n  hint: " + PM.Hint;
         }
+        LogErrorAt(D.M->File, D.MD->Line, Msg);
+      } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi) && !D.P->ALO) {
+        std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
+                          ") it is not proven to always succeed (try semidet/nondet)";
         LogErrorAt(D.M->File, D.MD->Line, Msg);
       }
     }

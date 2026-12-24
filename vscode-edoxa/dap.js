@@ -17,6 +17,7 @@ let cmdStream = null;
 let evtBuf = '';
 let pendingWaiters = [];
 let pendingFuncBps = [];
+const pendingLineBps = new Map(); // filePath -> number[]
 let launchStopOnEntry = false;
 let launched = false;
 let cwd = process.cwd();
@@ -102,6 +103,11 @@ function handleRuntimeLine(line) {
       launched = true;
       for (const bp of pendingFuncBps) {
         sendCmd('b ' + bp);
+      }
+      for (const [f, lines] of pendingLineBps.entries()) {
+        for (const ln of lines) {
+          sendCmd(`b ${f}:${ln}`);
+        }
       }
       if (launchStopOnEntry) {
         sendEvent('stopped', {
@@ -230,6 +236,9 @@ async function handleRequest(req) {
       if (child && launched) {
         sendCmd('d');
         for (const nm of names) sendCmd('b ' + nm);
+        for (const [f, lines] of pendingLineBps.entries()) {
+          for (const ln of lines) sendCmd(`b ${f}:${ln}`);
+        }
       }
       sendResponse(req, {
         breakpoints: names.map(() => ({ verified: true })),
@@ -238,13 +247,21 @@ async function handleRequest(req) {
     }
 
     case 'setBreakpoints': {
-      // File:line breakpoints are not yet emitted by the runtime debugger;
-      // report them as unverified so VS Code keeps function breakpoints working.
-      const bps = (args.breakpoints || []).map(() => ({
-        verified: false,
-        message: 'Line breakpoints are not yet supported by edoxa-dap; use function breakpoints (predicate name or name/arity).',
-      }));
-      sendResponse(req, { breakpoints: bps });
+      const srcPath = (args.source && args.source.path) ? args.source.path : '';
+      const lines = (args.breakpoints || []).map(b => b.line).filter(ln => ln > 0);
+      if (srcPath) {
+        pendingLineBps.set(srcPath, lines);
+      }
+      if (child && launched) {
+        sendCmd('d');
+        for (const nm of pendingFuncBps) sendCmd('b ' + nm);
+        for (const [f, lns] of pendingLineBps.entries()) {
+          for (const ln of lns) sendCmd(`b ${f}:${ln}`);
+        }
+      }
+      sendResponse(req, {
+        breakpoints: lines.map(line => ({ verified: true, line })),
+      });
       break;
     }
 

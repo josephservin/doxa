@@ -308,8 +308,57 @@ Mode DebugMode = Mode::Step;
 int64_t TargetDepth = 0;       // next and out: stop at this depth or above
 const TraceState *Target = nullptr; // in this process
 std::vector<bool> Breaks;      // of each predicate
+struct LineBreak {
+  std::string file;
+  int32_t line;
+};
+std::vector<LineBreak> LineBreaks;
 FILE *DebugIn = nullptr;
 FILE *DebugOut = nullptr;
+
+std::string baseName(const std::string &p) {
+  size_t s = p.find_last_of("/\\");
+  return s == std::string::npos ? p : p.substr(s + 1);
+}
+
+bool sameFile(const std::string &actual, const std::string &want) {
+  if (want.empty()) return true;
+  if (actual == want) return true;
+  return !actual.empty() && baseName(actual) == baseName(want);
+}
+
+bool parseLineSpec(const std::string &spec, std::string &file, int32_t &line) {
+  size_t col = spec.rfind(':');
+  if (col == std::string::npos || col + 1 >= spec.size()) return false;
+  char *end = nullptr;
+  long ln = std::strtol(spec.c_str() + col + 1, &end, 10);
+  if (!end || *end != '\0' || ln <= 0) return false;
+  file = spec.substr(0, col);
+  line = (int32_t)ln;
+  return true;
+}
+
+bool lineBreakAt(const char *file, int32_t line) {
+  if (LineBreaks.empty() || line <= 0) return false;
+  std::string f = file ? file : "";
+  for (const auto &lb : LineBreaks) {
+    if (lb.line == line && sameFile(f, lb.file)) return true;
+  }
+  return false;
+}
+
+void setLineBreak(const std::string &file, int32_t line, bool on) {
+  for (auto it = LineBreaks.begin(); it != LineBreaks.end();) {
+    if (it->line == line && sameFile(it->file, file)) {
+      it = LineBreaks.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (on) {
+    LineBreaks.push_back({file, line});
+  }
+}
 
 std::string jsonEscape(const std::string &s) {
   std::string out = "\"";
@@ -359,6 +408,11 @@ std::string jsonBreakpoints() {
         s += jsonEscape(std::string(Infos[i]->name) + "/" + std::to_string(Infos[i]->arity));
       }
     }
+  }
+  for (const auto &lb : LineBreaks) {
+    if (!first) s += ",";
+    first = false;
+    s += jsonEscape(lb.file + ":" + std::to_string(lb.line));
   }
   s += "]}";
   return s;
@@ -438,7 +492,19 @@ void breakpoint(const std::string &name, bool on) {
            : (void)(Breaks[(size_t)i] = false);
       }
     }
+    for (const auto &lb : LineBreaks) {
+      any = true;
+      if (on) say("  " + lb.file + ":" + std::to_string(lb.line) + "\n");
+    }
+    if (!on) LineBreaks.clear();
     say(!any ? "no breakpoints\n" : on ? "" : "all breakpoints removed\n");
+    return;
+  }
+  std::string lbFile;
+  int32_t lbLine = 0;
+  if (parseLineSpec(name, lbFile, lbLine)) {
+    setLineBreak(lbFile, lbLine, on);
+    say(std::string(on ? "breakpoint at " : "no breakpoint at ") + lbFile + ":" + std::to_string(lbLine) + "\n");
     return;
   }
   std::vector<int32_t> found = predicatesNamed(name);
@@ -457,8 +523,13 @@ void breakpoint(const std::string &name, bool on) {
 } // namespace
 
 static bool debugStops(const char *, const TraceBox *b) {
-  if (!Breaks.empty() && Breaks[(size_t)b->info->on - 1] && DebugMode != Mode::Detached) {
-    return true;
+  if (DebugMode != Mode::Detached) {
+    if (!Breaks.empty() && Breaks[(size_t)b->info->on - 1]) {
+      return true;
+    }
+    if (lineBreakAt(boxFile(b), boxLine(b))) {
+      return true;
+    }
   }
   switch (DebugMode) {
   case Mode::Step:
@@ -473,7 +544,7 @@ static bool debugStops(const char *, const TraceBox *b) {
 
 static void debugPrompt(const char *port, const TraceBox *b) {
   if (DebugJson) {
-    bool isBp = !Breaks.empty() && Breaks[(size_t)b->info->on - 1];
+    bool isBp = (!Breaks.empty() && Breaks[(size_t)b->info->on - 1]) || lineBreakAt(boxFile(b), boxLine(b));
     std::string reason = isBp ? "breakpoint" : "step";
     emitJson("{\"event\":\"stopped\",\"reason\":" + jsonEscape(reason)
              + ",\"port\":" + jsonEscape(port)
@@ -509,8 +580,13 @@ static void debugPrompt(const char *port, const TraceBox *b) {
       if (DebugJson) {
         if (Breaks.empty()) Breaks.assign((size_t)NumInfos, false);
         bool on = cmd[0] == 'b';
+        std::string lbFile;
+        int32_t lbLine = 0;
         if (arg.empty() && !on) {
           Breaks.assign((size_t)NumInfos, false);
+          LineBreaks.clear();
+        } else if (parseLineSpec(arg, lbFile, lbLine)) {
+          setLineBreak(lbFile, lbLine, on);
         } else if (!arg.empty()) {
           for (int32_t i : predicatesNamed(arg)) {
             Breaks[(size_t)i] = on;
