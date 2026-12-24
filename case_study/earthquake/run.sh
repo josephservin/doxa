@@ -14,6 +14,10 @@
 #                       6. headquarters and teams as agents (field2017.doxa),
 #                          under both schedules; and that to be told at once is
 #                          never worse than to find out, whatever closes
+#                       7. news that may be false (rumour2017.doxa), under both
+#                          schedules; and that what headquarters foresee is what
+#                          happens, and to weigh a rumour never worse, on average,
+#                          than to believe or to ignore it
 #   ./run.sh --update   rewrite the files of expected/
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -66,6 +70,17 @@ grep -v '^atzala' data/towns.csv > "$OUT/bad/towns.csv"
 [ "${1:-}" = "--update" ] && cp "$OUT/refused.out" expected/refused.out
 check refused expected/refused.out "$OUT/refused.out"
 
+# News that may be false: the case of the program, and others for the numbers only
+# (started now, looked at below)
+"$DOXAC" rumour2017.doxa -o "$OUT/rumour2017" || exit 1
+"$OUT/rumour2017" data > "$OUT/rumour2017.out" 2>&1 &
+"$OUT/rumour2017" data --workers 8 --quantum 50 > "$OUT/rumour2017-schedule.out" 2>&1 &
+i=0
+for what in "0 jojutla-cholula 60" "30 IZUCAR 60" "150 ZACATEPEC 35"; do
+  i=$((i + 1))
+  "$OUT/rumour2017" data $what > "$OUT/rumour2017-$i.out" 2>&1 &
+done
+
 # Headquarters and teams as agents: the case of the program, and one in which only the
 # radio saves a town
 "$DOXAC" field2017.doxa -o "$OUT/field2017" || exit 1
@@ -92,6 +107,25 @@ for i in a b 1 2 3 4 5 6; do
     awk -v r="$i" '{ if (NF != 6 || $2 > $1 || $3 > $2 || $4 > $2 || $5 > $2 || $6 > $2) print "run " r ": " $0 } END { if (NR == 0) print "run " r ": nothing" }'
 done > "$OUT/told.out"
 check told "$OUT/none.out" "$OUT/told.out"
+
+# News that may be false
+[ "${1:-}" = "--update" ] && cp "$OUT/rumour2017.out" expected/rumour2017.out
+check rumour2017 expected/rumour2017.out "$OUT/rumour2017.out"
+check rumour-schedule "$OUT/rumour2017.out" "$OUT/rumour2017-schedule.out"
+# the better of the two worths that headquarters expect is the one of the table; and no
+# team does what another does at the same time
+for f in "$OUT/rumour2017.out" "$OUT/rumour2017-1.out" "$OUT/rumour2017-2.out" "$OUT/rumour2017-3.out"; do
+  grep -H "in conflict" "$f"
+  awk -v f="$f" '
+    $1 == "believe" || $1 == "ignore" { if ($4 > other) other = $4 }
+    $1 == "weigh" { weigh = $4 }
+    / hq +expects relying on it / && !seen {
+      seen = 1; line = $0; sub(/.*relying on it /, "", line); split(line, v, /, as if it were so |: /)
+      best = v[1] + 0 > v[2] + 0 ? v[1] + 0 : v[2] + 0 }
+    END { d = best - weigh
+      if (!seen || weigh + 0 < other - 0.011 || d > 0.011 || d < -0.011) print f ": expects " best ", weigh " weigh ", others " other }' "$f"
+done > "$OUT/foreseen.out"
+check foreseen "$OUT/none.out" "$OUT/foreseen.out"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

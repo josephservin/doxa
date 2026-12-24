@@ -1,0 +1,73 @@
+At 4:00 a voice on the radio says that the hospital is evacuated: HGZMF 5 ZACATEPEC.
+It is right 70 times in 100.
+
+1. What each attitude is worth
+
+                if true   if false   expected
+  believe       1145.78    1145.78    1145.78
+  ignore        1141.82    1151.72    1144.79
+  weigh         1145.78    1145.78    1145.78
+
+2. Weighing it, when it is true
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     4:00  hq     a voice on the radio says that the hospital is evacuated: HGZMF 5 ZACATEPEC: that it is so is now 70% likely
+     4:00  hq     expects relying on it 1144.79, as if it were so 1145.78: plans as if it were so
+     4:00  hq     plans again, and gives new orders
+     5:00  team 1 transfer jojutla to HC PUENTE DE IXTLA DR. FERNANDO R. VIZCARRA
+     5:50  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:30  team 1 assess cholula
+     8:30  team 1 rescue cholula
+    12:30  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 12:50; 0 in vain; breaks survey cholula; utility 1145.78
+
+3. Weighing it, when it is false
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     4:00  hq     a voice on the radio says that the hospital is evacuated: HGZMF 5 ZACATEPEC: that it is so is now 70% likely
+     4:00  hq     expects relying on it 1144.79, as if it were so 1145.78: plans as if it were so
+     4:00  hq     plans again, and gives new orders
+     5:00  team 1 transfer jojutla to HC PUENTE DE IXTLA DR. FERNANDO R. VIZCARRA
+     5:50  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:30  team 1 assess cholula
+     8:30  team 1 rescue cholula
+    12:30  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 12:50; 0 in vain; breaks survey cholula; utility 1145.78
+
+4. Half an hour later somebody who is right 9 times in 10 says that it is not so
+     0:00  team 1 assess jojutla
+     0:00  team 2 drive to atzala from jojutla
+     1:00  team 1 rescue jojutla
+     1:25  team 2 assess atzala
+     2:25  team 2 rescue atzala
+     4:00  hq     a voice on the radio says that the hospital is evacuated: HGZMF 5 ZACATEPEC: that it is so is now 70% likely
+     4:00  hq     expects relying on it 1144.79, as if it were so 1145.78: plans as if it were so
+     4:00  hq     plans again, and gives new orders
+     4:30  hq     a doctor who is there says that the hospital works: HGZMF 5 ZACATEPEC: that it is so is now 79% likely
+     4:30  hq     expects relying on it 1149.68, as if it were so 1145.78: relies on it
+     4:30  hq     plans again, and gives new orders
+     5:00  team 1 transfer jojutla to HGZMF 5 ZACATEPEC
+     5:20  team 1 drive to cholula from jojutla
+     6:25  team 2 transfer atzala to HOSPITAL GENERAL DE IZUCAR DE MATAMOROS
+     7:00  team 1 assess cholula
+     8:00  team 1 rescue cholula
+    12:00  team 1 transfer cholula to HOSPITAL GENERAL DE CHOLULA
+    completes jojutla, atzala, cholula; ends at 12:20; 0 in vain; breaks survey cholula; utility 1151.72
+
+5. How likely it has to be, at 4:00, to plan as if it were so: what the detour costs if it
+   is false, and what it saves if it is true
+
+                                          costs      saves
+  the hospital of Zacatepec                5.94       3.96   from 60% on
+  the hospital of Izucar                   0.30       0.68   from 31% on
+  the hospital of Cholula                  0.15       0.28   from 35% on
+  the road Jojutla - Cholula               0.94       0.35   from 73% on
+  both roads out of Jojutla                1.29       0.00   never

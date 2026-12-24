@@ -132,11 +132,25 @@ The previous version of Doxa is archived in
      what they did and know. Checked on 72 cases, with three rules broken on purpose. Found,
      in the case above: with messages an hour late Cholula is helped by 14:50, with silence
      until 8:00 by 14:40.
+     News that may be false: done (2026-12-23), `rumour2017.doxa` (the agents are now in
+     `field.doxa`, shared with `field2017.doxa`). Headquarters hear a rumour and how often its source is
+     right, and keep how likely it is (Bayes; two sources that contradict each other are
+     weighed together). They compare the plan that relies on the road or hospital with the one that
+     does without it, each in both cases, the trip in vain included. Checked on 29
+     cases that the worth foreseen is the worth obtained, and that to weigh is never worse
+     on average than to believe or to ignore; three rules broken on purpose are caught.
+     Found, at 4:00: the hospital of Zacatepec is worth avoiding from 60% on, that of Izucar already from
+     31%, the road Jojutla - Cholula only from 73%. Limits: the rumours and the reliabilities
+     are invented; before any rumour, true and false are taken as equally likely, and sources as independent;
+     only these two kinds of plan are compared; with several doubts the worth foreseen is an
+     estimate; the teams do not hear rumours, and a trip that succeeds does not
+     tell headquarters that a rumour was false.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
      - to break off an action under way (a team on a road that closes), which
        `choose_again` does not do;
-     - in `field2017.doxa`: news that are not true, or that two teams tell differently;
+     - in `field.doxa`: a team sent to look whether a rumour is true, and what a trip that
+       succeeds says about it;
      - durations in the syntax of actions (`lasting 60`);
   4. quantities (people trapped, litres of water), which real norms need.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
