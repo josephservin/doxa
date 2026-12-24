@@ -1,2 +1,0 @@
-norm_action.doxa:7: error: after does: the name of an action, or (a ; b), (a, b), (not a): (pay 100)
-norm_action.doxa:8: error: after does: the name of an action, or (a ; b), (a, b), (not a): (p >= 0.5)

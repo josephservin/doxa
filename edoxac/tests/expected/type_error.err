@@ -1,0 +1,1 @@
+type_error.edoxa:3: error: type error: no version of + fits (1 + "two") (its versions: int -> int -> int, real -> real -> real)

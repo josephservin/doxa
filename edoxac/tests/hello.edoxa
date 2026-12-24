@@ -1,0 +1,5 @@
+-- The smallest Edoxa program.
+module hello.
+
+type main o.
+main :- print "Hello, world!\n".

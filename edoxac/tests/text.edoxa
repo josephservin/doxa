@@ -1,0 +1,79 @@
+-- Strings walked by position, Unicode code points, other encodings, and CSV
+module text.
+accumulate lists, arrays, csv.
+
+type say  A -> o.
+say X :- write X, nl.
+
+-- count the commas outside quotes, a byte at a time: constant time a byte
+type commas  string -> int -> int -> int -> int -> int -> o.
+commas S I N Q C R :-
+    (I >= N -> R = C
+    ; byte_at S I B, I1 is I + 1,
+      (B = 34 -> Q1 is 1 - Q, commas S I1 N Q1 C R
+      ; B = 44, Q = 0 -> C1 is C + 1, commas S I1 N Q C1 R
+      ; commas S I1 N Q C R)).
+
+-- copies N X L: L is N times X
+type copies  int -> A -> list A -> o.
+copies N X L :- (N = 0 -> L = nil ; N1 is N - 1, copies N1 X L1, L = X :: L1).
+
+type show_rows  list (list string) -> o.
+show_rows Rows :- forall (member R Rows) (say R).
+
+main :-
+    print "-- positions\n",
+    S = "añil, café",
+    say (size S),
+    (byte_at S 1 B1 -> say B1 ; say "none"),
+    (byte_at S 99 _ -> say "yes" ; say "byte_at 99 fails"),
+    (byte_at S (0 - 1) _ -> say "yes" ; say "byte_at -1 fails"),
+    say (substring S 6 99),
+    say (substring S 99 1),
+    (string_index_from "," S 0 P0 -> say P0 ; say "none"),
+    (string_index_from "a" S 1 P1 -> say P1 ; say "none"),
+    (string_index_from "," S 6 _ -> say "yes" ; say "no comma after 6"),
+    (string_index_from "" S 11 P2 -> say P2 ; say "none"),
+    print "-- results given in advance, and as values\n",
+    (byte_at "abc" 0 97 -> say "a is 97" ; say "?"),
+    (byte_at "abc" 0 98 -> say "?" ; say "a is not 98"),
+    K = 99, (byte_at "abc" 2 K -> say "c is 99" ; say "?"),
+    (string_index "b" "abc" 1 -> say "b at 1" ; say "?"),
+    (substring "abc" 1 1 = "b" -> say "b" ; say "?"),
+    map (byte_at "abc") [0, 1, 2] Bs, say Bs,
+    map (X\ Y\ Y = size X) ["", "a", "año"] Ls, say Ls,
+    print "-- code points\n",
+    Cs = string_to_codes S, say Cs,
+    say (codes_to_string Cs),
+    say (codes_to_string [72, 8364, 128512]),
+    say (string_to_codes (codes_to_string [233, 8364, 128512])),
+    print "-- a long string, walked a byte at a time\n",
+    copies 20000 "a,\"b,c\",d\n" Pieces,
+    Big = concat Pieces,
+    say (size Big),
+    commas Big 0 (size Big) 0 0 N, say N,
+    print "-- csv\n",
+    csv_rows "name,age,quote\n\"Post, J.\",41,\"he said \"\"mine\"\"\"\r\nPierson,37,\"two\nlines\"\n\n,,\nlast,1," R1,
+    show_rows R1,
+    csv_rows_with ";" "utf8" "a;b\n1;2" R2, say R2,
+    -- the same rows as arrays
+    csv_table "x,\"y,z\"\n\n1,2,\r\n" Tab, say (array_size Tab),
+    forall (member I [0, 1]) (get_array I Tab Row, array_to_list Row L, say L),
+    (csv_table "\"open" _ -> say "?" ; io_error ET, say ET),
+    copies 3000 "a,\"b\nc\",d\n" TPs, TBig = concat TPs, csv_rows TBig TR, csv_table TBig TT,
+    map (Ro\ Ar\ list_to_array Ro Ar) TR TRA, list_to_array TRA TA,
+    (TA = TT -> say "table = rows" ; say "table differs"),
+    (csv_rows "a,\"open\nb" _ -> say "yes" ; io_error E1, say E1),
+    csv_rows "" R3, say R3,
+    say (rows_to_csv R1),
+    (csv_rows (rows_to_csv R1) R1 -> say "written and read back: the same" ; say "differs"),
+    say (rows_to_csv_with "\t" [["x", "y\tz"], ["1", ""]]),
+    print "-- latin1 and cp1252\n",
+    read_csv_with ";" "latin1" "tests/fixtures/clues_latin1.csv" R4,
+    csv_records R4 Recs,
+    forall (member Rec Recs) (csv_field "nombre" Rec Nm, csv_field "camas" Rec Cm, say (pr Nm Cm)),
+    read_csv_with "," "cp1252" "tests/fixtures/cp1252.csv" R5, show_rows R5,
+    read_file "tests/fixtures/clues_latin1.csv" Raw, U = to_utf8 "latin1" Raw,
+    say (size Raw), say (size U),
+    say (to_utf8 "utf8" (codes_to_string [65279, 104, 105])),
+    csv_records [["a", "b", "c"], ["1"], ["1", "2", "3", "4"]] Recs2, say Recs2.

@@ -1,0 +1,5 @@
+1
+closed
+failed "send on a closed channel"
+Edoxa runtime error: a new process cannot share the unbound variables of its goal: <<closure>>
+exit status 1

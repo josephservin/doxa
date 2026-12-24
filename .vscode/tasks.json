@@ -1,25 +1,25 @@
 {
-  // Tasks for Doxa files (Terminal > Run Task...). They work with or without the
-  // Doxa Language extension (vscode-doxa/); doxac's errors go to the Problems panel.
+  // Tasks for Edoxa files (Terminal > Run Task...). They work with or without the
+  // Edoxa Language extension (vscode-edoxa/); edoxac's errors go to the Problems panel.
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Doxa: check file",
+      "label": "Edoxa: check file",
       "type": "shell",
-      "command": "${workspaceFolder}/doxac/build/doxac",
+      "command": "${workspaceFolder}/edoxac/build/edoxac",
       "args": ["${file}", "--check"],
       "options": { "cwd": "${fileDirname}" },
       "presentation": { "reveal": "silent", "clear": true },
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:edoxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {
-      "label": "Doxa: build file",
+      "label": "Edoxa: build file",
       "type": "shell",
-      "command": "${workspaceFolder}/doxac/build/doxac",
+      "command": "${workspaceFolder}/edoxac/build/edoxac",
       "args": ["${file}"],
       "options": { "cwd": "${fileDirname}" },
       "group": { "kind": "build", "isDefault": true },
@@ -27,13 +27,13 @@
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:edoxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {
-      "label": "Doxa: run file",
+      "label": "Edoxa: run file",
       "type": "shell",
-      "command": "${workspaceFolder}/doxac/build/doxac",
+      "command": "${workspaceFolder}/edoxac/build/edoxac",
       "args": ["${file}", "--run"],
       "options": { "cwd": "${fileDirname}" },
       "group": "test",
@@ -41,21 +41,21 @@
       "problemMatcher": {
         "owner": "k",
         "fileLocation": "absolute",
-        "pattern": { "regexp": "^(.*\\.(?:doxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+        "pattern": { "regexp": "^(.*\\.(?:edoxa|k)):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
       }
     },
     {
-      "label": "Doxa: build the compiler",
+      "label": "Edoxa: build the compiler",
       "type": "shell",
       "command": "make",
-      "options": { "cwd": "${workspaceFolder}/doxac" },
+      "options": { "cwd": "${workspaceFolder}/edoxac" },
       "problemMatcher": "$gcc"
     },
     {
-      "label": "Doxa: run the test suites",
+      "label": "Edoxa: run the test suites",
       "type": "shell",
-      "command": "make test && make -C ../atkinson test",
-      "options": { "cwd": "${workspaceFolder}/doxac" },
+      "command": "make test",
+      "options": { "cwd": "${workspaceFolder}/edoxac" },
       "group": "test",
       "problemMatcher": []
     }

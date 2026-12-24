@@ -1,0 +1,158 @@
+-- Test suite for module doxalogos: plausibility models, KD45 + S5 axioms,
+-- nested beliefs, conditional/safe belief, Baltag-Smets upgrades, FIPA inform
+-- sincerity (truthful, honest mistake, insincere, ungrounded), and the bridge
+-- from agents.edoxa graded beliefs.
+module doxalogos_test.
+accumulate lists, ihl, agents, doxalogos.
+
+type yes_no  string -> o -> o.
+yes_no(Q, G) :- printf("  %-60s %s\n", [s(Q), s(if (G) then "yes" else "no")]).
+
+type show  list string -> o.
+show([]) :- print("  no problems\n").
+show([P | Ps]) :- forall(member(X, [P | Ps]), printf("  %s\n", [s(X)])).
+
+type status_str  speech_status -> string -> o.
+status_str(truthful,   "truthful").
+status_str(mistaken,   "mistaken").
+status_str(insincere,  "insincere").
+status_str(ungrounded, "ungrounded").
+
+-- Worlds of a hunt dispute (inspired by Pierson v. Post):
+--   w_cap: fox was pursued and captured
+--   w_pur: fox was pursued, not captured
+--   w_esc: fox escaped (neither pursued nor captured)
+func worlds  list string.
+worlds = ["w_cap", "w_pur", "w_esc"].
+
+func val  list (pair string string).
+val = [ pr("captured", "w_cap"), pr("pursued", "w_cap"),
+        pr("pursued",  "w_pur"),
+        pr("escaped",  "w_esc") ].
+
+-- Epistemic indistinguishability:
+--   judge   cannot distinguish any of the three worlds
+--   witness cannot distinguish w_cap from w_pur (knows fox did not escape)
+--   bob     cannot distinguish any of the three worlds (will be honestly mistaken)
+--   eve     cannot distinguish any of the three worlds (will lie)
+func eqs  list ieq.
+eqs = [ ieq("judge", "w_cap", "w_pur"), ieq("judge", "w_pur", "w_esc"),
+        ieq("witness", "w_cap", "w_pur"),
+        ieq("bob", "w_cap", "w_pur"), ieq("bob", "w_pur", "w_esc"),
+        ieq("eve", "w_cap", "w_pur"), ieq("eve", "w_pur", "w_esc") ].
+
+-- Initial plausibility preorders (W1 <= W2 means W1 is at least as plausible as W2):
+--   judge:   w_pur < w_cap < w_esc  (believes pursued & not captured)
+--   witness: w_cap < w_pur          (believes captured; knows pursued)
+--   bob:     w_esc < w_pur < w_cap  (believes escaped — false at w_cap!)
+--   eve:     w_pur < w_esc < w_cap  (believes not captured)
+func init_plaus  list plaus.
+init_plaus = [
+    plaus("judge",   "w_pur", "w_cap"), plaus("judge",   "w_cap", "w_esc"),
+    plaus("witness", "w_cap", "w_pur"),
+    plaus("bob",     "w_esc", "w_pur"), plaus("bob",     "w_pur", "w_cap"),
+    plaus("eve",     "w_pur", "w_esc"), plaus("eve",     "w_esc", "w_cap")
+].
+
+func base_model  dmodel.
+base_model = dmodel(worlds, val, eqs, init_plaus).
+
+-- Agent ontology for testing plaus_from_agent
+kind fact ::= captured | pursued | escaped.
+
+func judge_agent  agent fact.
+judge_agent = agent("judge",
+    [belief(pursued, 0.9), belief(captured, -0.6), belief(escaped, -0.8)],
+    [], [], [], [], []).
+
+type main o.
+main :-
+    M = base_model,
+    print("1. Model validation and KD45 + K->B axioms\n"),
+    dox_problems(M, P0), show(P0),
+    -- Malformed model: judge cannot compare w_cap and w_esc
+    BadM = dmodel(worlds, val, [ieq("judge", "w_cap", "w_esc")], []),
+    dox_problems(BadM, PBad),
+    yes_no("malformed model reports problems", not(PBad = [])),
+    Phi = dprop("captured"),
+    yes_no("valid D: B_judge cap -> ~B_judge ~cap",
+           dvalid(M, dimp(dbel("judge", Phi), dnot(dbel("judge", dnot(Phi)))))),
+    yes_no("valid 4: B_judge cap -> B_judge B_judge cap",
+           dvalid(M, dimp(dbel("judge", Phi), dbel("judge", dbel("judge", Phi))))),
+    yes_no("valid 5: ~B_judge cap -> B_judge ~B_judge cap",
+           dvalid(M, dimp(dnot(dbel("judge", Phi)), dbel("judge", dnot(dbel("judge", Phi)))))),
+    yes_no("valid K->B: K_witness pursued -> B_witness pursued",
+           dvalid(M, dimp(dknow("witness", dprop("pursued")), dbel("witness", dprop("pursued"))))),
+
+    print("2. Fallible belief vs veridical knowledge at actual world w_cap\n"),
+    yes_no("w_cap: K_witness pursued (veridical)",
+           dsat(M, "w_cap", dknow("witness", dprop("pursued")))),
+    yes_no("w_cap: K_witness captured (false: w_pur possible)",
+           dsat(M, "w_cap", dknow("witness", dprop("captured")))),
+    yes_no("w_cap: B_witness captured (true belief)",
+           dsat(M, "w_cap", dbel("witness", dprop("captured")))),
+    yes_no("w_cap: B_judge ~captured (false belief!)",
+           dsat(M, "w_cap", dbel("judge", dnot(dprop("captured"))))),
+    yes_no("w_cap: B_bob escaped (honestly mistaken)",
+           dsat(M, "w_cap", dbel("bob", dprop("escaped")))),
+
+    print("3. Higher-order, conditional, and safe belief\n"),
+    yes_no("w_cap: B_judge B_witness captured",
+           dsat(M, "w_cap", dbel("judge", dbel("witness", dprop("captured"))))),
+    yes_no("w_cap: B_judge^{captured} pursued (conditional)",
+           dsat(M, "w_cap", dcbel("judge", dprop("captured"), dprop("pursued")))),
+    yes_no("w_cap: safe_judge pursued (holds on w_pur, w_cap)",
+           dsat(M, "w_cap", dsafe("judge", dprop("pursued")))),
+    yes_no("w_cap: safe_judge ~captured (fails at w_cap itself)",
+           dsat(M, "w_cap", dsafe("judge", dnot(dprop("captured"))))),
+
+    print("4. Dynamic belief revision (conservative, radical, public announce)\n"),
+    conservative_upgrade(M, "judge", dprop("captured"), M1),
+    dox_problems(M1, P1), show(P1),
+    yes_no("after conservative ^captured: B_judge captured",
+           dsat(M1, "w_cap", dbel("judge", dprop("captured")))),
+    yes_no("after conservative ^captured: still ~K_judge captured",
+           dsat(M1, "w_cap", dnot(dknow("judge", dprop("captured"))))),
+    radical_upgrade(M1, "judge", dprop("escaped"), M2),
+    dox_problems(M2, P2), show(P2),
+    yes_no("after radical ^^escaped: B_judge escaped",
+           dsat(M2, "w_cap", dbel("judge", dprop("escaped")))),
+    yes_no("after radical ^^escaped: ~B_judge captured",
+           dsat(M2, "w_cap", dnot(dbel("judge", dprop("captured"))))),
+    public_announce(M, dprop("captured"), M3),
+    yes_no("after public !captured: K_judge captured",
+           dsat(M3, "w_cap", dknow("judge", dprop("captured")))),
+
+    print("5. FIPA inform sincerity: truthful, honest mistake, lie, ungrounded\n"),
+    dox_speech_status(M, "w_cap", "witness", "captured", St1),
+    dox_speech_status(M, "w_cap", "bob",     "escaped",  St2),
+    dox_speech_status(M, "w_cap", "eve",     "captured", St3),
+    -- Undecided agent (tie between w_cap and w_pur)
+    TieM = dmodel(worlds, val, [ieq("dan", "w_cap", "w_pur")],
+                  [plaus("dan", "w_cap", "w_pur"), plaus("dan", "w_pur", "w_cap")]),
+    dox_speech_status(TieM, "w_cap", "dan", "captured", St4),
+    status_str(St1, S1), status_str(St2, S2), status_str(St3, S3), status_str(St4, S4),
+    printf("  witness says captured: %s\n", [s(S1)]),
+    printf("  bob says escaped:      %s\n", [s(S2)]),
+    printf("  eve says captured:     %s\n", [s(S3)]),
+    printf("  dan says captured:     %s\n", [s(S4)]),
+    Steps = [ comm_step("m1", "witness", "judge", "captured"),
+              comm_step("m2", "bob",     "judge", "escaped"),
+              comm_step("m3", "eve",     "judge", "captured") ],
+    dox_comm_problems(M, "w_cap", conservative, Steps, CommPs),
+    show(CommPs),
+    dox_comm_run(M, "w_cap", conservative,
+                 [comm_step("m1", "witness", "judge", "captured")], MAfter, _),
+    yes_no("after m1 (witness -> judge: captured): B_judge captured",
+           dsat(MAfter, "w_cap", dbel("judge", dprop("captured")))),
+
+    print("6. Bridge from agents.edoxa (plaus_from_agent)\n"),
+    plaus_from_agent(judge_agent, worlds, val, AgPs),
+    AgM = dmodel(worlds, val, [ieq("judge", "w_cap", "w_pur"), ieq("judge", "w_pur", "w_esc")], AgPs),
+    dox_problems(AgM, PAg), show(PAg),
+    yes_no("agent-induced model: B_judge pursued",
+           dsat(AgM, "w_cap", dbel("judge", dprop("pursued")))),
+    yes_no("agent-induced model: B_judge ~captured",
+           dsat(AgM, "w_cap", dbel("judge", dnot(dprop("captured"))))),
+    yes_no("agent-induced model: B_judge^{captured} pursued",
+           dsat(AgM, "w_cap", dcbel("judge", dprop("captured"), dprop("pursued")))).

@@ -1,8 +1,8 @@
 # Dizzy ideas
 
-Ideas and suggestions for Doxa that are under consideration and **not
+Ideas and suggestions for Edoxa that are under consideration and **not
 implemented**. Each one is kept here until it is decided: implemented, moved
-into the manual ([doxalang.md](doxalang.md)), or dropped.
+into the manual ([edoxalang.md](edoxalang.md)), or dropped.
 
 ## Contents
 
@@ -14,9 +14,9 @@ into the manual ([doxalang.md](doxalang.md)), or dropped.
 
 *Status: an analysis, not implemented.* This idea shows how the knowledge
 premises P1–P6 of the judge `livingston` (see the deduction in
-[Example 3](doxalang.md#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1))
+[Example 3](edoxalang.md#example-3-a-message-to-a-judge-and-its-reply-pierson-v-post-level-1))
 can be written in a propositional multi-modal logic, and how the relations of
-`agents.doxa` and `atkinson.doxa` become modal formulas.
+`agents.edoxa` and `atkinson.edoxa` become modal formulas.
 
 The logic has three kinds of operator:
 
@@ -40,7 +40,7 @@ formula and nothing numerical is left.
 
 ### From certainty to modality
 
-| K (`agents.doxa`) | Modal formula |
+| K (`agents.edoxa`) | Modal formula |
 |---|---|
 | c(p) = 1 | B p |
 | c(p) = −1 | B ¬p |
@@ -106,7 +106,7 @@ Pre_disc := ⊤
 prom⁺(lessThreat, publicBenefit)    prom⁻(pestsPreserved, publicBenefit)
 ¬prom⁺(d, humaneness) ∧ ¬prom⁻(d, humaneness)   for every desire d   (… every pair not listed)
 ```
-Doxa uses negation as failure, and modal logic is monotonic. What the program
+Edoxa uses negation as failure, and modal logic is monotonic. What the program
 concludes from the *absence* of a fact must therefore be written as an
 axiom. The vocabulary is finite, so this is a finite list (Clark's
 completion).
@@ -171,12 +171,12 @@ content of "livingston could not make it".
 
 - **Graded certainties.** A belief `b = 0.5` or a threshold `p >= 0.5` needs
   graded or probabilistic modalities B^{≥r}. *Pierson* does not use them,
-  but `agents.doxa` allows them.
+  but `agents.edoxa` allows them.
 - **Evaluating the framework.** The premises describe one agent. The step
   from objections to IN/OUT (defeat, the grounded extension) is a fixed point
   over the objection graph. It is expressible in the **modal μ-calculus**, with
   the objection relation as accessibility (D. Grossi, "On the logic of
-  argumentation theory", AAMAS 2010), but not in Doxa or KD45 alone.
+  argumentation theory", AAMAS 2010), but not in Edoxa or KD45 alone.
 - **AS2 and transition systems.** The [a] operators are the single-agent
   case of the action-based alternating transition systems of Atkinson &
   Bench-Capon (2007). Their natural modal logic is ATL, with the operator
@@ -192,8 +192,8 @@ content of "livingston could not make it".
    declarations, or replace them with a logic that has inertia built in
    (e.g. dynamic epistemic logic with postconditions).
 3. **Completion:** generate the completion axioms (P5, P6) from the agent
-   block, so that the modal theory and the Doxa program agree by construction.
-4. **Use in Doxa:** check the modal theory against the Doxa program. See
+   block, so that the modal theory and the Edoxa program agree by construction.
+4. **Use in Edoxa:** check the modal theory against the Edoxa program. See
    [Checking the translation: is Lean meant?](#checking-the-translation-is-lean-meant) below.
 
 ### Checking the translation: is Lean meant?
@@ -220,7 +220,7 @@ needed. Suitable tools:
 - an **automated modal prover**, such as the tableau-based ones, or the
   standard translation to first-order logic followed by a prover like E or
   Vampire;
-- **Doxa itself**: a small evaluator for the modal formulas, written as
+- **Edoxa itself**: a small evaluator for the modal formulas, written as
   clauses.
 
 This is what point 4 meant: a second, independent check of each conclusion.
@@ -229,11 +229,11 @@ This is what point 4 meant: a second, independent check of each conclusion.
 agent block, K proves `holds(T, K, X)` exactly when the modal theory proves
 the corresponding formula".
 
-This is a meta-theorem about Doxa. It needs induction over formulas, actions and
+This is a meta-theorem about Edoxa. It needs induction over formulas, actions and
 belief states, so it is a job for a proof assistant. **Lean** fits here, and
 so do Rocq (formerly Coq) and Isabelle. In Lean one would formalise:
 
-- Doxa's belief states, `after`, `known` and `assumable`;
+- Edoxa's belief states, `after`, `known` and `assumable`;
 - the modal language and its Kripke semantics;
 - the translation τ□ / τ◇;
 
@@ -244,31 +244,31 @@ There are community libraries of modal logic in Lean 4, such as the
 FormalizedFormalLogic project. Check how mature they are before relying on
 one.
 
-#### An option closer to Doxa: Abella
+#### An option closer to Edoxa: Abella
 
-Doxa is built on λProlog. **Abella**, from Dale Miller's group (Miller co-wrote
-the book Doxa takes its syntax from, *Programming with Higher-Order Logic*), is a
+Edoxa is built on λProlog. **Abella**, from Dale Miller's group (Miller co-wrote
+the book Edoxa takes its syntax from, *Programming with Higher-Order Logic*), is a
 proof assistant designed to reason *about* λProlog specifications. Its
 specification logic is λProlog's hereditary Harrop formulas.
 
-This means `agents.doxa` and `atkinson.doxa` could be used almost as they are, as
+This means `agents.edoxa` and `atkinson.edoxa` could be used almost as they are, as
 specifications, and theorems about them proved directly. In Lean they would
 first have to be re-encoded in Lean's type theory. The cost is that Abella
 has a far smaller ecosystem than Lean.
 
 | Tool | For | Against |
 |---|---|---|
-| **Abella** | designed to reason about λProlog specifications; `agents.doxa` and `atkinson.doxa` could serve almost as they are | a small ecosystem |
-| **Lean 4** | large ecosystem and libraries; community modal-logic libraries exist | Doxa's semantics must first be re-encoded in Lean's type theory |
+| **Abella** | designed to reason about λProlog specifications; `agents.edoxa` and `atkinson.edoxa` could serve almost as they are | a small ecosystem |
+| **Lean 4** | large ecosystem and libraries; community modal-logic libraries exist | Edoxa's semantics must first be re-encoded in Lean's type theory |
 | Rocq (Coq), Isabelle | mature, with logic libraries | the same re-encoding cost as Lean |
 
 #### Recommendation
 
 - **To check the judges' conclusions:** use (a). A model checker on the cube
   is enough, and it is cheap.
-- **To give the language a verified link between Doxa and modal logic** (a
+- **To give the language a verified link between Edoxa and modal logic** (a
   stronger claim for the technical report): use (b). Choose **Abella** to
-  stay close to Doxa's λProlog semantics, or **Lean** for the larger ecosystem
+  stay close to Edoxa's λProlog semantics, or **Lean** for the larger ecosystem
   and libraries.
 
 ### Graded beliefs: implementing B^{≥r}
@@ -276,23 +276,23 @@ has a far smaller ecosystem than Lean.
 *Status: for review, not implemented.* *Question: "Extend the suggestion of
 extending B to graded modalities B^{≥r}: how can we implement that?"*
 
-Doxa's agents already use graded *known*. What is missing is a graded
+Edoxa's agents already use graded *known*. What is missing is a graded
 *assumable*, a semantics that justifies both, and possibly inference over
 graded beliefs. The recommendation is **possibilistic semantics**,
-implemented in about a dozen lines of [agents.doxa](../doxac/lib/agents.doxa), with no
+implemented in about a dozen lines of [agents.edoxa](../edoxac/lib/agents.edoxa), with no
 compiler change at first.
 
-#### What Doxa already has
+#### What Edoxa already has
 
 The front end accepts graded beliefs and thresholds, and
-[diet.doxa](../atkinson/diet.doxa) uses them:
+[diet.edoxa](../atkinson/diet.edoxa) uses them:
 
 ```prolog
 believe overweight = 0.5, not hungry.
 action diet pre overweight >= 0.5 post not overweight, hungry.
 ```
 
-In `agents.doxa`, `known(W, cond(P, T))` tests `X >= T`. That is already
+In `agents.edoxa`, `known(W, cond(P, T))` tests `X >= T`. That is already
 **B^{≥T} p**. What is missing:
 
 | | Today | Problem |
@@ -330,7 +330,7 @@ version is a conservative extension.
 - **Conjunction:** B^{≥r}(φ ∧ ψ) ↔ B^{≥r}φ ∧ B^{≥r}ψ, because
   N(φ ∧ ψ) = min.
 - **Consistency:** B^{>0}φ → ¬B^{>0}¬φ, because π is normalised. This is
-  what Doxa's single signed value per proposition guarantees.
+  what Edoxa's single signed value per proposition guarantees.
 - **Effects:** an action with post p = x gives [a](B^{≥x}p ∧ ¬B^{>x}p).
 - **Frame axioms:** one per grade in G, as in §1.
 
@@ -345,9 +345,9 @@ negatives (`dual` negates thresholds), and θ. The logic is then a finite
 multi-modal logic: decidable, and on literals model checking is just
 comparing c with r.
 
-#### Implementation in Doxa, step by step
+#### Implementation in Edoxa, step by step
 
-**Step 1: library only, no compiler change.** In `agents.doxa`:
+**Step 1: library only, no compiler change.** In `agents.edoxa`:
 
 ```prolog
 -- B^{>=R} p, B^{>=R} not p, and the dual: p is assumable at caution Theta
@@ -374,11 +374,11 @@ more preconditions are assumable, so:
 - more AS1 arguments are posted;
 - fewer objections of types 1b, 2a and 3a.
 
-This touches about 17 call sites in [atkinson.doxa](../atkinson/atkinson.doxa).
+This touches about 17 call sites in [atkinson.edoxa](../atkinson/atkinson.edoxa).
 There are two ways to store θ:
 
 - **An 8th field** in `agent(…)`. Clean, but 13 clauses take the 7-tuple
-  apart (11 in `agents.doxa`, 2 in [bdi.doxa](../doxac/examples/bdi.doxa)); they would
+  apart (11 in `agents.edoxa`, 2 in [bdi.edoxa](../edoxac/examples/bdi.edoxa)); they would
   need accessors first.
 - **A generated fact** `caution(Name, θ)`. No change to the tuple, but θ
   becomes a global property rather than part of the agent's state, so a
@@ -387,7 +387,7 @@ There are two ways to store θ:
 Recommended: the 8th field, after replacing the destructuring with accessors
 (a refactor worth doing anyway).
 
-**Step 3: inference, only if Doxa ever gets belief rules.** For rules `p ⇒ q`
+**Step 3: inference, only if Edoxa ever gets belief rules.** For rules `p ⇒ q`
 with a weight w, possibilistic modus ponens N(q) ≥ min(N(p), w), computed as
 a forward closure over W. Nothing to do until such rules exist.
 
@@ -400,7 +400,7 @@ a forward closure over W. Nothing to do until such rules exist.
 A model checker on the graded cube is then trivial on literals. Possibilistic
 ASP is the matching ASP option.
 
-**Tests.** A variant of `diet.doxa` or `pierson.doxa` in which raising θ changes
+**Tests.** A variant of `diet.edoxa` or `pierson.edoxa` in which raising θ changes
 which AS1 arguments exist, with its expected output recorded.
 
 #### Decisions to make

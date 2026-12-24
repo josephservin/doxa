@@ -1,0 +1,60 @@
+     1 call main   (ports.edoxa:26)
+debug> step
+     2 call   favourite "ann" _1   (ports.edoxa:27)
+debug> n
+     2 exit   favourite "ann" "green"   (ports.edoxa:27)
+debug> b likes/2
+breakpoint at likes/2
+debug> b
+  likes/2
+debug> c
+green
+     8 call     likes "bob" "red"   (ports.edoxa:15)
+debug> bt
+     8 call     likes "bob" "red"   (ports.edoxa:15)
+     6        favourite "bob" "red"   (ports.edoxa:28)
+     1      main   (ports.edoxa:26)
+debug> args
+  1  "bob"
+  2  "red"
+debug> o
+     8 fail     likes "bob" "red"   (ports.edoxa:15)
+debug> d likes
+no breakpoint at likes/2
+debug> b echo
+breakpoint at echo/2
+debug> b double
+breakpoint at double/2
+debug> c
+nobody
+no red
+["red", "green", "blue"]
+process 2:     16 call   echo <<channel 1>> <<channel 2>>   (ports.edoxa:32)
+debug> bt
+process 2:     16 call   echo <<channel 1>> <<channel 2>>   (ports.edoxa:32)
+process 2:      1      main   (ports.edoxa:26)
+debug> d echo
+no breakpoint at echo/2
+debug> c
+process 2:     17 call     double 21 = _1   (ports.edoxa:24)
+debug> args
+  1  21
+  =  _1
+debug> p
+process 2:     17 call     double 21 = _1   (ports.edoxa:24)
+debug> d
+all breakpoints removed
+debug> nosuch
+no command nosuch; h lists them
+debug> b nosuch
+the program has no predicate nosuch
+debug> c
+42
+exit status 0
+     1 call main   (ports.edoxa:26)
+debug> breakpoint at color/1
+debug>      3 call     color _1   (ports.edoxa:15)
+debug> quit
+exit status 1
+--debug: compile the program with edoxac -g
+exit status 2

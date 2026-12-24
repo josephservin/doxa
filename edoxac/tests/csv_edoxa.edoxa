@@ -1,0 +1,118 @@
+-- The CSV reader written in Edoxa, compared with the one in the runtime
+-- (runtime/csv.cpp, used by the module csv): both must give the same rows and
+-- the same errors. With the argument bench, it also times them:
+--   edoxac tests/csv_edoxa.edoxa -o csv_edoxa && ./csv_edoxa bench
+module csv_edoxa.
+accumulate lists, dates, csv.
+
+foreign "edoxa_io_fail" csv_fail (in) failure : string -> o.
+
+-- csv_parse_with Delim Encoding Text Rows: as csv_rows_with
+type csv_parse_with  string -> string -> string -> list (list string) -> o.
+csv_parse_with D E T Rows :-
+    (size D = 1, byte_at D 0 C, C \= 34, C \= 10, C \= 13 -> Dc = C
+    ; error ("csv_rows_with: the delimiter must be one byte, not a quote or a line break: \"" ^ D ^ "\""), Dc = 0),
+    S = to_utf8 E T,
+    csv_records S (size S) Dc 0 Rows.
+
+-- csv_records S N Dc I Rows: the records from position I on
+type csv_records  string -> int -> int -> int -> list (list string) -> o.
+csv_records S N Dc I Rows :-
+    (I >= N -> Rows = nil
+    ; csv_row S N Dc I Row K,
+      (Row = [""] -> csv_records S N Dc K Rows   -- an empty line is no record
+      ; Rows = Row :: More, csv_records S N Dc K More)).
+
+-- csv_row S N Dc I Fs K: the fields of the record at I; K: the next record
+type csv_row  string -> int -> int -> int -> list string -> int -> o.
+csv_row S N Dc I Fs K :-
+    csv_field S N Dc I F J,
+    (byte_at S J Dc ->
+        J1 is J + 1,
+        (J1 = N -> Fs = [F, ""], K = N   -- a delimiter at the very end
+        ; Fs = F :: More, csv_row S N Dc J1 More K)
+    ; Fs = [F],
+      (byte_at S J 13, J1 is J + 1, byte_at S J1 10 -> K is J + 2 ; K is J + 1)).
+
+-- csv_field S N Dc I F J: the field F starts at I and ends before J
+type csv_field  string -> int -> int -> int -> string -> int -> o.
+csv_field S N Dc I F J :-
+    (byte_at S I 34 -> I1 is I + 1, csv_quoted S N Dc I I1 nil F J
+    ; csv_plain S Dc I J, F = substring S I (J - I)).
+
+-- csv_plain S Dc I E: E is the first delimiter or line break at I or after
+type csv_plain  string -> int -> int -> int -> o.
+csv_plain S Dc I E :-
+    (byte_at S I B ->
+        (B = Dc -> E = I ; B = 10 -> E = I ; B = 13 -> E = I ; I1 is I + 1, csv_plain S Dc I1 E)
+    ; E = I).
+
+-- csv_quoted S N Dc Q I Ps F J: in the quoted field that opens at Q, from I
+-- on; Ps: the pieces before I, reversed
+type csv_quoted  string -> int -> int -> int -> int -> list string -> string -> int -> o.
+csv_quoted S N Dc Q I Ps F J :-
+    (string_index_from "\"" S I C ->
+        P = substring S I (C - I), C1 is C + 1,
+        (byte_at S C1 34 -> C2 is C1 + 1, csv_quoted S N Dc Q C2 ("\"" :: P :: Ps) F J   -- "" is a quote
+        ; csv_plain S Dc C1 J,   -- what follows the closing quote belongs to the field
+          (Ps = nil, J = C1 -> F = P ; rev (substring S C1 (J - C1) :: P :: Ps) Fs, F = concat Fs))
+    ; csv_line S 0 Q 1 L,
+      csv_fail ("csv: line " ^ int_to_string L ^ ": a quoted field is not closed")).
+
+-- csv_line S I P L0 L: L is the line of position P (LF, CR LF and CR end lines)
+type csv_line  string -> int -> int -> int -> int -> o.
+csv_line S I P L0 L :-
+    (I >= P -> L = L0
+    ; byte_at S I B, I1 is I + 1,
+      (B = 10 -> L1 is L0 + 1
+      ; B = 13 -> (byte_at S I1 10 -> L1 = L0 ; L1 is L0 + 1)
+      ; L1 = L0),
+      csv_line S I1 P L1 L).
+
+type both  string -> string -> string -> o.
+both D E T :-
+    (csv_rows_with D E T R1 -> A = pr "rows" R1 ; io_error M1, A = pr M1 nil),
+    (csv_parse_with D E T R2 -> B = pr "rows" R2 ; io_error M2, B = pr M2 nil),
+    (A = B -> print "same  " ; print "DIFF  "), write T, nl,
+    (A = B -> true ; write A, nl, write B, nl).
+
+type copies  int -> A -> list A -> o.
+copies N X L :- (N = 0 -> L = nil ; N1 is N - 1, copies N1 X L1, L = X :: L1).
+
+-- double K S T: T is S repeated 2^K times
+-- both_quiet D T: the same as both, for a long text: says only whether they agree
+type both_quiet  string -> string -> o.
+both_quiet D T :-
+    csv_rows_with D "utf8" T R1, csv_parse_with D "utf8" T R2, length R1 N,
+    (R1 = R2 -> print "same  " ; print "DIFF  "), print N, print " rows", nl.
+
+type double  int -> string -> string -> o.
+double K S T :- (K = 0 -> T = S ; K1 is K - 1, double K1 (S ^ S) T).
+
+type time  string -> string -> string -> o.
+time Name D T :-
+    now T0, csv_rows_with D "utf8" T R1, now T1, csv_parse_with D "utf8" T R2, now T2,
+    length R1 N, (R1 = R2 -> Same = "same" ; Same = "DIFF"),
+    C is T1 - T0, P is T2 - T1,
+    print Name, print ": ", print N, print " rows, C++ ", print C, print " ms, Edoxa ", print P, print " ms, ", print Same, nl.
+
+main :-
+    forall (member T ["", "\n", "a", "a,b", "a,b\n", "a,b,", "a,,b\n,,\n", "\n\na\n\n", "a\r\nb\rc\nd",
+                       "\"x\"", "\"x,y\",z", "\"a \"\"q\"\" b\"", "\"\"", "\"\"\"\"", "\"two\nlines\",x\r\nnext",
+                       "\"q\"tail,x", "\"open", "a\nb\n\"open\nstill", "x,\"y", "\"\"\"", ",", ",\n,", "añil,\"café\"",
+                       "x"])
+           (both "," "utf8" T),
+    both "," "utf8" (codes_to_string [65279] ^ "bom,x\n1,2"),
+    both ";" "utf8" "a;b,c;\"d;e\"",
+    both "\t" "utf8" "a\tb\n\"c\td\"\te",
+    read_file "tests/fixtures/clues_latin1.csv" L1, both ";" "latin1" L1,
+    read_file "tests/fixtures/cp1252.csv" L2, both "," "cp1252" L2,
+    double 12 "19417,Jojutla,Morelos,57121,18.6152,-99.1805\n" B1, both_quiet "," B1,
+    double 12 "\"Jojutla, centro\",\"he said \"\"go\"\"\",\"two\nlines\",7\n" B2, both_quiet "," B2,
+    double 12 "1,\"Cuernavaca\",Morelos,,\"366,321\"\r\n" B3, both_quiet "," B3,
+    (program_args ["bench"] ->
+      forall (member K [1, 2, 3]) (
+        double 18 "19417,Jojutla,Morelos,57121,18.6152,-99.1805\n" T1, time "plain " "," T1,
+        double 18 "\"Jojutla, centro\",\"he said \"\"go\"\"\",\"two\nlines\",7\n" T2, time "quoted" "," T2,
+        double 18 "1,\"Cuernavaca\",Morelos,,\"366,321\"\r\n" T3, time "mixed " "," T3, K = K)
+    ; true).

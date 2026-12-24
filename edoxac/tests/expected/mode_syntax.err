@@ -1,0 +1,3 @@
+mode_syntax.edoxa:5: error: mode p: expected in or out, not inout
+mode_syntax.edoxa:6: error: mode p: expected a determinism (semidet or nondet)
+mode_syntax.edoxa:7: error: mode p: expected in or out, not semidet

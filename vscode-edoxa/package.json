@@ -1,0 +1,125 @@
+{
+  "name": "edoxa-language",
+  "displayName": "Edoxa Language",
+  "description": "Support for Edoxa, a logic programming language for agents based on λProlog and the π-calculus: highlighting, snippets, check, build and run with edoxac, errors on save, breakpoints with lldb-dap.",
+  "version": "0.3.0",
+  "publisher": "edoxa",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "scripts": {
+    "grammar": "node tools/make-grammar.js",
+    "test": "node tools/make-grammar.js --check && node test/grammar.js",
+    "test-debugger": "node test/debugger.js"
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  },
+  "activationEvents": ["onLanguage:edoxa", "onDebugResolve:edoxa"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "edoxa",
+        "aliases": ["Edoxa", "edoxa"],
+        "extensions": [".edoxa"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "edoxa", "scopeName": "source.edoxa", "path": "./syntaxes/edoxa.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "edoxa", "path": "./snippets/edoxa.json" }
+    ],
+    "commands": [
+      { "command": "edoxa.check", "title": "Edoxa: Check File", "icon": "$(check)" },
+      { "command": "edoxa.build", "title": "Edoxa: Build File", "icon": "$(tools)" },
+      { "command": "edoxa.run", "title": "Edoxa: Run File", "icon": "$(play)" },
+      { "command": "edoxa.debug", "title": "Edoxa: Debug File", "icon": "$(debug-alt)" },
+      { "command": "edoxa.emitLLVM", "title": "Edoxa: Show LLVM IR" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "edoxa.run", "when": "editorLangId == edoxa", "group": "navigation" },
+        { "command": "edoxa.debug", "when": "editorLangId == edoxa", "group": "navigation" },
+        { "command": "edoxa.check", "when": "editorLangId == edoxa", "group": "navigation" }
+      ]
+    },
+    "keybindings": [
+      { "command": "edoxa.run", "key": "f5", "when": "editorLangId == edoxa && !inDebugMode" },
+      { "command": "edoxa.build", "key": "shift+f5", "when": "editorLangId == edoxa && !inDebugMode" }
+    ],
+    "breakpoints": [{ "language": "edoxa" }],
+    "debuggers": [
+      {
+        "type": "edoxa",
+        "label": "Edoxa (LLDB)",
+        "languages": ["edoxa"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "source": { "type": "string", "description": "The .edoxa file to compile with edoxac -g and debug.", "default": "${file}" },
+              "program": { "type": "string", "description": "A program already compiled with edoxac -g (instead of source)." },
+              "args": { "type": "array", "items": { "type": "string" }, "description": "The program's arguments.", "default": [] },
+              "cwd": { "type": "string", "description": "The working directory (default: the folder of source).", "default": "${fileDirname}" },
+              "stopOnEntry": { "type": "boolean", "description": "Stop before the program starts.", "default": false },
+              "initCommands": { "type": "array", "items": { "type": "string" }, "description": "More LLDB commands, run after the Edoxa commands are loaded." }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "edoxa", "request": "launch", "name": "Debug Edoxa file", "source": "${file}", "args": [] }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Edoxa: debug a file",
+            "description": "Compile the current .edoxa file with -g and debug it with LLDB",
+            "body": { "type": "edoxa", "request": "launch", "name": "Debug Edoxa file", "source": "^\"\\${file}\"", "args": [] }
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Edoxa Language",
+      "properties": {
+        "edoxa.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to edoxac. Empty: edoxac/build/edoxac in a workspace folder (or its parent folders), then edoxac on the PATH."
+        },
+        "edoxa.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run edoxac --check when a Edoxa file is saved, and show its errors in the Problems panel."
+        },
+        "edoxa.lldbDapPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to lldb-dap, LLDB's debug adapter. Empty: Xcode's (xcrun -f lldb-dap) on macOS, else lldb-dap on the PATH."
+        },
+        "edoxa.includeDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Extra directories searched for accumulated modules (edoxac -I)."
+        }
+      }
+    },
+    "problemMatchers": [
+      {
+        "name": "edoxac",
+        "owner": "edoxa",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.*\\.(?:edoxa|k)):(\\d+): (error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "severity": 3,
+          "message": 4
+        }
+      }
+    ]
+  }
+}

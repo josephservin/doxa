@@ -1,0 +1,74 @@
+-- Strings are bytes with a length: a zero byte is a byte like the others
+module bytes.
+accumulate lists, maps, json, net, processes, csv.
+
+type say  A -> o.
+say X :- write X, nl.
+type why  o.
+why :- io_error E, say E.
+
+-- copies N S T: T is S repeated N times, made at run time
+type copies  int -> string -> string -> o.
+copies N S T :- (N = 0 -> T = "" ; M is N - 1, copies M S U, T = S ^ U).
+
+-- pieces S Ps: slices of a large string that is then no longer referred to
+type pieces  int -> list string -> o.
+pieces N Ps :-
+    copies N "ab\0c, " Big, T = "  [" ^ Big ^ "]\n" ^ "line two\r\nend",
+    A = substring T 3 7, B = substring A 2 3,
+    Ls = lines_of T, Sp = split ", " Big, length Sp NSp,
+    Tr = trim T, Ls = [L1 | Rest],
+    Ps = [A, B, substring Tr 0 4, int_to_string NSp, int_to_string (size L1),
+          substring L1 0 12 | Rest].
+
+type echo  socket -> o.
+echo S :- (receive_text S 5 T -> send_text S T, echo S ; close_socket S).
+
+main :-
+    print "-- literals\n",
+    Z = "a\0b", say Z, say (size Z),
+    say (size "\x00\xFF\x7F"), say "\x41\x01\r",
+    (byte_at Z 1 B -> say B ; say "?"),
+    say (substring Z 1 2),
+    say (string_to_codes "\x00x"),
+    print "-- equality and order\n",
+    (Z = "a\0b" -> say "equal" ; say "?"),
+    (Z = "a\0c" -> say "?" ; say "not equal to a\\0c"),
+    (Z = "a" -> say "?" ; say "not equal to a"),
+    (string_index "\0" Z I -> say I ; say "?"),
+    say (split "\0" "x\0y\0z"),
+    solutions (X\ member X ["a\0b", "a", "a\0a", "a\x01", "a\0b"]) Sorted, say Sorted,
+    say (concat ["x", "\0", "y"] ^ "!"),
+    say (term_to_string (pr Z 1)),
+    print Z, nl,
+    print "-- files\n",
+    write_file "build/tests/bytes.bin" "one\0two\n\xFF", read_file "build/tests/bytes.bin" F,
+    say F, say (size F),
+    (read_file "build/tests/x\0y" _ -> say "?" ; why),
+    (file_exists "build/tests/bytes.bin\0z" -> say "?" ; say "no file with a zero byte"),
+    (getenv "PATH\0" _ -> say "?" ; say "no variable with a zero byte"),
+    print "-- maps\n",
+    empty_map M0, put_map "k\0" 1 M0 M1, put_map "k" 2 M1 M2,
+    (get_map "k\0" M2 V1 -> say V1 ; say "?"), (get_map "k" M2 V2 -> say V2 ; say "?"),
+    say (map_size M2),
+    print "-- encoding\n",
+    encode_term (pr Z [Z]) E, (decode_term E D -> (D = pr Z [Z] -> say "decoded the same" ; say D) ; why),
+    json_to_string (jstr Z) J, say J,
+    (string_to_json J (jstr Z2) -> (Z2 = Z -> say "JSON gives it back" ; say Z2) ; why),
+    (string_to_json "1\0junk" _ -> say "?" ; why),
+    print "-- slices, which share the bytes of their string\n",
+    pieces 2000 Ps, garbage_collect, forall (member X Ps) (say X),
+    Ps = [A1 | _], C1 = copy_string A1, (C1 = A1 -> say "the copy is equal" ; say "?"),
+    say (substring (substring (substring "0123456789" 2 6) 1 4) 1 2),
+    Sl = substring "0123456789" 3 4, say (size Sl),
+    (byte_at Sl 0 B0 -> say B0 ; say "?"), (byte_at Sl 3 B3 -> say B3 ; say "?"),
+    (byte_at Sl 4 _ -> say "?" ; say "byte_at past the end of a slice fails"),
+    (string_to_json (substring "x[1, 2]y" 1 6) J1 -> say J1 ; why),
+    write_file "build/tests/slice.txt" (substring "..slice.." 2 5), read_file "build/tests/slice.txt" F1, say F1,
+    csv_rows (codes_to_string [65279] ^ "a,\"b\"\"c\",d\n\"e\" f,g,h") Rs, garbage_collect, say Rs,
+    print "-- a socket\n",
+    listen "127.0.0.1" 0 L, spawn (serve_socket L echo), P is port_of L,
+    connect "127.0.0.1" P S, send_text S "\0\x01\0\x02\0", receive_text S 5 R, say R,
+    send_text S "x\0y\n!", receive_text S 5 R2, say R2,
+    close_socket S, close_listener L,
+    (connect "127.0.0.1\0" P _ -> say "?" ; why).

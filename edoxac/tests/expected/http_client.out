@@ -1,0 +1,28 @@
+-- http
+pr 200 "hello, world"
+pr 200 "first, second.\n"
+pr 200 "to the end"
+pr 200 "hello, world"
+pr 200 "hello, world"
+pr 200 "GET "
+pr 404 "no such page"
+pr 302 ""
+"text/plain"
+"POST año=1"
+"GET "
+"PUT "
+pr 200 ""
+"yes"
+204
+"http: http://127.0.0.1:PORT/missing: status 404"
+"hello, world"
+"http: http://127.0.0.1:PORT/slow: timed out"
+"hello, world"
+["hello, world", "hello, world", "hello, world"]
+-- bad requests
+"http: not an http or https URL: ftp://example.com/"
+"http: no host in http://"
+"http: a user name in a URL is not supported: http://user@example.com/"
+"refused"
+"http: not a method: GE T"
+"http: not a header: Bad\nName"

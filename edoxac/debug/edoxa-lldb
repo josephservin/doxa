@@ -1,0 +1,14 @@
+#!/bin/sh
+# Debug a program compiled with edoxac -g:  edoxa-lldb prog [program arguments]
+self=$0
+while [ -L "$self" ]; do # a link to this script
+  to=$(readlink "$self")
+  case $to in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
+done
+here=$(cd "$(dirname "$self")" && pwd) || exit 2
+script=$here/edoxa_lldb.py                               # in the source directory
+[ -e "$script" ] || script=$here/../share/edoxa/debug/edoxa_lldb.py # installed
+[ -e "$script" ] || { echo "edoxa-lldb: cannot find edoxa_lldb.py" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: edoxa-lldb <program> [arguments]" >&2; exit 2; }
+command -v "${LLDB:-lldb}" > /dev/null || { echo "edoxa-lldb: LLDB is not installed (macOS: xcode-select --install)" >&2; exit 2; }
+exec "${LLDB:-lldb}" -o "command script import '$script'" -o "edoxa errors" -- "$@"

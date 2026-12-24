@@ -1,5 +1,5 @@
-name = "doxa-proofs"
-defaultTargets = ["DoxaProofs"]
+name = "edoxa-proofs"
+defaultTargets = ["EdoxaProofs"]
 
 [[lean_lib]]
-name = "DoxaProofs"
+name = "EdoxaProofs"

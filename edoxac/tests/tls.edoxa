@@ -1,0 +1,58 @@
+-- Encrypted connections. Arguments: a certificate for 127.0.0.1 and its key, and
+-- one for another host and its key (tests/run.sh makes them)
+module tls.
+accumulate lists.
+accumulate processes.
+accumulate net.
+
+type say  A -> o.
+say X :- print X, nl.
+type refused  string -> o -> o.
+refused Name G :- print Name, print ": ", (G -> say "ACCEPTED" ; io_error _, say "refused").
+
+type echo  socket -> o.
+echo S :- (receive_line S L, send_text S (L ^ "\n") -> echo S ; close_socket S).
+-- a server without encryption: it answers what is not TLS, and hangs up
+type plain_answer  socket -> o.
+plain_answer S :- (send_text S "HTTP/1.0 400 not TLS\r\n\r\n" -> true ; true), close_socket S.
+type sums  socket -> o.
+sums S :- (receive_term S L -> sum L N, send_term S N, sums S ; close_socket S).
+
+type client  string -> int -> int -> channel int -> o.
+client Ca P N Out :- connect_tls_with Ca "127.0.0.1" P S, send_term S [1, 2, N], receive_term S R, close_socket S, Out ! R.
+type clients  string -> int -> int -> channel int -> o.
+clients Ca P N Out :- (N = 0 -> true ; spawn (client Ca P N Out), M is N - 1, clients Ca P M Out).
+type gather  int -> channel int -> int -> int -> o.
+gather N C A S :- (N = 0 -> S = A ; C ? X, B is A + X, M is N - 1, gather M C B S).
+
+type double  int -> string -> string -> o.
+double N A S :- (N = 0 -> S = A ; B is A ^ A, M is N - 1, double M B S).
+type send_lines, receive_lines  int -> socket -> string -> channel string -> o.
+send_lines N S L C :- (N = 0 -> C ! "sent" ; send_text S (L ^ "\n"), M is N - 1, send_lines M S L C).
+receive_lines N S L C :- (N = 0 -> C ! "received" ; receive_line S L, M is N - 1, receive_lines M S L C).
+
+main :- program_args [Cert, Key, Cert2, Key2],
+    listen_tls "127.0.0.1" 0 Cert Key L, P is port_of L, spawn (serve_socket L sums),
+    -- this client never begins the handshake, and the others do not wait for it
+    connect "127.0.0.1" P Silent,
+    nu out\ (clients Cert P 60 out, gather 60 out 0 Sum, say Sum),
+    listen_tls "127.0.0.1" 0 Cert Key L2, P2 is port_of L2, spawn (serve_socket L2 echo),
+    connect_tls_with Cert "127.0.0.1" P2 S, send_text S "one\ntwo\r\n", receive_line S A, receive_line S B, say A, say B,
+    -- 40 MB each way at once
+    double 20 "x" Long,
+    nu c\ (spawn (send_lines 40 S Long c), spawn (receive_lines 40 S Long c), c ? M1, c ? M2, join " " [M2, M1] = J, say J),
+    (within 30 (receive_line S _) -> say "?" ; say "too slow"),
+    start (receive_line S _) R, (after 10), close_socket S, await R O, say O,
+    -- what must not be accepted
+    refused "certificate that the system does not trust" (connect_tls "127.0.0.1" P _),
+    refused "another certificate" (connect_tls_with Cert2 "127.0.0.1" P _),
+    refused "another name for the host" (connect_tls_with Cert "localhost" P _),
+    listen_tls "127.0.0.1" 0 Cert2 Key2 L3, P3 is port_of L3, spawn (serve_socket L3 echo),
+    refused "certificate for another host" (connect_tls_with Cert2 "127.0.0.1" P3 _),
+    listen "127.0.0.1" 0 L4, P4 is port_of L4, spawn (serve_socket L4 plain_answer),
+    refused "server without encryption" (connect_tls_with Cert "127.0.0.1" P4 _),
+    connect "127.0.0.1" P2 S5, refused "client without encryption" (send_text S5 "hello\n\n\n\n", receive_line S5 "hello"), close_socket S5,
+    refused "key of another certificate" (listen_tls "127.0.0.1" 0 Cert Key2 _),
+    refused "no such certificate" (listen_tls "127.0.0.1" 0 "/nonexistent" Key _),
+    refused "no such trusted certificate" (connect_tls_with "/nonexistent" "127.0.0.1" P _),
+    close_socket Silent, close_listener L, close_listener L2, close_listener L3, close_listener L4.

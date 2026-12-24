@@ -1,0 +1,22 @@
+The Edoxa debugger. h for help.
+    1    1 Call: main   (steps.edoxa:10) ? b member
+ ? b
+  member
+ ? r
+1
+    6    3 Call: member _5 [1, 2]   (lists.edoxa:25) ? 
+    6    3 Exit: member 1 [1, 2]   (lists.edoxa:25) ? s
+    6    3 Redo: member 1 [1, 2]   (lists.edoxa:25) ? p
+  1: 1
+  2: [1, 2]
+ ? w
+  in member/2 (lists.edoxa:25)
+  in even/2 (steps.edoxa:7)
+  in main/0 (steps.edoxa:10)
+ ? r
+    7    4 Call: member _5 [2]   (lists.edoxa:25) ? 
+2
+error: integer division by zero
+  in bad/2 (steps.edoxa:9)
+  in main/0 (steps.edoxa:10)
+Edoxa runtime error: integer division by zero

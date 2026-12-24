@@ -1,0 +1,1 @@
+bad_kind.edoxa:3: error: kind tree has 1 parameter, so its kind is type -> type, not type

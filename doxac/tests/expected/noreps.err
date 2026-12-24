@@ -1,4 +1,0 @@
-noreps.doxa:5: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on
-noreps.doxa:5: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on
-noreps.doxa:7: error: terms of type channel int cannot be sent or read: channel int has no constructors
-noreps.doxa:9: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on

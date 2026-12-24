@@ -1,0 +1,4 @@
+noreps.edoxa:5: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on
+noreps.edoxa:5: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on
+noreps.edoxa:7: error: terms of type channel int cannot be sent or read: channel int has no constructors
+noreps.edoxa:9: error: the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on
