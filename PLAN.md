@@ -462,30 +462,35 @@ normative, epistemic, and doxastic libraries). To be practical for everyday
 general-purpose use, these gaps must be addressed:
 
 1. **Ecosystem and package manager:** no dependency manager, registry, or
-   ready-made libraries for common needs (HTTP server/client, SQL/databases,
-   regex, compression, crypto, web UIs).
-2. **Packaging and portability:** the toolchain and compiled binaries still
-   depend on the local LLVM installation (e.g., standalone/static distribution
-   or a Homebrew formula), and Linux CI is not yet run automatically on every
-   commit.
+   ready-made libraries for common needs (an HTTP server, SQL/databases,
+   regex, compression, crypto, web UIs). An HTTP client exists (module `http`,
+   reference §14.5).
+2. **Packaging and portability:** `make dist` already makes a package with LLVM
+   inside `doxac`, which needs only the system's C++ compiler, and
+   `Formula/doxa.rb` installs with Homebrew (`--HEAD`). Remaining: a tagged
+   release with packages, a stable URL in the formula, and tests on Linux run
+   automatically on every commit (now by hand, `tests/linux-dist.sh`).
 3. **FFI and interoperability:** calling C and system libraries cleanly needs to
    be a first-class workflow so Doxa can reuse existing ecosystems instead of
    reimplementing everything.
 4. **IDE and developer tooling:** VS Code currently has syntax highlighting
    (`0.3.0`), not a full LSP server (hover types, go-to-definition,
    autocomplete, inline diagnostics); there is also no built-in formatter,
-   linter, doc generator, or working profiler (`--profile` is still a stub).
+   linter, or doc generator. The profiler works (`--profile`, reference §13.8),
+   but only for programs compiled with `-g`, which are slower.
 5. **Ergonomics for everyday code:** backtracking and relational style excel
    for search, compilers, parsers, rules, and symbolic AI, and π-calculus
    excels for concurrent services — while heavy mutable state, tight numerical
    kernels, and CRUD workflows remain more verbose than in Go, Rust, Python, or
    Haskell.
-6. **Small language rough edges:** determinism of higher-order calls (so loops
-   over `map` do not need `once`, see "Later") and finishing the remaining
+6. **Small language rough edges:** determinism of higher-order calls is done for
+   closures written at the call; a closure held in a variable, or captured by a
+   lambda, is still nondet, so such loops over `map` need `once` (see "Later").
+   Also finishing the remaining
    mode/determinism checks (`det`/`multi`, stronger head/result analysis).
 
-Highest-leverage order: **(1) clean C FFI**, **(2) standalone static
-distribution + Linux CI**, **(3) minimal HTTP/CLI/SQL story**, and **(4) an LSP
+Highest-leverage order: **(1) clean C FFI**, **(2) a tagged
+release + Linux CI**, **(3) minimal HTTP server/CLI/SQL story**, and **(4) an LSP
 server**.
 
 ## Testing
