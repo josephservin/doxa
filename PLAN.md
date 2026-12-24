@@ -220,6 +220,21 @@ The previous version of Edoxa is archived in
   - compiling for the machine that builds the program (its CPU, as
     `-march=native`) instead of a generic one: a small gain for programs that
     are not moved to another machine, behind an option.
+- **Mandra (UAEMéx HPC cluster, https://mandra.uaemex.mx/acerca.html)**
+  (planned; to be tested once cluster access is available):
+  - **What already works:** portable static Linux binaries (`make dist` with
+    `STATIC_LLVM=1`), intra-node multi-core scheduling (`--workers $SLURM_CPUS_PER_TASK`),
+    unboxed `int`/`real` native entries, C FFI (`--link`, `-L`, `-l`), and
+    inter-node TCP/TLS typed-term messaging (`net`).
+  - **To add/test on Mandra:**
+    - `-march=native` option in `edoxac/src/main.cpp` for AVX2/AVX-512 on
+      compute nodes;
+    - thin `mpi` C FFI module (`--link mpi_ext.c -lmpi`) to use OpenMPI/MPICH
+      across nodes over the Mellanox interconnect;
+    - benchmark GC pause scaling at high core counts (64–128+ workers) to decide
+      whether parallel marking / per-process young generations are needed;
+    - sample `sbatch` job script for multi-agent simulations and parameter
+      sweeps.
 - The rest of the chapter's programme, as Edoxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);
