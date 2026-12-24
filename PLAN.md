@@ -234,7 +234,22 @@ The previous version of Edoxa is archived in
     - benchmark GC pause scaling at high core counts (64–128+ workers) to decide
       whether parallel marking / per-process young generations are needed;
     - sample `sbatch` job script for multi-agent simulations and parameter
-      sweeps.
+      sweeps;
+    - **GPU / CUDA — Option 1 (C/CUDA FFI offload, recommended first):**
+      - add contiguous flat `double*`/`int64_t*` buffer accessors to
+        `edoxac/runtime/edoxart.h` so `cudaMemcpy` avoids walking linked lists;
+      - add a thin `cuda.edoxa` / `cuda_ext.cu` wrapper (alloc/free, host↔device
+        copy, `matmul`/cuBLAS kernels), linked via `nvcc -c` +
+        `edoxac --link kernel.o -lcudart` (locally testable via Accelerate/Metal);
+      - optional `edoxa.toml` `[build]` hook to invoke `nvcc`.
+    - **GPU / CUDA — Option 2 (direct LLVM NVPTX/AMDGPU kernel backend, later):**
+      - define a restricted data-parallel kernel subset (no GC, trail,
+        backtracking, `pi`, channels, or closures — only `int`/`real` + flat
+        buffers);
+      - lower annotated kernels to a separate LLVM `Module` targeting
+        `nvptx64-nvidia-cuda` (or `amdgpu`);
+      - add a CUDA Driver API launcher (`cuInit`, `cuModuleLoadData`,
+        `cuMemAlloc`, `cuMemcpy*`, `cuLaunchKernel`).
 - The rest of the chapter's programme, as Edoxa libraries:
   - Kripke/IHL models and forcing (□, ◇, @, nominals): done (`ihl`, model
     blocks);
