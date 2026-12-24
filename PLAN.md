@@ -157,6 +157,19 @@ The previous version of Doxa is archived in
      way it always gets through.
      The missions of 2017 in the headquarters web application: done (2026-12-23),
      `hq/static/field.html`: what closes or what is said, when, and the radio are chosen in the page.
+     The missions of 2017 in clingo, to compare: done (2026-12-24),
+     [planner/compare.sh](case_study/earthquake/planner/compare.sh), with a general encoding
+     (`mission2017.lp`) and facts written by Doxa from the same data (`mission_facts.doxa`).
+     In steps of 5 minutes all 14 cases (12 of `puebla2017.doxa`, and three and four teams from
+     Jojutla) have the same utility, end and number of actions, and Doxa's judge accepts
+     clingo's plans. Time, Doxa's search and all of clingo 5.8.2 with `--opt-strategy=bb,inc`: one team
+     up to 0.1 s and 0.01 to 4 s (up to 6.5 s with other seeds); two teams 1.4 and 1.7 s, about 1 to 3 s;
+     four teams 28 s and 1 s. By minutes: one team up to 0.1 s, and clingo with one thread
+     no proof in 60 s for 4 of 7; two teams 16 and 23 s, clingo 16 s and no proof in 60 s (34 s with
+     4 threads). With its default strategy clingo has no proof in 20 s for 9 of the 12.
+     So Doxa is better with fine steps and one team, clingo with more teams, where the
+     search in Doxa grows fast: equal teams that start in the same place are not yet treated
+     as interchangeable, which may be the reason (to check). Not tried: clingo-dl, made for times.
      Next:
      - two teams that work together on one rescue: how much faster is not known;
      - in `field.doxa`: a team sent to look whether a rumour is true, and what a trip that
@@ -437,6 +450,43 @@ To look at in step 4:
 - how it fits with the determinism of higher-order calls (see "Later"): a
   declared `semidet` on a predicate argument could let `map` loops do without
   `once`.
+
+### Becoming a practical general-purpose agent logic language
+
+*Status: roadmap items; not yet started.*
+
+Doxa is already a **general-purpose agent logic language** at the core (LLVM
+compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
+π-calculus concurrency, TCP/TLS, JSON, maps/arrays, file I/O, plus agent,
+normative, epistemic, and doxastic libraries). To be practical for everyday
+general-purpose use, these gaps must be addressed:
+
+1. **Ecosystem and package manager:** no dependency manager, registry, or
+   ready-made libraries for common needs (HTTP server/client, SQL/databases,
+   regex, compression, crypto, web UIs).
+2. **Packaging and portability:** the toolchain and compiled binaries still
+   depend on the local LLVM installation (e.g., standalone/static distribution
+   or a Homebrew formula), and Linux CI is not yet run automatically on every
+   commit.
+3. **FFI and interoperability:** calling C and system libraries cleanly needs to
+   be a first-class workflow so Doxa can reuse existing ecosystems instead of
+   reimplementing everything.
+4. **IDE and developer tooling:** VS Code currently has syntax highlighting
+   (`0.3.0`), not a full LSP server (hover types, go-to-definition,
+   autocomplete, inline diagnostics); there is also no built-in formatter,
+   linter, doc generator, or working profiler (`--profile` is still a stub).
+5. **Ergonomics for everyday code:** backtracking and relational style excel
+   for search, compilers, parsers, rules, and symbolic AI, and π-calculus
+   excels for concurrent services — while heavy mutable state, tight numerical
+   kernels, and CRUD workflows remain more verbose than in Go, Rust, Python, or
+   Haskell.
+6. **Small language rough edges:** determinism of higher-order calls (so loops
+   over `map` do not need `once`, see "Later") and finishing the remaining
+   mode/determinism checks (`det`/`multi`, stronger head/result analysis).
+
+Highest-leverage order: **(1) clean C FFI**, **(2) standalone static
+distribution + Linux CI**, **(3) minimal HTTP/CLI/SQL story**, and **(4) an LSP
+server**.
 
 ## Testing
 - As an example of the Doxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/pierson/__pierson_post_case.md; put the scripts and all sources in case_study/.
