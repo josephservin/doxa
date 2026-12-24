@@ -94,12 +94,11 @@ tests one for Linux in containers.
 | `EDOXA_DSYMUTIL` | on macOS, the `dsymutil` of `edoxac -g` |
 
 With Homebrew, this repository is a tap, and the formula builds `main` with
-LLVM inside `edoxac`. While the repository is private, both steps need SSH
-access to it on GitHub:
+LLVM inside `edoxac`:
 
 ```sh
-brew tap josephservin/doxa git@github.com:josephservin/doxa.git
-brew trust --formula josephservin/doxa/edoxa   # Homebrew asks this of a new tap
+brew tap josephservin/edoxa https://github.com/josephservin/edoxa.git
+brew trust --formula josephservin/edoxa/edoxa   # Homebrew asks this of a new tap
 brew install --HEAD edoxa
 ```
 

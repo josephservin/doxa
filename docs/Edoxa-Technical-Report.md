@@ -53,7 +53,7 @@ Lean (§9.1).
 
 ## 1. Aims
 
-The brief (CLAUDE.md) asked for these:
+The design goals are:
 
 1. Decide whether `LanguageInLaw.pdf` contains enough to build a
    programming language.
@@ -67,7 +67,7 @@ The brief (CLAUDE.md) asked for these:
 6. Document the language and report on the formalism and the
    implementation (this document).
 
-## 2. Is the chapter enough? (summary of [ANALYSIS.md](../ANALYSIS.md))
+## 2. Is the chapter enough?
 
 **Verdict: no, not alone.** The chapter sketches a logic for legal agents:
 
@@ -99,7 +99,7 @@ These came from other sources:
 | IHL | Braüner & de Paiva 2006; Braüner 2011 |
 | Intention, BDI | Cohen & Levesque 1990; Bratman 1987; Meyer, Broersen & Herzig (KARO) |
 
-[ANALYSIS.md](../ANALYSIS.md) maps each element of the chapter to Edoxa.
+Each element of the chapter maps directly to Edoxa as follows.
 
 - **Realised:**
   - the language and its axioms (clauses);
@@ -259,7 +259,7 @@ and message handlers. The compiler desugars it:
 - `a_handle` holds the handlers;
 - `a_start Inbox` runs the agent as a π-calculus server on its inbox.
 
-So an agent is literally a process, as the brief asks.
+So an agent is literally a concurrent process.
 
 ### 3.4 Norms: the Kelsenian legal order and $\mathcal{K}$
 
@@ -448,7 +448,7 @@ question, and the language needs both answers.
   to whom. A λProlog program is a single proof search and has no such
   notion.
 - Independent agents, each with its own state, exist only at this level.
-  The agent paradigm of the brief needs them.
+  The agent paradigm requires them.
 - It has a theory of behaviour (bisimulation, session types) that a logic
   of truth does not have.
 
@@ -477,7 +477,7 @@ the logical reading of processes and gives them a concurrent runtime (§6).
   (§3.2).
 - The one rule where the layers meet is *communication is committed*.
 
-For the agent paradigm of the brief, the π-calculus layer is the part that
+For the agent paradigm, the π-calculus layer is the part that
 cannot be dropped: without it there are no agents. The λProlog layer is the
 part that makes the agents' reasoning, and so Atkinson's theory,
 expressible. Edoxa implements λProlog's higher-order *programming* but not its

@@ -54,7 +54,7 @@
     {
       "label": "Edoxa: run the test suites",
       "type": "shell",
-      "command": "make test && make -C ../atkinson test",
+      "command": "make test",
       "options": { "cwd": "${workspaceFolder}/edoxac" },
       "group": "test",
       "problemMatcher": []

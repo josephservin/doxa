@@ -14,7 +14,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 
 | Item | State |
 |---|---|
-| Analysis of *LanguageInLaw.pdf* | done: [ANALYSIS.md](ANALYSIS.md) |
+| Analysis of *Towards a Formal Language in Law* | done |
 | Grammar (λProlog + π-calculus + agents) | done: [edoxagrammar.md](edoxagrammar.md) |
 | Lexer and term reader for the grammar | done (`edoxac/src/lexer`, `edoxac/src/reader`) |
 | Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`edoxac/src/front`) |
@@ -39,7 +39,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | *Pierson v. Post*: judges hear each other's arguments, resolution after deliberation, court record compared with the computed rulings, resolution in words | done (`case_study/pierson/pierson_post.edoxa`): 69 comparisons, all `ok` |
 | Communication between judges (conference, belief and intention change, IHL knowledge) | explored only: [case_study/pierson/conference.edoxa](case_study/pierson/conference.edoxa) and §9 of the case document; not in `pierson_post.edoxa` by decision |
 | Manual and grammars updated (court record, resolution in words, IHL communication) | done: [dokumentation/edoxalang.md](dokumentation/edoxalang.md), [edoxagrammar.md](edoxagrammar.md) §7.3, reference §14.1, report §3.5/§8.3 |
-| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, both grammars, `ANALYSIS.md`, `__edoxa_fundamentals.md`, `HANDOFF.md` |
+| Documents LaTeX-compatible and built to PDF | done: report, case document, reference, manual, grammar |
 | Higher-order pattern unification, with scoped `pi` constants | done (`edoxac/runtime/term.cpp`; `edoxac/tests/patterns.edoxa`, `edoxac/examples/miller_patterns.edoxa`) |
 | Garbage collection and constant-stack last calls | done (`edoxac/runtime/heap.cpp`, `edoxac/src/codegen`; `edoxac/tests/memory.edoxa`) |
 | `int` and `real` as machine numbers, native entries | done (`edoxac/src/codegen/codegen.cpp`; `edoxac/tests/numbers.edoxa`; times in report §5.5) |
@@ -288,7 +288,7 @@ Foundation for Intelligent Physical Agents. It names "strongly translatable"
 ontologies, with a French and an English ontology of fruit as the example, but
 does not define a translation. At present, agents with different kinds cannot
 understand each other's propositions. FIPA's messages (FIPA-ACL) are not in the
-chapter; [ANALYSIS.md](ANALYSIS.md) lists them as a gap.
+chapter lists them as a gap.
 
 Proposed steps, in this order:
 
@@ -520,6 +520,6 @@ release + Linux CI**, **(3) minimal HTTP server/CLI/SQL story**, and **(4) an LS
 server**.
 
 ## Testing
-- As an example of the Edoxa language's capabilities, solve the problem of Pierson vs Post posed in Atkinson*.pdf (Atkinson & Bench-Capon 2005), with the judges as agent blocks and the multi-agent model of LanguageInLaw.pdf; document the results in case_study/pierson/__pierson_post_case.md; put the scripts and all sources in case_study/.
-- Also we need to take into account all paper form Atkinson-.pdf to compare the answer
+- *Pierson v. Post* (Atkinson & Bench-Capon 2005), with judges as agent blocks in the multi-agent model of Vidal-López et al. (2023), documented in [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md) with sources in `case_study/pierson/`.
+- Cross-checked against the Atkinson & Bench-Capon papers.
 

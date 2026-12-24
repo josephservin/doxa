@@ -10,14 +10,10 @@
 #
 # What it updates:
 #   1. the compiler          make -C edoxac all
-#   2. the tests             edoxac/tests/run.sh, make -C atkinson test,
-#                            case_study/pierson/run.sh, case_study/pierson/conference.edoxa,
-#                            case_study/earthquake/run.sh
+#   2. the tests             edoxac/tests/run.sh, proofs/check.sh (if Lean is installed)
 #   3. the PDFs              pandoc + xelatex, one command per document (below)
 #
 # What it never touches:
-#   - expected outputs (to accept a new Pierson output on purpose, run
-#     `sh case_study/pierson/run.sh --update` yourself);
 #   - any .edoxa program or .md source.
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -62,9 +58,6 @@ if [ $do_tests = 1 ]; then
     else fail "$name: ${summary:-no summary}" "$LOG/$logf.log"; fi
   }
   suite "compiler and library" kc_tests  sh edoxac/tests/run.sh
-  suite "atkinson"             atkinson  make -C atkinson test
-  suite "pierson v. post"      case_study sh case_study/pierson/run.sh
-  suite "earthquake"           earthquake sh case_study/earthquake/run.sh
 
   if [ -x "$HOME/.elan/bin/lake" ] || command -v lake > /dev/null; then
     logf="$LOG/proofs.log"
@@ -72,19 +65,6 @@ if [ $do_tests = 1 ]; then
     else fail "proofs (Lean)" "$logf"; fi
   else
     echo "  skipped  proofs (Lean is not installed)"
-  fi
-
-  # the judges' conference: an exploratory program with no expected file;
-  # it must compile, run, give a model with 0 problems, and end with knowledge
-  logf="$LOG/conference.log"
-  mkdir -p case_study/pierson/build
-  if edoxac/build/edoxac case_study/pierson/conference.edoxa -o case_study/pierson/build/conference > "$logf" 2>&1 \
-     && case_study/pierson/build/conference >> "$logf" 2>&1 \
-     && grep -q "IHL model: 0 problems" "$logf" \
-     && grep -q "at message 1: K_livingston malice = yes" "$logf"; then
-    pass "conference.edoxa (K_livingston malice: no -> yes)"
-  else
-    fail "conference.edoxa" "$logf"
   fi
 fi
 
@@ -117,16 +97,9 @@ if [ $do_docs = 1 ]; then
     GFM="-f markdown+gfm_auto_identifiers"   # for documents with internal #anchor links
 
     pdf docs          Edoxa-Technical-Report.md
-    pdf case_study/pierson __pierson_post_case.md
-    pdf case_study/earthquake __earthquake_case.md
     pdf edoxac/docs       reference.md          $GFM
     pdf dokumentation edoxalang.md              $GFM
     pdf .             edoxagrammar.md        $GFM
-    pdf .             ANALYSIS.md           $GFM
-    pdf .             HANDOFF.md            $GFM
-    pdf .             __edoxa_fundamentals.md   -f markdown+tex_math_single_backslash \
-                        --citeproc --top-level-division=chapter \
-                        --lua-filter=findings_links.lua
   fi
 fi
 

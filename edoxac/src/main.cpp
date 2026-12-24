@@ -1,4 +1,4 @@
-// edoxac -- the Edoxa compiler (formerly kc, the K compiler).
+// edoxac -- the Edoxa compiler.
 //
 //   source --lexer--> tokens --reader--> terms --front end--> declarations,
 //   clauses, goals --resolve/typecheck/flatten/infer--> HLDS
