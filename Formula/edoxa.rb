@@ -1,14 +1,17 @@
 # Homebrew formula for edoxac, the Edoxa compiler. This repository is its own tap:
 #
 #   brew tap josephservin/edoxa https://github.com/josephservin/edoxa.git
-#   brew install --HEAD edoxa
+#   brew install edoxa          (the last release; --HEAD: what is on the branch main)
 #
-# It builds what is on the branch main. LLVM is linked into edoxac (STATIC_LLVM=1),
+# LLVM is linked into edoxac (STATIC_LLVM=1),
 # so an upgrade of Homebrew's LLVM does not break it; programs are linked with the
 # c++ of the Command Line Tools when the clang it was built with is gone.
 class Edoxa < Formula
   desc "Compiler for Edoxa, a logic programming language of agents and processes"
   homepage "https://github.com/josephservin/edoxa"
+  url "https://github.com/josephservin/edoxa/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "5e6f7a81efa0d1324e97b96d4d413146085d5056a6a94d0eb968688ca410ab2b"
+  license "MIT"
   head "https://github.com/josephservin/edoxa.git", branch: "main", using: :git
 
   depends_on "llvm" => :build

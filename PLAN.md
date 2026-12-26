@@ -302,9 +302,9 @@ The previous version of Edoxa is archived in
 - Shipping to other computers: done (2026-12-22). `make dist` makes a package with
   LLVM inside `edoxac`, which needs only the system's C++ compiler
   (`tests/dist.sh`; Linux in containers with `tests/linux-dist.sh`, arm64 and
-  x86-64); `Formula/edoxa.rb` makes the repository a Homebrew tap (`--HEAD`,
-  until there is a release). Remaining: a tagged release with packages, and a
-  stable URL in the formula; macOS packages need the macOS of Homebrew's LLVM.
+  x86-64); `Formula/edoxa.rb` makes the repository a Homebrew tap (the
+  release `v0.1.0`, or `main` with `--HEAD`). Remaining: packages in the release;
+  macOS packages need the macOS of Homebrew's LLVM.
 - `--profile` of compiled programs: done (2026-12-22): samples each worker every
   millisecond, through the boxes of the tracer, and counts the calls (§13.8).
   It needs `-g`, which is three times slower; sampling the program counter would
@@ -531,9 +531,9 @@ general-purpose use, these gaps must be addressed:
      and belief consistency (`doxalogos.edoxa`).
 2. **Packaging and portability:** `make dist` already makes a package with LLVM
    inside `edoxac`, which needs only the system's C++ compiler, and
-   `Formula/edoxa.rb` installs with Homebrew (`--HEAD`). GitHub Actions Linux CI
-   is added at `.github/workflows/ci.yml`. Remaining: a tagged release with
-   packages and a stable URL in the formula.
+   `Formula/edoxa.rb` installs `v0.1.0` with Homebrew. GitHub Actions Linux CI
+   is added at `.github/workflows/ci.yml`. Remaining: packages in the
+   release.
 3. **FFI and interoperability:** `edoxac` now supports `-L`, `-l`, and `--link`
    (compiling `.c` files cleanly as C with automatic `-I` for `edoxart.h`;
    verified by `edoxac/tests/ffi.sh`).

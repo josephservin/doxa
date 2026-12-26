@@ -93,13 +93,13 @@ tests one for Linux in containers.
 | `EDOXA_CXX` | the command that links programs, e.g. `/usr/bin/c++` |
 | `EDOXA_DSYMUTIL` | on macOS, the `dsymutil` of `edoxac -g` |
 
-With Homebrew, this repository is a tap, and the formula builds `main` with
-LLVM inside `edoxac`:
+With Homebrew, this repository is a tap, and the formula builds the last
+release, with LLVM inside `edoxac`:
 
 ```sh
 brew tap josephservin/edoxa https://github.com/josephservin/edoxa.git
 brew trust --formula josephservin/edoxa/edoxa   # Homebrew asks this of a new tap
-brew install --HEAD edoxa
+brew install edoxa   # --HEAD: what is on the branch main
 ```
 
 Its `edoxac` comes before one in `~/.local/bin` only if `/opt/homebrew/bin` is

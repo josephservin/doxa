@@ -25,7 +25,7 @@ Install via Homebrew on macOS:
 ```sh
 brew tap josephservin/edoxa https://github.com/josephservin/edoxa.git
 brew trust --formula josephservin/edoxa/edoxa
-brew install --HEAD edoxa
+brew install edoxa
 ```
 
 See [edoxac/README.md](edoxac/README.md) for compiler options, environment variables, and installation details.
