@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,7 +83,15 @@ public:
   // ...) are infix operators; inside a model block, those of model blocks
   bool InAgent = false;
   bool InModel = false;
+  const std::map<std::string, OpDef> *Ops = nullptr; // those that macros declare: macro A unless B = ...
   bool blockInfix(const std::string &N, OpDef &D) const {
+    if (Ops) {
+      auto It = Ops->find(N);
+      if (It != Ops->end()) {
+        D = It->second;
+        return true;
+      }
+    }
     return (InAgent && agentInfixOp(N, D)) || (InModel && modelInfixOp(N, D));
   }
   bool blockPrefix(const std::string &N, OpDef &D) const {

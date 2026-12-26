@@ -243,19 +243,9 @@ struct MacroLoader {
     std::ifstream In(P);
     std::stringstream Buf;
     Buf << In.rdbuf();
-    std::vector<std::string> Imports;
-    {
-      Silence S; // the errors are given when the module is read
-      Lexer L(Buf.str(), P);
-      scanMacros(L.tokenize(), P, *T, Imports);
-    }
-    for (auto &I : Imports) {
-      if (const MacroTable *Other = of(I)) {
-        for (auto &[N, Ms] : *Other) {
-          T->insert({N, Ms});
-        }
-      }
-    }
+    Silence S; // the errors are given when the module is read
+    Lexer L(Buf.str(), P);
+    scanMacros(L.tokenize(), P, *T, [this](const std::string &N) { return of(N); });
     return T;
   }
 };

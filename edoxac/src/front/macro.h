@@ -6,6 +6,8 @@
 //       type Name string -> string -> o.  ...
 //       duties Name Ds.
 //   }
+//   macro A unless C = (if C then true else A).      unless is an operator
+//   macro infixl 500 A plus B = A + B.               ... with this priority
 //
 // Several macros of one name are tried in order, as clauses are. A pattern is
 // matched with a term as it was read: a variable stands for any part, a name for
@@ -30,6 +32,9 @@ struct Macro {
   std::vector<Token> Body; // without the braces and the last end token
   std::string File;
   int Line = 0;
+  bool IsOp = false; // A unless C; Name is the operator
+  OpDef Op;
+  bool OpGiven = false; // its priority is written
 };
 using MacroP = std::shared_ptr<Macro>;
 using MacroTable = std::map<std::string, std::vector<MacroP>>;
@@ -40,14 +45,14 @@ using MacroFinder = std::function<const MacroTable *(const std::string &)>;
 // Reads a definition, from its name on; false after an error
 bool readMacro(Reader &R, Macro &Out);
 
-// Adds the macros in Toks to Out, and the modules it accumulates to Imports
-void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out,
-                std::vector<std::string> &Imports);
+// Adds to Out the macros in Toks, and those of the modules it accumulates
+void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out, const MacroFinder &Imported);
 
 class Expander {
 public:
   Expander(std::string File) : File(std::move(File)) {}
   MacroTable Table;
+  std::map<std::string, OpDef> Ops; // the operators among them
   bool Show = false; // --expand
 
   const Macro *find(const std::string &Name) const;

@@ -1,0 +1,11 @@
+module macro_op_wrong.
+macro A + B = pr A B.
+macro infix 2000 A big B = A.
+macro A likes B = A.
+macro infix 700 A likes B = B.
+macro A within B = B.
+macro A = B.
+macro a big thing B = B.
+macro A long b B = B.
+type likes  int -> o.
+main :- X = (1 likes 2 likes 3), print X.

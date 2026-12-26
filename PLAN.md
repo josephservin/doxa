@@ -62,7 +62,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Values of any kind as JSON and back (`to_json`, `from_json`), and on several lines (`term_to_text`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`, `term.cpp`; `edoxac/tests/values_test.edoxa`; reference §14.3) |
 | `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cpp`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
 | Values of any kind for tests (module `samples`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`; `edoxac/tests/samples_test.edoxa`; reference §14.10) |
-| Macros: patterns, declarations, blocks, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cpp`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
+| Macros: patterns, declarations, blocks, operators, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cpp`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -451,8 +451,8 @@ What each needs:
   text, `pi` and processes in `prove`, and a call of the compiled program for what has
   no rule.
 - 3: *done*, by rewriting: a macro has patterns and a body, and recursion over lists is enough for
-  blocks like `contract` in `edoxac/examples/contracts.edoxa`. The compiler runs no Edoxa code for it. Not yet:
-  operators that a macro declares (`A unless B`); macros that compute, which could run as the checks do.
+  blocks like `contract` in `edoxac/examples/contracts.edoxa`. The compiler runs no Edoxa code for it.
+  A macro can declare an infix operator (`macro A unless B = ...`). Not yet: macros that compute, which could run as the checks do.
 - 4: *printing and JSON are done* without macros: the compiler describes the type of a value to
   the runtime (`typerep`), as it does for `send_term`. Test data too (module `samples`), from the
   same description. Not yet: names for the arguments of a constructor, which JSON objects would use; `map`.

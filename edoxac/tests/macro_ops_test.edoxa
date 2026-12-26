@@ -1,0 +1,37 @@
+-- Operators that macros declare
+module macro_ops_test.
+accumulate lists, macro_ops_part.
+
+macro infixl 400 A times B = A * B.
+macro infixl 500 A minus B = A - B.
+macro A ~> B = pr A B.
+macro infix 700 X between [A, B] = (X >= A, X =< B).      -- several patterns
+macro X between A = X =< A.
+-- in a pattern of another macro, and in declarations
+macro path [] = [].
+macro path [(A ~> B) | Ps] = [step #A #B | path Ps].
+macro infix 950 Who may Whats {
+    type Who ## "_may"  string -> o.
+    may_all Who Whats.
+}
+macro may_all Who [] { }
+macro may_all Who [W | Ws] { Who ## "_may" #W. may_all Who Ws. }
+kind step ::= step string string.
+
+ann may [read, write].
+type both  int -> int -> o.
+both X Y :- pr X Y as 7.
+type quiet  int -> o.
+quiet X :- print X unless X > 5, print ".".
+
+main :-
+    print "a\n" unless 1 = 2, print "b\n" unless not fail,
+    X = 10 minus 3 minus 2, print X, nl,                          -- to the left
+    Y = 1 plus 2 times 3 plus 4, print Y, nl,
+    Z = (1 plus 2) times 3, print Z, nl,
+    1 < 2 so 2 < 3 so print "so\n",
+    (3 between [1, 5] -> print "in\n" ; print "out\n"), (3 between 2 -> print "in\n" ; print "out\n"),
+    Ps = path [home ~> work, work ~> shop], print Ps, nl,
+    findall ann_may As, print As, nl,
+    both P Q, print (P plus Q), nl, quiet 3, quiet 9, nl,
+    unless (print "as a name\n") (1 = 2).

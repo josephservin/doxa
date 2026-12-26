@@ -2133,6 +2133,11 @@ facts prime [2, 3, 5, 7].
   pattern a variable stands for any part, a second time for the same part, and a name, number or text for itself. A
   phrase must start with a name or a variable: `Who owes What within Days` fits `ann owes money within 10`. Its words must
   not be operators.
+- **Operators.** If a pattern starts with a variable or a bracket, the name after it is an infix operator from there on, and in
+  the modules that accumulate the module: `macro A unless C = (if C then true else A).` Its priority is 950, between `not` (900) and
+  `=>` (960), without chaining. `macro infixl 500 A plus B = A + B.` gives another; `infix`, `infixl` and `infixr` are `xfx`, `yfx` and
+  `xfy`, and the numbers go from 1 to 1149. An operand of several words in the pattern is in parentheses. Operators of the language
+  and words of `agent`, `system` and `model` blocks cannot be declared again.
 - **Two forms.** `macro p ... = term.` can be used wherever a term, goal, clause or type can. `macro p ... { ... }` stands for
   items: `kind`, `type`, clauses, checks, blocks such as `agent`, and uses of macros. Its use is an item too.
 - **Blocks.** `contract sale { a. b. }` is the same as `contract sale [a, b].`: a block is the last argument, as a list.

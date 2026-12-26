@@ -312,13 +312,25 @@
         },
         {
           "comment": "macro name X = term.   macro name X { declarations }   The rest is as in a program",
-          "match": "^\\s*(macro)\\s+([a-z][A-Za-z0-9_']*)",
+          "match": "^\\s*(macro)\\s+(?!infix[lr]?\\s+[0-9])([a-z][A-Za-z0-9_']*)",
           "captures": {
             "1": {
               "name": "keyword.other.declaration.edoxa"
             },
             "2": {
               "name": "entity.name.function.preprocessor.edoxa"
+            }
+          }
+        },
+        {
+          "comment": "macro A unless B = term.   macro infixl 500 A plus B = term.",
+          "match": "^\\s*(macro)(?:\\s+(infix[lr]?)(?=\\s+[0-9]))?(?=\\s)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "2": {
+              "name": "storage.modifier.operator.edoxa"
             }
           }
         },

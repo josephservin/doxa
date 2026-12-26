@@ -1,0 +1,7 @@
+-- used by macro_ops_test: operators are known in the modules that accumulate this one
+module macro_ops_part.
+macro A unless C = (if C then true else A).
+macro infixl 500 A plus B = A + B.
+macro infixr 960 A so B = (if A then B else true).
+macro (pr A B) as X = (A = X, B = X).      -- a pattern on the left
+main :- print "part\n" unless 1 = 2.

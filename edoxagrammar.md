@@ -294,6 +294,8 @@ clause      ::= atom [ ':-' goal ] [ 'because' string [ list ] ] '.'     (* a re
             |   'check' string ':-' goal '.'                                 (* run by the compiler *)
             |   'macro' const { pattern } '=' term '.'                       (* rewrites terms *)
             |   'macro' const { pattern } '{' { item } '}'                   (* makes declarations and clauses *)
+            |   'macro' [ ( 'infix' | 'infixl' | 'infixr' ) int ] pattern const pattern ( '=' term '.' | '{' { item } '}' )
+                                                                             (* const is an infix operator *)
             |   'never' string [ list ] ':-' goal '.'
 
 atom        ::= const { arg }

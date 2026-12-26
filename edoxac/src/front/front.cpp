@@ -538,6 +538,7 @@ public:
   // term macros are replaced as terms are read, but a use of a macro for
   // declarations is left as it is: item() looks for it
   void expandTerms() {
+    R.Ops = &Macros.Ops;
     R.Expand = [this](const TermP &T) {
       const Macro *Mc = T->K == Term::Functor ? Macros.find(T->Name) : nullptr;
       return Mc && Mc->Items ? T : Macros.term(T);
@@ -565,6 +566,13 @@ public:
       error(Mc->Line, "one macro " + Mc->Name + " stands for a term and another for declarations");
       return;
     }
+    auto Op = Macros.Ops.find(Mc->Name);
+    if (Mc->IsOp && Op == Macros.Ops.end()) {
+      Macros.Ops[Mc->Name] = Mc->Op;
+    } else if (Mc->OpGiven && (Op->second.Prec != Mc->Op.Prec || Op->second.Type != Mc->Op.Type)) {
+      error(Mc->Line, "the operator " + Mc->Name + " has another priority already: give it at the first macro");
+      return;
+    }
     Ms.push_back(Mc);
   }
 
@@ -585,6 +593,11 @@ public:
         error(Line, "two of the accumulated modules have a macro " + Name + ": " + fileName(Mine[0]->File) + " and " + fileName(Ms[0]->File));
       } else {
         Mine = Ms;
+        for (auto &Mc : Ms) {
+          if (Mc->IsOp) {
+            Macros.Ops.insert({Name, Mc->Op});
+          }
+        }
       }
     }
   }
@@ -2496,7 +2509,7 @@ public:
         return;
       }
       // (macro X :- ... stays a clause)
-      if (K == "macro" && R.peek(1).Kind == tok_name && !declares(K)) {
+      if (K == "macro" && !declares(K) && !(R.peek(1).Kind == tok_name && R.peek(1).Text == ":-")) {
         R.advance();
         macroItem();
         return;
@@ -2594,6 +2607,15 @@ public:
       if (!PC.ReasonArgs || !end()) {
         return;
       }
+    }
+    if (C && C->K == Term::Functor && Macros.find(C->Name) && Macros.find(C->Name)->Items) { // A owes B.
+      std::vector<Token> Out;
+      if (Because) {
+        error(PC.ReasonLine, "because: give the reason in the macro " + C->Name);
+      } else if (Macros.items(C, Out)) {
+        R.insert(Out);
+      }
+      return;
     }
     if (C && isCheck(C)) {
       if (Because) {

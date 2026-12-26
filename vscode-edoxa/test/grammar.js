@@ -83,6 +83,8 @@ const SCOPES = [
   ['| other', 'other', 'entity.name.function.constructor.edoxa'],
   ['q X', 'because', 'keyword.other.because.edoxa'],
   ['macro unless', 'macro', 'keyword.other.declaration.edoxa'],
+  ['A plus', 'macro', 'keyword.other.declaration.edoxa'],
+  ['A plus', 'infixl', 'storage.modifier.operator.edoxa'],
   ['macro unless', 'unless', 'entity.name.function.preprocessor.edoxa'],
   ['check "', 'check', 'keyword.other.check.edoxa'],
   ['never "', 'never', 'keyword.other.check.edoxa'],

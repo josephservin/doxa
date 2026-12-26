@@ -182,8 +182,13 @@ const grammar = {
         },
         {
           comment: 'macro name X = term.   macro name X { declarations }   The rest is as in a program',
-          match: `^\\s*(macro)\\s+(${NAME})`,
+          match: `^\\s*(macro)\\s+(?!infix[lr]?\\s+[0-9])(${NAME})`,
           captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.preprocessor.edoxa'])
+        },
+        {
+          comment: 'macro A unless B = term.   macro infixl 500 A plus B = term.',
+          match: `^\\s*(macro)(?:\\s+(infix[lr]?)(?=\\s+[0-9]))?(?=\\s)`,
+          captures: caps(['keyword.other.declaration.edoxa', 'storage.modifier.operator.edoxa'])
         },
         declaration(`^\\s*(typeabbrev)\\s+(${NAME})`, ['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'],
           inc('type-expression')),

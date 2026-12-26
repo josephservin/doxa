@@ -33,10 +33,44 @@ bool readMacro(Reader &R, Macro &M) {
     R.skipToEnd();
     return false;
   };
-  if (R.cur().Kind != tok_name) {
-    return Bad("expected the name of a macro, found '" + R.cur().Text + "'");
+  // infix 950, infixl 500, infixr 600: then an operator between two patterns
+  if ((R.isName("infix") || R.isName("infixl") || R.isName("infixr")) && R.peek(1).Kind == tok_int) {
+    M.IsOp = M.OpGiven = true;
+    M.Op.Type = R.isName("infix") ? xfx : R.isName("infixl") ? yfx : xfy;
+    R.advance();
+    if (R.cur().Int < 1 || R.cur().Int > 1149) {
+      return Bad("the priority of an operator is a number from 1 to 1149");
+    }
+    M.Op.Prec = (int)R.cur().Int;
+    R.advance();
+  } else if (R.cur().Kind != tok_name) {
+    M.IsOp = true;
+    M.Op = {950, xfx}; // looser than = and not, tighter than , and =>
   }
-  M.Name = R.cur().Text;
+  if (M.IsOp) { // the operator is after the first token or bracket
+    size_t I = 0;
+    int Open = 0;
+    do {
+      Open += isPunct(R.peek(I), "(") || isPunct(R.peek(I), "[");
+      Open -= isPunct(R.peek(I), ")") || isPunct(R.peek(I), "]");
+      ++I;
+    } while (Open > 0 && R.peek(I).Kind != tok_end && R.peek(I).Kind != tok_eof);
+    OpDef D;
+    const Token &O = R.peek(I);
+    M.Name = O.Text;
+    if (O.Kind != tok_name || O.Text == "=") {
+      return Bad("expected the name of a macro, or an operator as in macro A unless B = ...");
+    }
+    if (infixOp(M.Name, D) || prefixOp(M.Name, D) || M.Name == "\\" || M.Name == "@" || M.Name == "#" || M.Name == "##") {
+      return Bad(M.Name + " is an operator of the language already");
+    }
+    if (agentInfixOp(M.Name, D) || agentPrefixOp(M.Name, D) ||
+        modelInfixOp(M.Name, D) || modelPrefixOp(M.Name, D)) {
+      return Bad(M.Name + " is a word of agent, system or model blocks already");
+    }
+  } else {
+    M.Name = R.cur().Text;
+  }
   int Depth = 0;
   while (Depth || !(isName(R.cur(), "=") || isPunct(R.cur(), "{"))) {
     const Token &T = R.cur();
@@ -71,36 +105,63 @@ bool readMacro(Reader &R, Macro &M) {
                                        : "the macro " + M.Name + " has no body");
     return false;
   }
+  std::map<std::string, OpDef> Ops;
+  if (R.Ops) {
+    Ops = *R.Ops;
+  }
+  if (M.IsOp && (M.OpGiven || !Ops.count(M.Name))) {
+    Ops[M.Name] = M.Op;
+  }
   Reader P(closed(Pattern, M.Line), M.File);
+  P.Ops = &Ops;
   M.Pattern = P.readClause();
   if (!M.Pattern) {
     return false;
   }
-  if (M.Pattern->K != Term::Functor || M.Pattern->Name != M.Name) {
-    LogErrorAt(M.File, M.Line, "a macro starts with its name: macro " + M.Name + " X Y ...");
+  if (M.Pattern->K != Term::Functor || M.Pattern->Name != M.Name || (M.IsOp && M.Pattern->Args.size() != 2)) {
+    LogErrorAt(M.File, M.Line, M.IsOp ? "the pattern of an operator is A " + M.Name + " B, with ( ) around parts of several words"
+                                      : "a macro starts with its name: macro " + M.Name + " X Y ...");
     return false;
   }
   return true;
 }
 
-void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out,
-                std::vector<std::string> &Imports) {
+void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out, const MacroFinder &Imported) {
   Reader R(Toks, File);
-  bool Start = true;
+  std::map<std::string, OpDef> Ops;
+  R.Ops = &Ops;
+  bool Start = true, Predicate = false; // Predicate: the module declares a predicate macro
   int Depth = 0;
   while (!R.atEnd()) {
-    if (Start && !Depth && R.isName("macro") && R.peek(1).Kind == tok_name) {
+    if (Start && !Depth && R.isName("macro") && !Predicate) {
       R.advance();
       auto M = std::make_shared<Macro>();
       if (readMacro(R, *M)) {
         Out[M->Name].push_back(M);
+        if (M->IsOp) {
+          Ops.insert({M->Name, M->Op});
+        }
       }
       continue;
     }
+    if (Start && !Depth && (R.isName("type") || R.isName("func")) && R.peek(1).Kind == tok_name &&
+        R.peek(1).Text == "macro") {
+      Predicate = true;
+    }
     if (Start && !Depth && (R.isName("accumulate") || R.isName("import"))) {
       for (R.advance(); R.cur().Kind == tok_name || R.isPunct(","); R.advance()) {
-        if (R.cur().Kind == tok_name) {
-          Imports.push_back(R.cur().Text);
+        if (R.cur().Kind != tok_name) {
+          continue;
+        }
+        if (const MacroTable *T = Imported(R.cur().Text)) {
+          for (auto &[N, Ms] : *T) {
+            Out.insert({N, Ms});
+            for (auto &M : Ms) {
+              if (M->IsOp) {
+                Ops.insert({N, M->Op});
+              }
+            }
+          }
         }
       }
     }
@@ -242,7 +303,7 @@ static bool plainName(const std::string &N) {
   return !N.empty() && !infixOp(N, D) && !prefixOp(N, D) && N != "\\" && N != "@" && N != "then";
 }
 
-static Token given(const TermP &T, int Line) {
+static Token given(const TermP &T, int Line, const std::map<std::string, OpDef> &Ops) {
   Token K;
   K.Line = Line;
   K.Given = true;
@@ -254,7 +315,7 @@ static Token given(const TermP &T, int Line) {
   } else if (T->K == Term::String) {
     K.Kind = tok_string;
     K.Text = T->Name;
-  } else if (T->isAtom() && plainName(T->Name)) {
+  } else if (T->isAtom() && plainName(T->Name) && !Ops.count(T->Name)) {
     K.Kind = tok_name;
     K.Text = T->Name;
   } else if (T->K == Term::Int && T->I >= 0) {
@@ -332,7 +393,7 @@ bool Expander::fill(const Macro &M, const Bindings &B, int Line, std::vector<Tok
     }
     if (TermP P = Param(T)) {
       Last = std::max(Last, P->Line);
-      Token K = given(P, Line);
+      Token K = given(P, Line, Ops);
       K.LayoutBefore = T.LayoutBefore;
       Out.push_back(K);
       continue;
@@ -405,6 +466,7 @@ TermP Expander::term(const TermP &T) {
     return nullptr;
   }
   Reader R(closed(Out, T->Line), File);
+  R.Ops = &Ops;
   R.countFrom(Uses);
   TermP X = R.readClause();
   if (!X) {

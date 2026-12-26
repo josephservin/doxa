@@ -60,6 +60,7 @@ The complete grammar is in [edoxagrammar.md](../edoxagrammar.md).
 14. [Maps, arrays, JSON, dates and CSV](#14-maps-arrays-json-dates-and-csv)
 15. [Finding errors: the debugger](#15-finding-errors-the-debugger)
 16. [Doxastic logic and belief revision: the module `doxalogos`](#16-doxastic-logic-and-belief-revision-the-module-doxalogos)
+17. [Metaprogramming: rules as data, checks and macros](#17-metaprogramming-rules-as-data-checks-and-macros)
 
 Appendix
 
@@ -1279,31 +1280,7 @@ counterpart `check "text" :- goal.` is an error if the goal has no solution. Bot
 that only computes, not only for norms: `examples/compile_checks.edoxa` checks facts and rules too.
 The compiler tries the situations that it is given, so list those that matter. Reference: §14.9.
 
-### A notation of one's own
-
-Blocks such as `system` are built into the language. With macros a module can define others. This one is in
-`examples/contracts.edoxa`:
-
-```prolog
-macro contract Name Parts {
-    type Name ## "_duties"  list duty -> o.
-    Name ## "_duties" (duties Parts).
-}
-macro duties [] = [].
-macro duties [Who owes What within Days | Ps] = [duty #Who #What Days | duties Ps].
-```
-
-A program that accumulates `contracts` can then say
-
-```prolog
-contract sale {
-    seller owes delivery within 10.
-    buyer owes payment within 30.
-}
-```
-
-and has a predicate `sale_duties`. `Name ## "_duties"` makes one name of two parts, and `#Who` is the name as text.
-`edoxac examples/sale.edoxa --check --expand` shows what the macro makes. Reference: §14.11.
+With macros a module can define blocks of its own, such as one for contracts: see chapter 17.
 
 ### The model $\mathcal{K}$ = ⟨(N, <), {D, $R^n_{a,g}$, ν}⟩
 
@@ -2527,6 +2504,256 @@ dox_comm_problems(M, "w_cap", conservative, Steps, Ps).
 ```
 
 ---
+
+## 17. Metaprogramming: rules as data, checks and macros
+
+A metaprogram works on programs. In Edoxa there are three ways, for three moments:
+
+| When | What | With |
+|---|---|---|
+| before the program is compiled | a piece of program stands for another | `macro` |
+| while it is compiled | the compiler runs goals and reports what they find | `check`, `never` |
+| while it runs | a program reads, changes and runs its own rules | the module `meta` |
+
+### Rules as data: the module `meta`
+
+There is no new syntax here: a rule becomes a value, and is used as any value is. The rule
+
+```prolog
+adult X :- age X A, A >= 18.
+```
+
+is this term:
+
+```prolog
+rule "adult" [X] (both [atom "age" [X, A], atom ">=" [A, num 18]]) "adults.edoxa:7" []
+--   name    arguments  body                                       place            because
+```
+
+Values in a rule are wrapped, so that those of all types fit in one list:
+
+| In the program | As data |
+|---|---|
+| `18`, `1.5`, `"ann"` | `num 18`, `dec 1.5`, `txt "ann"` |
+| `circle 1.5` (a constructor) | `app "circle" [dec 1.5]` |
+| a variable `X` | a variable `X` |
+
+Bodies are made of these:
+
+| In the program | As data |
+|---|---|
+| `p X Y` | `atom "p" [X, Y]` |
+| `G1, G2` | `both [G1, G2]` |
+| `G1 ; G2` | `either [G1, G2]` |
+| `not G` | `neg G` |
+| `if A then B else C` | `cond A B C` |
+| `X = Y` | `same X Y` |
+| a fact, with no body | `both []` |
+
+This program lowers an age limit in its own rules, and asks who would be an adult then:
+
+```prolog
+module adults.
+accumulate lists, meta.
+type age    string -> int -> o.
+age "ann" 30.
+age "bob" 17.
+type adult  string -> o.
+adult X :- age X A, A >= 18.
+
+type lower  clause -> clause -> o.
+lower R S :-
+    if R = rule "adult" Xs (both [G, atom ">=" [A, num 18]]) Place Why
+    then S = rule "adult" Xs (both [G, atom ">=" [A, num 16]]) Place Why
+    else S = R.
+
+main :-
+    rules_of (adult _) Rs, print_rules Rs,
+    theory_of (adult _) All, map lower All New,
+    findall (N\ prove New (atom "adult" [txt N])) Ns, print Ns, nl,
+    derive New (atom "adult" [txt "bob"]) D, print_derivation D.
+```
+
+It prints:
+
+```
+adult A :- age A B, B >= 18.
+["ann", "bob"]
+adult "bob"                               adults.edoxa:7
+  age "bob" 17                            adults.edoxa:5
+```
+
+- `rules_of (adult _) Rs` gives the clauses of `adult`, and `theory_of (adult _) All` also those of all that it calls. The
+  predicate is written out; `_` is enough for its arguments, since only the name matters.
+- A rule is changed by matching it with a pattern. The program itself does not change: `New` is another list of rules.
+- `prove Rs G` gives the solutions of `G` by the rules `Rs`, and `derive Rs G D` also how each was proved.
+
+`examples/metaprogramming.edoxa` goes further, with a small interpreter. Reference: §14.8.
+
+### Goals that the compiler runs: `check` and `never`
+
+```prolog
+check "text" :- goal.              -- an error of compilation if the goal has no solution
+never "text %s" [X] :- goal.       -- an error for each solution; %s shows X
+```
+
+For example, for the program above:
+
+```prolog
+check "nobody is adult below 18" :- not (adult X, age X A, A < 18).
+```
+
+They need no `accumulate`. The goal may only compute: it cannot print, or read files or the clock. Chapter 8 uses `never` to find
+norms that contradict each other. Reference: §14.9.
+
+### Values of any type
+
+| Goal | Module | |
+|---|---|---|
+| `T = to_tm X`, `from_tm T X` | `meta` | a value as data, in the form above, and back |
+| `to_json X J`, `from_json J X` | `json` | the same for JSON (chapter 14) |
+| `samples N Xs` | `samples` | `N` values of the type of `Xs`, the smallest first, for tests |
+| `random_samples Seed N Xs` | `samples` | larger and odder ones; the same `Seed` gives the same values |
+| `counterexample P X` | `samples` | a value for which `P` fails |
+
+With a check, a property of a program is tried on many values each time it is compiled:
+
+```prolog
+module shapes.
+accumulate lists, json, samples.
+kind shape ::= circle real | box int int | group (list shape).
+
+type survives  shape -> o.
+survives X :- to_json X J, from_json J X.
+
+never "%s is lost in JSON" [X] :- samples 300 Xs, member X Xs, not (survives X).
+
+main :- samples 4 Xs, forall (member X Xs) (survives X, print X, nl).
+```
+
+```
+circle 0.0
+group []
+circle 0.5
+circle (-0.5)
+```
+
+### Macros: what a piece of program stands for
+
+A macro says: where this is written, read that. It is replaced before names and types are looked at.
+
+**A macro for a term** is written with `=`. After `macro` come its name and what follows it, the *pattern*; after `=` comes what it
+stands for, the *body*:
+
+```prolog
+macro all_of [] = true.
+macro all_of [G | Gs] = (G, all_of Gs).
+macro table K V = (list (pair K V)).
+```
+
+It can be used wherever a goal, a term, a type or a whole clause can: `all_of [p X, q X]` is `p X, q X, true`, and
+`type ages  table string int -> o.` declares a predicate of a list of pairs.
+
+**A macro for declarations** has a block, and its use is an item of its own, as a `type` or a clause is:
+
+```prolog
+macro enum Name Cs {
+    kind Name ::= Cs.
+    func Name ## "_text"  Name -> string.
+    Name ## "_text" X = term_to_string X.
+}
+enum light (green | amber | red).
+```
+
+The last line makes
+
+```prolog
+kind light ::= green | amber | red.
+func light_text  light -> string.
+light_text X = term_to_string X.
+```
+
+**Patterns.** Several macros can have one name. The first whose pattern fits is used, as with clauses.
+
+| In a pattern | Fits |
+|---|---|
+| `X` | anything |
+| `X` a second time | the same thing again |
+| `_` | anything, which is not used |
+| `owes`, `10`, `"a"` | this word, number or text |
+| `[]`, `[X \| Xs]` | the empty list; a first element and the rest |
+
+**Repetition** is recursion over a list, as in `all_of`.
+
+**Names and texts.** In a body, `Name ## "_duties"` is one name made of two parts, and `#Name` is the name as a text. With `sale`
+for `Name` they are `sale_duties` and `"sale"`.
+
+**Operators.** If a pattern starts with a variable or a bracket, the word after it is an operator:
+
+```prolog
+macro A unless C = (if C then true else A).
+macro (pr A B) as X = (A = X, B = X).
+```
+
+Then `print X unless X > 5` is a goal. Such an operator binds looser than `=` and `not` and tighter than the comma, and does not
+chain. For another priority write `infix`, `infixl` (chains to the left) or `infixr` (to the right) and a number. The lower the
+number, the tighter it binds: `*` has 400, `+` 500, `=` 700, `not` 900 and the comma 1000.
+
+```prolog
+macro infixl 500 A plus B = A + B.          -- 1 plus 2 plus 3  is  (1 plus 2) plus 3
+macro infixr 960 A so B = (if A then B else true).
+macro A ~> B = pr A B.                      -- of symbols, too
+```
+
+The word is then an operator in the rest of the module, and in the modules that accumulate it. The operators of the language,
+such as `+`, and the words of the blocks, such as `within` and `when`, cannot be declared again.
+
+**Blocks.** A block is a list, and the last argument: `set vowel string { "a". "e". }` is `set vowel string ["a", "e"].`
+With words in the patterns this gives a notation of one's own:
+
+```prolog
+module orders.
+accumulate lists.
+
+macro A unless C = (if C then true else A).
+
+kind duty ::= duty string string int.        -- who, what, within how many days
+
+macro contract Name Parts {
+    type Name ## "_duties"  list duty -> o.
+    Name ## "_duties" (duties Parts).
+}
+macro duties [] = [].
+macro duties [Who owes What within Days | Ps] = [duty #Who #What Days | duties Ps].
+
+contract sale {
+    seller owes delivery within 10.
+    buyer owes payment within 30.
+}
+
+main :-
+    sale_duties Ds,
+    forall (member (duty Who What Days) Ds)
+        (printf "%s: %s, %d days\n" [s Who, s What, i Days] unless Days > 20).
+```
+
+```
+seller: delivery, 10 days
+```
+
+`examples/contracts.edoxa` has a longer version, in which a contract with only one party does not compile.
+
+**Rules to remember**
+
+- A macro is known from its definition on, and in the modules that accumulate its module.
+- An argument of several words is put in parentheses: `all_of [p X]`, but `twice (f X)`.
+- A variable that is only in the body never clashes with those of the program.
+- A phrase starts with a name or a variable: `left 3 steps` can be fitted, `3 steps left` cannot.
+- A macro only rewrites. `N + 1` in a body is computed when the program runs.
+- A predicate is simpler for the reader. A macro is for what a predicate cannot do, such as making declarations.
+
+`edoxac file.edoxa --check --expand` prints what the macros for declarations make, and an error in it names the macro. Reference:
+§14.11.
 
 ## Appendix A. A suggested alternative syntax
 

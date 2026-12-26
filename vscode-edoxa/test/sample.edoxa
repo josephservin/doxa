@@ -19,6 +19,7 @@ double X = X * 1_000_000 + 1.5e-3.
 p' [X | Xs] C :- C ? state, not (state = nil), X \= 'it''s', step' "a ""b"" \n %5.2f%%", D-->X.
 q X :- r X because "%s is so" [X].
 macro unless C G = (if C then true else G).
+macro infixl 500 A plus B = A + B.
 macro party P {
     type P ## "_name"  string -> o.
     P ## "_name" #P.

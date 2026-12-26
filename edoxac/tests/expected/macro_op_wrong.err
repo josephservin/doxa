@@ -1,0 +1,7 @@
+macro_op_wrong.edoxa:2: error: + is an operator of the language already
+macro_op_wrong.edoxa:3: error: the priority of an operator is a number from 1 to 1149
+macro_op_wrong.edoxa:5: error: the operator likes has another priority already: give it at the first macro
+macro_op_wrong.edoxa:6: error: within is a word of agent, system or model blocks already
+macro_op_wrong.edoxa:7: error: expected the name of a macro, or an operator as in macro A unless B = ...
+macro_op_wrong.edoxa:10: error: likes is a macro (macro_op_wrong.edoxa): declare it by another name
+macro_op_wrong.edoxa:11: error: expected ')' but found 'likes'
