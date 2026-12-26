@@ -1169,12 +1169,60 @@ public:
     return true;
   }
 
+  // True if clause C matches constructor Ct unconditionally at input ArgI,
+  // with all other input arguments and Ct's sub-arguments being distinct vars.
+  bool clauseMatchesCtor(const Clause &C, const Pattern &In, size_t ArgI, const Ctor &Ct) {
+    if (ArgI >= C.Head.size() || !C.Head[ArgI]) return false;
+    std::set<std::string> Seen;
+    for (size_t I = 0; I < C.Head.size() && I < In.size(); ++I) {
+      if (!In[I] || I == ArgI) continue;
+      if (!C.Head[I] || C.Head[I]->K != Term::Var) return false;
+      if (C.Head[I]->Name != "_" && !Seen.insert(C.Head[I]->Name).second) return false;
+    }
+    const TermP &T = C.Head[ArgI];
+    if (T->K != Term::Functor || (T->R != Term::RNone && T->R != Term::RCtor)) return false;
+    std::string TName = T->Name;
+    if (auto Dot = TName.rfind('.'); Dot != std::string::npos) TName = TName.substr(Dot + 1);
+    std::string CName = Ct.Name;
+    if (auto Dot = CName.rfind('.'); Dot != std::string::npos) CName = CName.substr(Dot + 1);
+    if (TName != CName || T->Args.size() != Ct.Args.size()) return false;
+    for (const auto &Sub : T->Args) {
+      if (!Sub || Sub->K != Term::Var) return false;
+      if (Sub->Name != "_" && !Seen.insert(Sub->Name).second) return false;
+    }
+    return true;
+  }
+
   bool procALO(Proc *P) {
     if (!P || !P->P || !P->P->Foreign.empty()) return false;
-    for (size_t I = 0; I < P->P->Clauses.size() && I < P->Bodies.size(); ++I) {
-      if (clauseUnconditional(*P->P->Clauses[I], P->In) && goalALO(P->Bodies[I])) {
+    PredDecl &D = *P->P;
+    for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
+      if (clauseUnconditional(*D.Clauses[I], P->In) && goalALO(P->Bodies[I])) {
         return true;
       }
+    }
+    // Exhaustive constructor coverage on any single input argument of a DU kind.
+    for (size_t ArgI = 0; ArgI < P->In.size() && ArgI < D.ArgTypes.size(); ++ArgI) {
+      if (!P->In[ArgI]) continue;
+      TypeP Ty = expandType(D.ArgTypes[ArgI]);
+      if (!Ty || Ty->K != Type::Con) continue;
+      TypeDef *TD = typeDefByName(Ty->Name);
+      if (!TD || TD->K != TypeDef::DU || TD->Ctors.empty()) continue;
+      bool AllCovered = true;
+      for (const auto &Ct : TD->Ctors) {
+        bool Covered = false;
+        for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
+          if (clauseMatchesCtor(*D.Clauses[I], P->In, ArgI, *Ct) && goalALO(P->Bodies[I])) {
+            Covered = true;
+            break;
+          }
+        }
+        if (!Covered) {
+          AllCovered = false;
+          break;
+        }
+      }
+      if (AllCovered) return true;
     }
     return false;
   }

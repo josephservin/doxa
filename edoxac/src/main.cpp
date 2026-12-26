@@ -45,6 +45,8 @@ using namespace llvm;
 
 struct Options {
   std::string Input, Output;
+  std::string Cpu = "generic";
+  std::string Features;
   std::vector<std::string> Includes;
   std::vector<std::string> LinkDirs;
   std::vector<std::string> LinkLibs;
@@ -63,6 +65,8 @@ static void usage() {
           "  -L <dir>       add <dir> to the linker library search path\n"
           "  -l <lib>       link against system/C library <lib>\n"
           "  --link <file>  link an extra C/C++ source, object, or archive file\n"
+          "  -march=native  optimize code generation for the host CPU and SIMD features\n"
+          "  -mcpu=<cpu>    target a specific CPU model (default: generic)\n"
           "  --check        stop after semantic analysis\n"
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
@@ -89,6 +93,17 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.LinkLibs.push_back(A.substr(2));
     } else if (A == "--link" && I + 1 < argc) {
       O.LinkFiles.push_back(argv[++I]);
+    } else if (A == "-march=native") {
+      O.Cpu = sys::getHostCPUName().str();
+      auto Feats = sys::getHostCPUFeatures();
+      std::string FStr;
+      for (const auto &KV : Feats) {
+        if (!FStr.empty()) FStr += ",";
+        FStr += (KV.getValue() ? "+" : "-") + KV.getKey().str();
+      }
+      O.Features = FStr;
+    } else if (A.rfind("-mcpu=", 0) == 0) {
+      O.Cpu = A.substr(6);
     } else if (A == "--emit-llvm") {
       O.EmitLLVM = true;
     } else if (A == "-c") {
@@ -313,7 +328,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   TargetOptions TOpts;
-  std::unique_ptr<TargetMachine> TM(T->createTargetMachine(TT, "generic", "", TOpts, Reloc::PIC_));
+  std::unique_ptr<TargetMachine> TM(T->createTargetMachine(TT, O.Cpu, O.Features, TOpts, Reloc::PIC_));
   if (O.OptLevel == 0) {
     TM->setOptLevel(CodeGenOptLevel::None); // keep the instructions in the order of the source
   }

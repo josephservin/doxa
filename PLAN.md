@@ -217,9 +217,8 @@ The previous version of Edoxa is archived in
     `:show`, `:clear`, `:quit`, and session declarations). Full LLVM ORC JIT
     still needs the global context/builder/module in
     `edoxac/src/codegen/codegen.h` refactored into a per-query object;
-  - compiling for the machine that builds the program (its CPU, as
-    `-march=native`) instead of a generic one: a small gain for programs that
-    are not moved to another machine, behind an option.
+  - *Done (2026-12-25):* `-march=native` and `-mcpu=<cpu>` options in
+    `edoxac/src/main.cpp` (default stays `generic` for portable builds).
 - **Mandra (UAEMéx HPC cluster, https://mandra.uaemex.mx/acerca.html)**
   (planned; to be tested once cluster access is available):
   - **What already works:** portable static Linux binaries (`make dist` with
@@ -227,8 +226,8 @@ The previous version of Edoxa is archived in
     unboxed `int`/`real` native entries, C FFI (`--link`, `-L`, `-l`), and
     inter-node TCP/TLS typed-term messaging (`net`).
   - **To add/test on Mandra:**
-    - `-march=native` option in `edoxac/src/main.cpp` for AVX2/AVX-512 on
-      compute nodes;
+    - *Done (2026-12-25):* `-march=native` (and `-mcpu=<cpu>`) option in
+      `edoxac/src/main.cpp` for AVX2/AVX-512 on compute nodes;
     - thin `mpi` C FFI module (`--link mpi_ext.c -lmpi`) to use OpenMPI/MPICH
       across nodes over the Mellanox interconnect;
     - benchmark GC pause scaling at high core counts (64–128+ workers) to decide
