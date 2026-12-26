@@ -429,6 +429,130 @@ infers and lets one state only what is to be checked; a second standard library
 and a hard break between versions, as D1 and D2 had, so a policy of compatibility
 is due while the version is 0.1; code made from strings, where Edoxa has λ-terms.
 
+### Explanations: the proof of a goal as a term
+
+*Status: design (2026-12-26); nothing is implemented.*
+
+A program can say *that* a goal holds, but not *why*. Where a reason is given today,
+it is written by hand for one theory (`explain` in `atkinson`, `stands_against` and
+`validity_chain` in `kelsen`), and `--trace` shows every attempt, needs `-g` and
+goes to standard error. The aim: any program can ask for the proof of a goal, as
+a term that it can print, search, send or compare.
+
+```prolog
+type liable  string -> o.
+liable X :- damaged X Thing, not (excused X Thing).
+
+main :- explain (liable "ann") P, print_proof P.
+```
+
+```
+liable "ann"                         tort.edoxa:12
+  damaged "ann" "fence"              tort.edoxa:3   (fact)
+  not (excused "ann" "fence")        no proof was found
+```
+
+**What the user sees** (a library module `proofs`, and one form of goal):
+
+```prolog
+kind proof ::=
+      step call place (list proof)   -- a clause, and the proofs of its body
+    | given call                     -- foreign, library or opaque: not looked into
+    | assumed call                   -- a clause added by =>
+    | absent call.                   -- not G: G has no proof
+```
+
+- `explain G P` succeeds once for each solution of `G`, in the same order, and
+  makes the same bindings. `G` must name a predicate: a goal that is only known
+  at run time is an error of compilation at first.
+- `call` holds the name of the predicate and its arguments. `place` is the file and
+  line of the clause.
+- `print_proof P` prints a tree; `proof_leaves P Ls` gives the facts that it rests
+  on; `proof_uses P "liable"` tells if a predicate was used.
+
+**How: a second version of each predicate, made by the compiler.** For a predicate
+`p` that an `explain` reaches there is also `p$why`, with one more argument:
+
+```prolog
+liable$why X P :- damaged$why X Thing P1, not (excused X Thing),
+                  P = step (liable X) "tort.edoxa:12" [P1, absent (excused X Thing)].
+```
+
+This happens before the analysis of modes, so `p$why` is analysed and compiled
+like any predicate, and `p` stays as it is: a program that does not explain
+pays nothing. The alternatives:
+
+- *An interpreter over clauses as terms*: smaller, and needed for programs that
+  reason about their own rules, but slower, and a clause of any type needs a
+  type for "a term of any type", which Edoxa does not have. Later, for that use.
+- *From the tracer*: needs `-g`, and gives the search, not the proof.
+
+**What a body becomes:**
+
+| Goal | In the proof |
+|---|---|
+| a call of a predicate of the program | its own proof |
+| `,` and `&` | the proofs of the parts, in the order of the text |
+| `;`, if-then-else | the proof of the branch taken; for `then`, the condition too |
+| `not G` | `absent G`: a statement about the search, not a proof |
+| `once G` | the proof of `G` |
+| `D => G` | the proof of `G`, in which uses of `D` are `assumed` |
+| `=`, `is`, comparisons | left out; an option shows them |
+| library and foreign predicates | `given`, unless the module asks for more |
+| a call of a closure (`map P L`) | `given` at first |
+| `!`, `?`, `\|`, `+`, `spawn` | `given`: a proof ends at the border of a process |
+
+**Tried by hand (2026-12-26):**
+
+- The step must be made after the body. In the head, the variables that the body
+  binds are not known yet: this is an error if the step contains text.
+- Text is expensive. A chain of 100,000 steps, 100 times, took 0.17 s as it is and 5.5 s
+  with a proof whose steps were formatted as they were made. This is the worst case:
+  the predicate does nothing but add and compare integers. So `call` must keep
+  the arguments as they are, and make text only when it is shown.
+- A predicate that calls itself last no longer does in `p$why`. If the list of
+  proofs is made first, with a hole that the last call fills, it would again.
+
+**Steps**, each useful by itself:
+
+1. `kind proof`, `explain` and `print_proof`, for clauses with calls, `,`, `;`,
+   if-then-else, `not` and `once`; everything else is `given`. Test: for every
+   program in `tests/` that this covers, `explain G _` has the same solutions as `G`,
+   in the same order.
+2. **Reasons in words.** A clause may carry a text, which `print_proof` shows in place
+   of the call. For the law this is the point: the article, not the predicate.
+
+   ```prolog
+   liable X :- damaged X T, not (excused X T)
+       because "Art. 1910: %s damaged %s without an excuse" [X, T].
+   ```
+3. `=>`, closures written at the call, and library modules that opt in
+   (`kelsen` and `agents` first). Compare the result with what `atkinson` and
+   `kelsen` explain by hand, and with the opinions of
+   `case_study/pierson/pierson_post.edoxa`.
+4. **Why not.** `explain_not G R`: for each clause of `G`, the first goal of its body
+   that failed, and why, down to a given depth. Harder than a proof: a goal that
+   fails has no single reason, and the search may not end.
+5. An agent that answers *why?*: a proof in a message, cut at what the receiver
+   knows already.
+
+**To decide:**
+
+- How `call` keeps arguments of any type. (a) A cell of the runtime that prints and
+  compares, but cannot be taken apart: simple, and enough for 1 and 2.
+  (b) Constructors made for each predicate, so that a program can look inside: more
+  useful, but the type of `proof` then depends on the program. Proposal: (a).
+- An argument that is still unbound: shown as it is when the proof is printed, or
+  as it was at that step? Proposal: when it is printed.
+- Size: a proof is as large as the computation. A limit of depth, or `opaque p.`
+  for predicates of no interest? Proposal: `opaque`, and depth only in printing.
+- The name: `atkinson` already has an `explain` (with four arguments), so `explain`
+  must be a form of goal only with two arguments, or be called otherwise, such as
+  `proof_of G P`. Proposal: `proof_of`, if the first proves confusing in step 1.
+- The keyword `because` must stay an ordinary name elsewhere, as `mode` does.
+- `absent` in an open world: an agent that does not know that X is excused has not
+  shown that X is not. The words of `print_proof` must not claim more.
+
 ### Optional determinism declarations, checked by the compiler
 
 *Status: only an idea; nothing is decided or implemented.*
