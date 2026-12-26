@@ -144,6 +144,25 @@ extern "C" int32_t edoxa_term_shown(edoxaTerm **a) {
   return edoxa_unify(a[1], t->tag == T_STR ? t : stringTerm(showTerm(t, false)));
 }
 
+static edoxaTerm *newConst(const char *name, int64_t stamp);
+
+// settled X Y: Y is X with a constant for each unbound variable, so that it can be
+// sent on a channel (lib/proofs.edoxa)
+extern "C" int32_t edoxa_term_settled(edoxaTerm **a) {
+  if (isGround(a[0])) {
+    return edoxa_unify(a[1], a[0]);
+  }
+  VarMap vars;
+  edoxaTerm *t = copyTermWith(a[0], vars);
+  for (size_t i = 0; i < vars.size(); i += 2) {
+    std::string name = "_" + std::to_string(i / 2 + 1);
+    if (!edoxa_unify(vars[i + 1], newConst(name.c_str(), 0))) {
+      return 0;
+    }
+  }
+  return edoxa_unify(a[1], t);
+}
+
 // call_name C: the predicate of a goal in a proof (lib/proofs.edoxa)
 extern "C" int32_t edoxa_call_name(edoxaTerm **a) {
   edoxaTerm *t = deref(a[0]);

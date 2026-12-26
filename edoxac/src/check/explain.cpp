@@ -61,7 +61,7 @@ struct Explainer {
   PredDecl *Explain = nullptr; // the predicate that is replaced
   PredDecl *Append = nullptr, *Parts = nullptr;
   Ctor *Step = nullptr, *Fact = nullptr, *Given = nullptr, *Absent = nullptr, *Reason = nullptr,
-       *Assumed = nullptr, *Nil = nullptr, *Cons = nullptr;
+       *Assumed = nullptr, *Known = nullptr, *Nil = nullptr, *Cons = nullptr;
   TypeDef *CallKind = nullptr;
   std::map<PredDecl *, PredDecl *> Why; // p -> p$why
   std::map<PredDecl *, PredDecl *> Of;  // and back
@@ -74,7 +74,7 @@ struct Explainer {
   PredDecl *Current = nullptr; // whose clause it is
   std::map<const Clause *, std::pair<Scope, bool>> Made;
   // explain_not
-  PredDecl *ExplainNot = nullptr, *ExplainNotTo = nullptr;
+  PredDecl *ExplainNot = nullptr, *ExplainNotTo = nullptr, *CallOf = nullptr;
   PredDecl *Dive = nullptr, *Gather = nullptr, *SomeOf = nullptr, *Furthest = nullptr;
   std::map<std::string, Ctor *> Refusals; // the constructors of refusal and attempt
   std::map<PredDecl *, std::pair<PredDecl *, PredDecl *>> Nots; // p -> p$not, p$try
@@ -1099,10 +1099,10 @@ struct Explainer {
 
   // ---- explain G P -----------------------------------------------------------
 
-  bool isForm(const PredDecl *P) const { return P && (P == Explain || P == ExplainNot || P == ExplainNotTo); }
+  bool isForm(const PredDecl *P) const { return P && (P == Explain || P == ExplainNot || P == ExplainNotTo || P == CallOf); }
 
   void error(const PredDecl *P, const std::string &File, int Line) {
-    LogErrorAt(File, Line, std::string(P == Explain ? "explain G P" : P == ExplainNot ? "explain_not G R" : "explain_not_to N G R") +
+    LogErrorAt(File, Line, std::string(P == Explain ? "explain G P" : P == ExplainNot ? "explain_not G R" : P == CallOf ? "call_of G C" : "explain_not_to N G R") +
                                ": G must be a call of a predicate, as in explain (liable X) P");
   }
 
@@ -1140,6 +1140,10 @@ struct Explainer {
     if (!Call || Call->K != Goal::Call || isForm(Call->Pred)) {
       error(G->Pred, File, G->Line);
       return G;
+    }
+    if (G->Pred == CallOf) { // the goal is not proved
+      Before.push_back(unify(P, reflect(Call), G->Line));
+      return conj(std::move(Before), G->Line);
     }
     if (G->Pred != Explain) {
       GoalP Fails = Goal::make(Goal::Not, G->Line);
@@ -1200,6 +1204,7 @@ struct Explainer {
     Parts = Pred("parts", 2);
     ExplainNot = Pred("explain_not", 2);
     ExplainNotTo = Pred("explain_not_to", 3);
+    CallOf = Pred("call_of", 2);
     Dive = Pred("dive", 2);
     Gather = Pred("gather", 2);
     SomeOf = Pred("some_of", 2);
@@ -1211,7 +1216,7 @@ struct Explainer {
     }
     CallKind = Lib->findType("call", 0);
     for (auto &C : Lib->findType("proof", 0)->Ctors) {
-      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : C->Name == "assumed" ? Assumed : Absent) = C.get();
+      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : C->Name == "assumed" ? Assumed : C->Name == "known" ? Known : Absent) = C.get();
     }
     for (auto &C : typeDefByName("list")->Ctors) {
       (C->Name == "nil" ? Nil : Cons) = C.get();

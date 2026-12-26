@@ -18,6 +18,7 @@ kind piece  type.
 -- given Goal:             proved, but not looked into: the library, C, processes,
 --                         closures out of a term, pi
 -- assumed Goal Place Proofs: proved by a clause of D, in D => G at Place
+-- known Goal Pieces:   left out by cut_proof (module why): the reader knows it
 -- absent Goal:            the search found no proof of Goal. This is what not (Goal)
 --                         says, not that Goal is false
 -- reason Pieces Proof:    a step or a fact of a clause that ends in
@@ -26,6 +27,7 @@ kind proof ::= step call string (list proof)
              | fact call string
              | given call
              | assumed call string (list proof)
+             | known call (list piece)
              | absent call
              | reason (list piece) proof.
 
@@ -34,9 +36,15 @@ kind proof ::= step call string (list proof)
 -- replaces the goal: there are no clauses.)
 type explain  o -> proof -> o.
 
+-- call_of G C: C is the goal G as it stands in a proof. G, written out, is not proved
+type call_of  o -> call -> o.
+
 extern runtime {
     -- the name of the predicate
     func call_name  call -> string = "edoxa_call_name".
+    -- the proof with a constant for each unbound variable, so that it can be sent
+    func settled    proof -> proof = "edoxa_term_settled".
+    func settled_refusal  refusal -> refusal = "edoxa_term_settled".
     func shown      piece -> string = "edoxa_term_shown".
     -- the first N solutions, in the order found
     type first_solutions (in, in, out) det  int -> (A -> o) -> list A -> o = "edoxa_first_solutions".
@@ -114,6 +122,7 @@ proof_lines (fact C Pl) In Ls Rest :- step_lines (term_to_string C) (fact C Pl) 
 proof_lines (assumed C Pl Ps) In [L | Ls] Rest :-
     L = proof_line (In ^ term_to_string C) (Pl ^ "  (assumed)"), all_lines Ps (In ^ "  ") Ls Rest.
 proof_lines (reason Ts P) In Ls Rest :- step_lines (reason_text Ts) P In Ls Rest.
+proof_lines (known C Ts) In [L | Rest] Rest :- L = proof_line (In ^ (if Ts = [] then term_to_string C else reason_text Ts)) "(known)".
 proof_lines (given C) In [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) "(not looked into)".
 proof_lines (absent C) In [L | Rest] Rest :-
     L = proof_line (In ^ "not (" ^ term_to_string C ^ ")") "no proof was found".
@@ -170,6 +179,7 @@ leaves (step C Pl Ps) Ls Rest :- if Ps = [] then Ls = [step C Pl [] | Rest] else
 leaves (assumed C Pl Ps) Ls Rest :- if Ps = [] then Ls = [assumed C Pl [] | Rest] else all_leaves Ps Ls Rest.
 leaves (reason Ts P) Ls Rest :- leaves P Ls1 Rest, (if P = step _ _ [_ | _] then Ls = Ls1 else Ls = [reason Ts P | Rest]).
 leaves (fact C Pl) [fact C Pl | Rest] Rest.
+leaves (known C Ts) [known C Ts | Rest] Rest.
 leaves (given C) [given C | Rest] Rest.
 leaves (absent C) [absent C | Rest] Rest.
 
@@ -183,6 +193,7 @@ proof_uses (step C _ Ps) N :- if call_name C = N then true else proofs_use Ps N.
 proof_uses (assumed C _ Ps) N :- if call_name C = N then true else proofs_use Ps N.
 proof_uses (fact C _) N :- call_name C = N.
 proof_uses (reason _ P) N :- proof_uses P N.
+proof_uses (known C _) N :- call_name C = N.
 proof_uses (given C) N :- call_name C = N.
 
 type proofs_use  list proof -> string -> o.

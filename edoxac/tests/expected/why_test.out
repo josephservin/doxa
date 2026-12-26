@@ -1,0 +1,68 @@
+cem: liable_is "ann"
+Art. 1910: ann damaged the fence without an excuse  why_test.edoxa:11
+  the police report 12/3                  why_test.edoxa:6  (fact)
+  not (excused "ann" "fence")             no proof was found
+
+cem: pays_is "ann"
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  (known)
+  not (insured "ann" "liability")         no proof was found
+
+dan: pays_is "ann"
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  why_test.edoxa:11
+    the police report 12/3                why_test.edoxa:6  (fact)
+    not (excused "ann" "fence")           no proof was found
+  not (insured "ann" "liability")         no proof was found
+
+dan: trial_is "ann"
+trial "ann"                               why_test.edoxa:17
+  guilty "ann"                            why_test.edoxa:15
+    seen "ann"                            why_test.edoxa:17  (assumed)
+    Art. 1910: ann damaged the fence without an excuse  (known)
+
+dan: trial_is "ann"
+trial "ann"                               why_test.edoxa:17
+  guilty "ann"                            why_test.edoxa:15
+    seen "ann"                            why_test.edoxa:17  (assumed)
+    Art. 1910: ann damaged the fence without an excuse  (known)
+
+dan: liable_is "bob"
+not: Art. 1910: bob damaged the car without an excuse  why_test.edoxa:11
+  not (excused "bob" "car")               (fails, for it holds:)
+    excused "bob" "car"                   why_test.edoxa:8  (fact)
+
+dan: hidden_is "ann"
+hidden "ann"                              why_test.edoxa:19
+  the police report 12/3                  (known)
+  not (excused "ann" '_1')                no proof was found
+
+dan: other
+no answer
+
+eve: pays_is "ann"
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  (known)
+  not (insured "ann" "liability")         no proof was found
+
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  why_test.edoxa:11
+    the police report 12/3                why_test.edoxa:6  (fact)
+    not (excused "ann" "fence")           no proof was found
+  not (insured "ann" "liability")         no proof was found
+
+sure [belief rain 1.0] rain               why_test.edoxa:45
+  certain [belief rain 1.0] rain 1.0      why_test.edoxa:47
+    cert [belief rain 1.0] rain 1.0       (not looked into)
+
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  why_test.edoxa:11
+    the police report 12/3                (known)
+    not (excused "ann" "fence")           no proof was found
+  not (insured "ann" "liability")         no proof was found
+
+pays "ann"                                why_test.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  why_test.edoxa:11
+    the police report 12/3                (known)
+    not (excused "ann" "fence")           no proof was found
+  not (insured "ann" "liability")         no proof was found

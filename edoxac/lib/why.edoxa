@@ -1,0 +1,154 @@
+-- why: an agent that answers why?, with the proof as a message, cut at what the
+-- receiver knows already.
+--
+--   serve_why Answers Inbox      answer the questions of the inbox
+--   Inbox ! why "bob" Q Reply    bob asks Q; the answer comes on Reply
+--
+-- Answers Q A says how a question of the program is answered:
+--
+--   kind question ::= liable_is string.
+--   type answers  question -> answer -> o.
+--   answers (liable_is X) (since P)     :- explain (liable X) P.
+--   answers (liable_is X) (since_not R) :- explain_not (liable X) R.
+--
+-- What is told to somebody is remembered, and left out of the next answer to it.
+module why.
+accumulate proofs.
+
+-- since P: it holds, by the proof P. since_not R: it does not. no_answer: Answers fails
+kind answer ::= since proof | since_not refusal | no_answer.
+
+-- why From Q Reply:           From asks Q
+-- why_in_full From Q Reply:   the same, with nothing left out
+-- tell_why From P Reply:      give From the proof P, made elsewhere, such as in the
+--                             handler of an agent, which knows its own state
+-- already_knows From Cs:      From knows the goals Cs (see call_of)
+kind why_msg Q ::= why string Q (channel answer)
+                 | why_in_full string Q (channel answer)
+                 | tell_why string proof (channel answer)
+                 | already_knows string (list call).
+
+-- what is known by whom
+kind hearer ::= hearer string (list call).
+
+type serve_why  (Q -> answer -> o) -> channel (why_msg Q) -> o.
+type why_loop   (Q -> answer -> o) -> channel (why_msg Q) -> list hearer -> o.
+serve_why Answers Inbox :- spawn (why_loop Answers Inbox []).
+why_loop Answers Inbox Hs :-
+    Inbox ? M,
+    ( M = why From Q Reply, answer_to Answers Q A, tell A From Hs B Hs1, Reply ! B
+    ; M = why_in_full From Q Reply, answer_to Answers Q A, tell A From Hs _ Hs1, in_full A B, Reply ! B
+    ; M = tell_why From P Reply, tell (since P) From Hs B Hs1, Reply ! B
+    ; M = already_knows From Cs, hearer_knows From Hs Ds, join_calls Cs Ds Es, set_hearer From Es Hs Hs1 ),
+    why_loop Answers Inbox Hs1.
+
+type answer_to  (Q -> answer -> o) -> Q -> answer -> o.
+answer_to Answers Q A :- if Answers Q B then A = B else A = no_answer.
+
+-- tell A From Hs B Hs1: B is the answer A for From, by what it knows in Hs
+type tell     answer -> string -> list hearer -> answer -> list hearer -> o.
+type in_full  answer -> answer -> o.
+tell (since P0) From Hs (since Q) Hs1 :-
+    P = settled P0, hearer_knows From Hs Cs, cut_proof Cs P Q,
+    proof_goals P Ds, join_calls Ds Cs Es, set_hearer From Es Hs Hs1.
+tell (since_not R) _ Hs (since_not (settled_refusal R)) Hs.
+tell no_answer _ Hs no_answer Hs.
+in_full (since P) (since (settled P)).
+in_full (since_not R) (since_not (settled_refusal R)).
+in_full no_answer no_answer.
+
+type hearer_knows  string -> list hearer -> list call -> o.
+hearer_knows _ [] [].
+hearer_knows N [hearer M Cs | Hs] Ds :- if N = M then Ds = Cs else hearer_knows N Hs Ds.
+type set_hearer  string -> list call -> list hearer -> list hearer -> o.
+set_hearer N Cs [] [hearer N Cs].
+set_hearer N Cs [hearer M Ds | Hs] Gs :-
+    if N = M then Gs = [hearer N Cs | Hs] else (set_hearer N Cs Hs Hs1, Gs = [hearer M Ds | Hs1]).
+type join_calls  list call -> list call -> list call -> o.
+join_calls [] Ds Ds.
+join_calls [C | Cs] Ds Es :- if is_known C Ds then join_calls Cs Ds Es else join_calls Cs [C | Ds] Es.
+
+-- ---------------------------------------------------------------------------
+-- Cutting a proof, without a server
+
+-- is_known C Cs: C matches one of Cs, whose variables stand for anything. Nothing
+-- is bound
+type is_known  call -> list call -> o.
+is_known C [D | Ds] :- if not (C = D) then is_known C Ds else true.
+
+-- cut_proof Cs P Q: Q is P with known for each step below the first whose goal is among
+-- Cs. The goal of P itself stays: who asks why it holds knows that it does.
+-- What an assumption proves, and what was not found, stay too
+type cut_proof   list call -> proof -> proof -> o.
+type cut_proofs  list call -> list proof -> list proof -> o.
+cut_proof Cs (step C Pl Ps) (step C Pl Qs) :- cut_proofs Cs Ps Qs.
+cut_proof Cs (assumed C Pl Ps) (assumed C Pl Qs) :- cut_proofs Cs Ps Qs.
+cut_proof Cs (reason Ts P) (reason Ts Q) :- cut_proof Cs P Q.
+cut_proof _ (fact C Pl) (fact C Pl).
+cut_proof _ (given C) (given C).
+cut_proof _ (absent C) (absent C).
+cut_proof _ (known C Ts) (known C Ts).
+cut_proofs _ [] [].
+cut_proofs Cs [P | Ps] [Q | Qs] :-
+    (if (states P C Ts, is_known C Cs) then Q = known C Ts else cut_proof Cs P Q), cut_proofs Cs Ps Qs.
+
+-- states P C Ts: P is a proof of C, in the words Ts
+type states  proof -> call -> list piece -> o.
+states (step C _ _) C [].
+states (fact C _) C [].
+states (given C) C [].
+states (reason Ts P) C Ts :- states P C _.
+
+-- proof_goals P Cs: the goals that P proves, without those that rest on an assumption
+-- of =>, which hold only under it
+type proof_goals  proof -> list call -> o.
+type goals_of     proof -> list call -> list call -> int -> o.   -- the last: 1 if it assumes
+type goals_in     list proof -> list call -> list call -> int -> o.
+proof_goals P Cs :- goals_of P Cs [] _.
+goals_of (step C _ Ps) Cs Rest N :- goals_in Ps Ds Rest N, (if N = 0 then Cs = [C | Ds] else Cs = Ds).
+goals_of (assumed _ _ Ps) Cs Rest 1 :- goals_in Ps Cs Rest _.
+goals_of (reason _ P) Cs Rest N :- goals_of P Cs Rest N.
+goals_of (fact C _) [C | Rest] Rest 0.
+goals_of (given C) [C | Rest] Rest 0.
+goals_of (absent _) Cs Cs 0.
+goals_of (known C _) [C | Rest] Rest 0.
+goals_in [] Cs Cs 0.
+goals_in [P | Ps] Cs Rest N :- goals_of P Cs Ds N1, goals_in Ps Ds Rest N2, N = max N1 N2.
+
+-- ---------------------------------------------------------------------------
+-- To another program
+
+-- account Goal Note Parts: a proof in words. Goals can be sent only within a
+-- program; an account also over the network (send_term, module net) or to a file
+kind account ::= account string string (list account).
+type proof_account   proof -> account -> o.
+type proof_accounts  list proof -> list account -> o.
+proof_account P (account (goal_text P) (proof_note P) As) :- below P Ps, proof_accounts Ps As.
+proof_accounts [] [].
+proof_accounts [P | Ps] [A | As] :- proof_account P A, proof_accounts Ps As.
+
+type below  proof -> list proof -> o.
+below P Ps :- if parts P Qs then Ps = Qs else Ps = [].
+func goal_text  proof -> string.
+goal_text (step C _ _) = term_to_string C.
+goal_text (fact C _) = term_to_string C.
+goal_text (assumed C _ _) = term_to_string C.
+goal_text (given C) = term_to_string C.
+goal_text (absent C) = "not (" ^ term_to_string C ^ ")".
+goal_text (reason Ts _) = reason_text Ts.
+goal_text (known C Ts) = (if Ts = [] then term_to_string C else reason_text Ts).
+func proof_note  proof -> string.
+proof_note (step _ Pl _) = Pl.
+proof_note (fact _ Pl) = Pl ^ "  (fact)".
+proof_note (assumed _ Pl _) = Pl ^ "  (assumed)".
+proof_note (given _) = "(not looked into)".
+proof_note (absent _) = "no proof was found".
+proof_note (reason _ P) = proof_note P.
+proof_note (known _ _) = "(known)".
+
+type print_account    account -> o.
+type print_accounts   list account -> string -> o.
+print_account A :- print_accounts [A] "".
+print_accounts [] _.
+print_accounts [account G N As | Bs] In :-
+    print (proof_line (In ^ G) N), print_accounts As (In ^ "  "), print_accounts Bs In.

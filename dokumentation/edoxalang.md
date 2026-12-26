@@ -451,6 +451,7 @@ Modules a program gets without writing `accumulate`:
 | `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
 | `conversation` | only when written: `accumulate conversation.` (a model of what agents know, from the messages they received; chapter 11; it accumulates `agents`, `ihl` and `lists`) |
+| `proofs`, `why` | only when written (why a goal holds or fails, and an agent that answers *why?*; reference §14.7) |
 | `processes` | only when written: `accumulate processes.` (watching and cancelling processes, time limits, buffered channels; chapter 12) |
 | `net` | only when written: `accumulate net.` (TCP connections; chapter 13) |
 | `maps`, `arrays`, `json`, `dates` | only when written (chapter 14) |

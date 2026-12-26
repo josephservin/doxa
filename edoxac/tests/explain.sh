@@ -23,7 +23,7 @@ for f in tests/*.edoxa examples/*.edoxa; do
   case $(basename "$f" .edoxa) in tls | ffi | memory) continue ;; esac
   echo "$f --explain-main"
   # its proofs say what is not looked into
-  case $f in tests/explain_*test.edoxa | tests/because_test.edoxa) ;; *) echo "$f --explain-main=all" ;; esac
+  case $f in tests/explain_*test.edoxa | tests/because_test.edoxa | tests/why_test.edoxa) ;; *) echo "$f --explain-main=all" ;; esac
 done | xargs -P "${JOBS:-4}" -n 2 sh -c 'sh tests/explain.sh one "$1" "$2" > "$0/$(basename "$1")$2.log" 2>&1' "$OUT"
 cat "$OUT"/*.log
 echo "$(cat "$OUT"/*.log | grep -c '^ok ') passed, $(cat "$OUT"/*.log | grep -c '^FAIL ') failed"

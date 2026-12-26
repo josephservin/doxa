@@ -56,7 +56,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
 | Planning in `kelsen` and `schedules`: `choose`, `choose_after`; actions that take time, several teams, planning again, breaking off an action (`choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`) | done 2026-12-23 (`edoxac/tests/planner_test.edoxa`, `schedules_test.edoxa`: compared with all plans on random problems) |
-| `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | steps 1 to 4 done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
+| `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`, `why.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
 | Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
@@ -270,8 +270,8 @@ is due while the version is 0.1; code made from strings, where Edoxa has λ-term
 
 ### Explanations: the proof of a goal as a term
 
-*Status: steps 1 to 4 are done (2026-12-26): `edoxac/src/check/explain.cpp`,
-`edoxac/lib/proofs.edoxa`, reference §14.7. Step 5 is a design.*
+*Status: all five steps are done (2026-12-26): `edoxac/src/check/explain.cpp`,
+`edoxac/lib/proofs.edoxa`, `edoxac/lib/why.edoxa`, reference §14.7.*
 
 A program can say *that* a goal holds, but not *why*. Where a reason is given today,
 it is written by hand for one theory (`explain` in `atkinson`, `stands_against` and
@@ -390,8 +390,12 @@ larger stack, so the hole for the last call was not needed.
    (up to 5) is one. That `not G` fails is explained by a proof of `G`. The compiler
    makes `p$try`, with a clause for each of `p`, and finds how far a body gets by
    running it again. Not yet: what fails inside a closure, and `forall`.
-5. An agent that answers *why?*: a proof in a message, cut at what the receiver
-   knows already.
+5. **An agent that answers *why?*** *Done* (module `why`): a proof in a message, cut at
+   what the receiver knows already, which is what it was told before and what it says
+   that it knows. A proof is sent with a constant for each variable without a
+   value, since a message must be ground; to another program goes an `account`, in words.
+   Not yet: explanations of failure are not cut; an item `why` in the agent block; and
+   what was told is not forgotten when the state of the agent changes.
 
 **To decide** (step 1 follows the proposals, but has no `opaque` yet; the name
 stayed `explain`, since predicates are told apart by their number of arguments):

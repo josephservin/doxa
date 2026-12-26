@@ -1,0 +1,66 @@
+-- An agent that answers why?, and leaves out what it has told already
+module why_test.
+accumulate lists, why, net.
+
+type damaged, excused, insured  string -> string -> o.
+damaged "ann" "fence" because "the police report 12/3".
+damaged "bob" "car".
+excused "bob" "car".
+insured "ann" "house".
+type liable, pays, minor, guilty, seen  string -> o.
+liable X :- damaged X T, not (excused X T)
+    because "Art. 1910: %s damaged the %s without an excuse" [X, T].
+pays X :- liable X, not (insured X "liability").
+minor _ :- fail.
+guilty X :- seen X, liable X.
+type trial  string -> o.
+trial X :- seen X => guilty X.
+type hidden  string -> o.
+hidden X :- damaged X _, not (excused X _).
+
+kind question ::= liable_is string | pays_is string | trial_is string | hidden_is string | other.
+type answers  question -> answer -> o.
+answers (liable_is X) (since P)     :- explain (liable X) P.
+answers (liable_is X) (since_not R) :- explain_not (liable X) R.
+answers (pays_is X) (since P)       :- explain (pays X) P.
+answers (trial_is X) (since P)      :- explain (trial X) P.
+answers (hidden_is X) (since P)     :- explain (hidden X) P.
+
+type show  answer -> o.
+show (since P) :- print_proof P.
+show (since_not R) :- print_refusal R.
+show no_answer :- print "no answer\n".
+
+type ask  channel (why_msg question) -> string -> question -> o.
+ask C Who Q :- nu r\ (C ! why Who Q r, r ? A), print (Who ^ ": "), print Q, nl, show A, nl.
+
+-- an agent whose handler explains its own state
+kind fact ::= wet | rain.
+kind msg ::= why_go (channel (why_msg question)) (channel answer).
+agent guard : fact receives msg {
+    believe rain.
+    on(why_go(Teller, Reply), K, K) :- world(K, W), explain(sure(W, rain)) P, Teller ! tell_why("ann", P, Reply).
+}
+type sure  list (belief fact) -> fact -> o.
+sure W F :- certain W F C, C > 0.5.
+type certain  list (belief fact) -> fact -> real -> o.
+certain W F C :- cert W F C.
+
+main :-
+    nu c\ (serve_why answers c,
+        ask c "cem" (liable_is "ann"),
+        ask c "cem" (pays_is "ann"),            -- cem knows that ann is liable, and why
+        ask c "dan" (pays_is "ann"),            -- dan does not
+        ask c "dan" (trial_is "ann"),
+        ask c "dan" (trial_is "ann"),           -- what was assumed is told again
+        ask c "dan" (liable_is "bob"),
+        ask c "dan" (hidden_is "ann"),          -- with a variable that has no value
+        ask c "dan" other,
+        call_of (liable "ann") L, c ! already_knows "eve" [L],
+        ask c "eve" (pays_is "ann"),
+        nu r\ (c ! why_in_full "eve" (pays_is "ann") r, r ? A), show A, nl,
+        nu g\ nu r2\ (guard K, serve_agent guard_handle K g, g ! why_go c r2, r2 ? B), show B, nl),
+    -- without a server; a variable stands for anything
+    explain (pays "ann") P, call_of (damaged _ _) D, cut_proof [D] P Q, print_proof Q, nl,
+    -- to another program
+    proof_account Q Acc, encode_term Acc Text, decode_term Text Acc1, print_account Acc1.

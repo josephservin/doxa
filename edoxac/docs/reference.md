@@ -1340,7 +1340,8 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
 | `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
-| `proofs` | the proof of a goal as a term, to print or search (§14.7) |
+| `proofs` | the proof of a goal, or why it fails, as a term, to print or search (§14.7) |
+| `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
@@ -1804,6 +1805,7 @@ kind proof ::= step call string (list proof)   -- goal, "file:line" of the claus
              | fact call string                -- a clause without a body
              | given call                      -- not looked into
              | assumed call string (list proof) -- by a clause of D, in D => G at that line
+             | known call (list piece)         -- left out by cut_proof: the reader knows it
              | absent call                     -- not G: no proof of G was found
              | reason (list piece) proof.      -- a clause with because
 ```
@@ -1908,6 +1910,45 @@ kind attempt ::= attempt string (list piece) refusal   -- "file:line" of the cla
   again, and it takes longer than `G` itself, the more so the deeper it goes.
 - That a goal fails says that the program has no proof of it, not that it is false.
 - What a closure does is not looked into: `every P L` fails at `call P X`.
+
+**Answering *why?*** The module `why` serves questions on a channel. The program says
+which questions there are and how each is answered:
+
+```prolog
+accumulate why.
+kind question ::= liable_is string | pays_is string.
+type answers  question -> answer -> o.
+answers (liable_is X) (since P)     :- explain (liable X) P.
+answers (liable_is X) (since_not R) :- explain_not (liable X) R.
+answers (pays_is X) (since P)       :- explain (pays X) P.
+
+... serve_why answers c, c ! why "cem" (pays_is "ann") Reply, Reply ? since P, print_proof P ...
+```
+
+What somebody has been told is remembered by name, and a later answer leaves it out. Once cem
+has asked about `liable_is "ann"`, `pays_is "ann"` is answered with:
+
+```
+pays "ann"                                tort.edoxa:13
+  Art. 1910: ann damaged the fence without an excuse  (known)
+  not (insured "ann" "liability")         no proof was found
+```
+
+| Message, predicate | |
+|---|---|
+| `why From Q Reply` | the answer: `since P`, `since_not R`, or `no_answer` if `answers` fails |
+| `why_in_full From Q Reply` | the same, with nothing left out |
+| `tell_why From P Reply` | cut the proof `P` for `From`; for the handler of an agent, which explains its own state |
+| `already_knows From Cs` | `From` knows the goals `Cs` |
+| `call_of G C` | `C` is the goal `G`, written out, as it stands in a proof; `G` is not proved |
+| `cut_proof Cs P Q` | without a server: `Q` is `P` with `known` for each step whose goal matches one of `Cs`, where a variable stands for anything |
+| `proof_goals P Cs` | the goals that `P` proves, without those that rest on an assumption |
+| `proof_account P A`, `print_account A` | a proof in words (`account Goal Note Parts`), which `send_term` can send to another program, as it cannot a goal |
+| `settled P`, `settled_refusal R` | with a constant (`'_1'`) for each variable without a value: a message must have none. The server does this |
+
+- The goal that was asked about is never cut, nor are assumptions and `absent`.
+- The server does not know if the state it once explained has changed: use `why_in_full` then.
+- What is told about a goal that fails (`since_not`) is neither cut nor remembered.
 
 A program pays only for what it explains: the compiler makes a second version of the
 predicates that an `explain` reaches, and the others stay as they are. A proof is as
