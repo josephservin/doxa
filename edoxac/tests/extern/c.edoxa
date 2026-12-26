@@ -1,0 +1,39 @@
+-- An extern block over a C library: tests/extern/shapes.h, and math.h
+module c.
+accumulate lists.
+
+extern c "shapes.h", "math.h" link "m" source "shapes.c" {
+    kind shape = "shape *".
+    func shape_new              string -> real -> real -> shape.
+    type shape_free             shape -> o.
+    func shape_area             shape -> real.
+    func shape_class            shape -> int.
+    func width                  shape -> real  = "$1->w".
+    func shape_name             shape -> string.
+    type split (in, out, out)   shape -> int -> real -> o  = "SHAPES_OK == shape_split".
+    type is_class               int -> shape -> o  = "0 != shape_is".
+    func version                int  = "SHAPES_VERSION".
+    func hypot                  real -> real -> real.
+    func low_byte               int -> int.
+    func call                   int -> int.
+    func next                   int -> int = "$1 + 1".
+    type quiet                  int -> o  = "(void)call".
+}
+
+type show shape -> o.
+show S :- ( split S W P -> printf "%s: %d + %g\n" [s(shape_name S), i(W), r(P)] ; print "too large", nl ).
+
+main :-
+    S = shape_new "door" 2.0 3.25,
+    show S,
+    printf "area %g width %g class %d version %d\n" [r(shape_area S), r(width S), i(shape_class S), i(version)],
+    ( is_class 0 S -> print "small" ; print "not small" ), nl,
+    ( shape_new "bad" (0.0 - 1.0) 1.0 = _ -> print "made" ; print "NULL is failure" ), nl,
+    N = shape_new "" 100.0 100.0,
+    ( shape_name N = _ -> print "named" ; print "no name" ), nl,
+    ( split N _ _ -> print "split" ; print "not split" ), nl,
+    printf "%g %d %d %d\n" [r(hypot 3.0 4.0), i(low_byte 255), i(call 41), i(next 9)],
+    quiet 1,
+    map (x\ y\ y = low_byte x) [1, 2] L, print L, nl,
+    shape_free S, shape_free N,
+    X = low_byte 256, print X, nl.

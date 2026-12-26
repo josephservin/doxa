@@ -61,6 +61,7 @@ struct TypeDef {
   TypeP EquivTo;
   bool Exported = false;
   bool CtorsExported = false; // false for abstract exports
+  std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string File;
   int Line = 0;
   std::string qualified() const { return Module.empty() ? Name : Module + "." + Name; }
@@ -195,6 +196,8 @@ struct PredDecl {
   //   int32_t f(in..., out...)  an int in is int64_t, a real double, any
   //   other edoxaTerm *; an out is a pointer to one of them. 1 = success.
   bool ForeignNative = false;
+  int Extern = -1;      // declared in this extern block of its module
+  std::string CCode;    // ... and stands for this C or C++ code
   bool IsLambda = false;
   bool FuncValue = false; // a lifted abstraction that is a function
   bool Dynamic = false; // clauses may be assumed with =>
@@ -237,6 +240,13 @@ struct Module {
     int Line = 0;
   };
   std::vector<ModeDecl> ModeDecls;
+  // extern c "sqlite3.h" link "sqlite3" { ... }  (see extern/extern.h)
+  struct ExternBlock {
+    bool C = true; // extern c; false: extern cpp
+    std::vector<std::string> Headers, Libs, Sources;
+    int Line = 0;
+  };
+  std::vector<ExternBlock> Externs;
   bool IsLibrary = false;
 
   TypeDef *findType(const std::string &Name, size_t Arity) const;

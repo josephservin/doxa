@@ -1,0 +1,6 @@
+-- a real passed as an int
+module lossy.
+extern c "stdlib.h" {
+    func labs real -> int.
+}
+main :- true.

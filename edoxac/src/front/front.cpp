@@ -7,6 +7,7 @@
 //   type  append  list A -> list A -> list A -> o.
 //   typeabbrev  name  string.
 //   foreign "edoxa_int_add" + : int -> int -> int.
+//   extern c "math.h" link "m" { func hypot  real -> real -> real. }
 //   append nil L L.
 //   append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
 //   agent livingston : fact receives command uses case { ... }
@@ -1016,6 +1017,178 @@ public:
         error(Line, "foreign native " + N + ": expected a predicate or a function");
       }
       P->ForeignNative = true;
+    }
+  }
+
+  // ---- extern blocks ---------------------------------------------------------
+  //   extern c|cpp "header", ... [link "library", ...] [source "file", ...] {
+  //     kind db = "sqlite3 *".
+  //     func hypot real -> real -> real.              calls hypot
+  //     func length counter -> int = "$1->length()".  $1, $2, ...: the arguments
+  //     type db_open (in, out) string -> db -> o = "SQLITE_OK == sqlite3_open".
+  //   }
+
+  bool strings(std::vector<std::string> &Out, const char *What) {
+    for (;;) {
+      if (R.cur().Kind != tok_string) {
+        error(R.cur().Line, std::string("extern: expected ") + What + " as a string, found '" + R.cur().Text + "'");
+        return false;
+      }
+      Out.push_back(R.cur().Text);
+      R.advance();
+      if (!R.isPunct(",")) {
+        return true;
+      }
+      R.advance();
+    }
+  }
+
+  // (in, out, ...)
+  bool externModes(std::vector<Mode> &Modes) {
+    R.advance();
+    while (!R.isPunct(")")) {
+      if (!R.isName("in") && !R.isName("out")) {
+        error(R.cur().Line, "expected in or out, found '" + R.cur().Text + "'");
+        return false;
+      }
+      Mode Md;
+      Md.In = R.isName("in");
+      Modes.push_back(Md);
+      R.advance();
+      if (R.isPunct(",")) {
+        R.advance();
+      }
+    }
+    R.advance();
+    return true;
+  }
+
+  void externItem(int Block) {
+    int Line = R.cur().Line;
+    std::string K = R.cur().Text, Code;
+    if (R.cur().Kind != tok_name || (K != "kind" && K != "type" && K != "func")) {
+      error(Line, "an extern block contains kind, type and func declarations, not '" + K + "'");
+      R.skipToEnd();
+      return;
+    }
+    R.advance();
+    bool HasCode = R.takeDefinition(Code);
+    if (K == "kind") {
+      std::vector<std::string> Ns = names();
+      if (!HasCode || Ns.size() != 1) {
+        error(Line, "a kind in an extern block needs its C type: kind name = \"type *\".");
+        R.skipToEnd();
+        return;
+      }
+      if (!end()) {
+        return;
+      }
+      if (M->findType(Ns[0], 0)) {
+        error(Line, "kind " + Ns[0] + " is declared twice");
+        return;
+      }
+      auto T = std::make_unique<TypeDef>();
+      T->Name = Ns[0];
+      T->Module = M->Name;
+      T->K = TypeDef::Abstract;
+      T->Exported = true;
+      T->CType = Code;
+      T->File = File;
+      T->Line = Line;
+      M->Types.push_back(std::move(T));
+      return;
+    }
+    std::vector<std::string> Ns = names();
+    if (Ns.empty()) {
+      R.skipToEnd();
+      return;
+    }
+    if (HasCode && Ns.size() > 1) {
+      error(Line, "C code can be given for one name at a time");
+    }
+    std::vector<Mode> Modes;
+    Det D = Det::Semidet;
+    bool HasModes = R.isPunct("(") && R.peek(1).Kind == tok_name && (R.peek(1).Text == "in" || R.peek(1).Text == "out") &&
+                    R.peek(2).Kind == tok_punct && (R.peek(2).Text == "," || R.peek(2).Text == ")");
+    if (HasModes) {
+      if (!externModes(Modes)) {
+        R.skipToEnd();
+        return;
+      }
+      if (K == "func") {
+        error(Line, "the modes of function " + Ns[0] + " are known: only predicates (type) state them");
+      }
+      if (R.isName("det") || R.isName("semidet")) {
+        parseDet(R.cur().Text, D);
+        R.advance();
+      }
+    }
+    TermP TT = rest();
+    if (!TT || !end()) {
+      return;
+    }
+    for (auto &N : Ns) {
+      std::map<std::string, int> Vars;
+      TypeP Ty = parseType(TT, Vars);
+      if (!Ty) {
+        error(Line, "bad type " + TT->str());
+        return;
+      }
+      if ((K == "type") != (Ty->K == Type::Pred)) {
+        error(Line, K == "type" ? "the type of " + N + " must end in o; declare a function with 'func'"
+                                : "the type of function " + N + " ends in o: declare a predicate with 'type' instead");
+        return;
+      }
+      if (Ty->K == Type::Pred && !HasModes) {
+        Modes.assign(Ty->Args.size(), Mode{true, nullptr});
+      } else if (Ty->K != Type::Pred) {
+        if (Ty->K != Type::Func) {
+          Ty = Type::func({Ty});
+        }
+        // a pointer may be NULL, which is failure
+        const TypeP &Res = Ty->Args.back();
+        D = Res->K == Type::Con && (Res->Name == "int" || Res->Name == "real") ? Det::Det : Det::Semidet;
+      }
+      std::string Sym = "edoxa_x_" + M->Name + "_" + std::to_string(M->Preds.size());
+      PredDecl *P = addPred(N, Ty, Line, Sym, Modes, D, Ty->K == Type::Pred);
+      if (P) {
+        P->Extern = Block;
+        P->CCode = HasCode ? Code : N;
+      }
+    }
+  }
+
+  void externBlock(int Line) {
+    Module::ExternBlock B;
+    B.Line = Line;
+    B.C = R.cur().Text == "c";
+    R.advance();
+    bool Ok = strings(B.Headers, "a header");
+    while (Ok && (R.isName("link") || R.isName("source"))) {
+      bool Link = R.isName("link");
+      R.advance();
+      Ok = strings(Link ? B.Libs : B.Sources, Link ? "a library" : "a source file");
+    }
+    if (Ok && !R.isPunct("{")) {
+      error(R.cur().Line, "extern: expected link, source or '{', found '" + R.cur().Text + "'");
+      Ok = false;
+    }
+    if (!Ok) {
+      R.skipToEnd();
+      return;
+    }
+    R.advance();
+    M->Externs.push_back(B);
+    while (!R.isPunct("}") && !R.atEnd()) {
+      externItem((int)M->Externs.size() - 1);
+    }
+    if (R.atEnd()) {
+      error(Line, "the extern block that begins here has no '}'");
+      return;
+    }
+    R.advance();
+    if (R.cur().Kind == tok_end) {
+      R.advance();
     }
   }
 
@@ -2175,6 +2348,12 @@ public:
       if (K == "foreign") {
         R.advance();
         foreignDecl(Line);
+        return;
+      }
+      if (K == "extern" && (R.peek(1).Text == "c" || R.peek(1).Text == "cpp") && R.peek(1).Kind == tok_name &&
+          R.peek(2).Kind == tok_string) {
+        R.advance();
+        externBlock(Line);
         return;
       }
       // mode name (in, out, ...) det.   (mode(X) :- ... stays a clause)

@@ -409,3 +409,16 @@ TermP Reader::readClause() {
   advance();
   return T;
 }
+
+bool Reader::takeDefinition(std::string &Text) {
+  size_t E = Pos;
+  while (Toks[E].Kind != tok_end && Toks[E].Kind != tok_eof) {
+    ++E;
+  }
+  if (E < Pos + 2 || Toks[E - 1].Kind != tok_string || Toks[E - 2].Kind != tok_name || Toks[E - 2].Text != "=") {
+    return false;
+  }
+  Text = Toks[E - 1].Text;
+  Toks.erase(Toks.begin() + E - 2, Toks.begin() + E);
+  return true;
+}

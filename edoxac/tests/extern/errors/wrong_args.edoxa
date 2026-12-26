@@ -1,0 +1,6 @@
+-- the wrong number of arguments
+module wrong_args.
+extern c "stdlib.h" {
+    func labs int -> int -> int.
+}
+main :- true.

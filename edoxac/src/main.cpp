@@ -9,6 +9,7 @@
 // language needs: names, types, modes and determinism.
 #include "check/check.h"
 #include "codegen/codegen.h"
+#include "extern/extern.h"
 #include "front/front.h"
 #include "logger/logger.h"
 
@@ -26,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -166,6 +168,12 @@ static Toolchain findToolchain(const char *Argv0) {
   return {Bin + "/libedoxart.a", Prefix + "/lib"};
 }
 
+// Where edoxart.h and edoxa_extern.h are
+static std::string runtimeHeaders(const Toolchain &T) {
+  std::string Source = dirOf(T.Runtime) + "/../runtime";
+  return exists(Source + "/edoxart.h") ? Source : dirOf(T.Runtime) + "/../include/edoxa";
+}
+
 // The command in the environment variable Env, if it is set; else the one that
 // was used to build edoxac, if what it names is still there (it may be another
 // computer, or edoxac came in a package); else the one in PATH
@@ -303,6 +311,12 @@ int main(int argc, char **argv) {
       !flattenProgram(Prog) || !inferProgram(Prog)) {
     return 1;
   }
+  ExternGlue Glue;
+  if (!externGlue(Prog, Glue)) {
+    return 1;
+  }
+  O.LinkFiles.insert(O.LinkFiles.end(), Glue.Files.begin(), Glue.Files.end());
+  O.LinkLibs.insert(O.LinkLibs.end(), Glue.Libs.begin(), Glue.Libs.end());
   if (O.Dump) {
     dump(Prog);
   }
@@ -380,18 +394,43 @@ int main(int argc, char **argv) {
     }
     PM.run(*TheModule);
   }
+  std::string Cxx = commandOr("EDOXA_CXX", EDOXAC_CXX, "c++") +
+                    // the macOS version of the object; elsewhere the linker may be gcc, which has no -target
+                    (TT.isOSDarwin() ? " -target " + quote(TT.str()) : std::string());
+  std::string GlueObj;
+  if (!Glue.Text.empty()) {
+    GlueObj = O.Output + ".extern.o";
+    std::string Src = O.Output + ".extern.cpp";
+    {
+      std::ofstream F(Src);
+      F << Glue.Text;
+      if (!F.flush()) {
+        fprintf(stderr, "edoxac: cannot write %s\n", Src.c_str());
+        return 1;
+      }
+    }
+    std::string Compile = Cxx + " -std=c++20 -O2 -c " + quote(Src) + " -o " + quote(GlueObj) + " -I" +
+                          quote(runtimeHeaders(Tools));
+    for (auto *Dirs : {&Glue.IncludeDirs, &O.Includes}) {
+      for (auto &D : *Dirs) {
+        Compile += " -I" + quote(D);
+      }
+    }
+    int St = std::system(Compile.c_str());
+    std::remove(Src.c_str());
+    if (St != 0) {
+      fprintf(stderr, "edoxac: an extern block does not agree with its C or C++ code (see above)\n");
+      std::remove(Obj.c_str());
+      return 1;
+    }
+  }
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = commandOr("EDOXA_CXX", EDOXAC_CXX, "c++") +
-                     // the macOS version of the object; elsewhere the linker may be gcc, which has no -target
-                     (TT.isOSDarwin() ? " -target " + quote(TT.str()) : std::string()) + " " + quote(Obj);
+  std::string Link = Cxx + " " + quote(Obj) + (GlueObj.empty() ? "" : " " + quote(GlueObj));
   if (!O.LinkFiles.empty()) {
     // Allow C/C++ foreign files to #include <edoxart.h> directly.
-    std::string IncDir = dirOf(Tools.Runtime) + "/../runtime";
-    if (!exists(IncDir + "/edoxart.h")) {
-      IncDir = dirOf(Tools.Runtime) + "/../include/edoxa";
-    }
+    std::string IncDir = runtimeHeaders(Tools);
     if (exists(IncDir + "/edoxart.h")) {
       Link += " -I" + quote(IncDir);
     }
@@ -426,6 +465,9 @@ int main(int argc, char **argv) {
     }
   }
   std::remove(Obj.c_str());
+  if (!GlueObj.empty()) {
+    std::remove(GlueObj.c_str());
+  }
   if (O.Run) {
     std::string Cmd = quote(O.Output.find('/') == std::string::npos ? "./" + O.Output : O.Output);
     for (auto &A : O.ProgramArgs) {

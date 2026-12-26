@@ -1,0 +1,6 @@
+-- a status that is not compared
+module status.
+extern c "stdio.h" {
+    type puts string -> o.
+}
+main :- true.

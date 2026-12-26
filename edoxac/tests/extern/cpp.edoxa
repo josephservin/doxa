@@ -1,0 +1,25 @@
+-- An extern block over a C++ class: tests/extern/counter.hpp
+module cpp.
+
+extern cpp "counter.hpp" {
+    kind counter = "demo::Counter *".
+    func new_counter   string -> counter         = "new demo::Counter".
+    type free_counter  counter -> o              = "delete".
+    type add           counter -> int -> o       = "$1->add($2)".
+    func value         counter -> int            = "$1->value()".
+    func label         counter -> string         = "$1->label()".
+    type over          counter -> int -> o       = "$1->over($2)".
+    func twice         string -> string          = "demo::twice".
+    func bytes         string -> int             = "$1.size()".
+    func width         real -> int               = "demo::width".
+    func largest       int -> int -> int         = "std::max<int64_t>".
+}
+
+main :-
+    C = new_counter "votes",
+    add C 3, add C 4,
+    printf "%s %d %s %d\n" [s(label C), i(value C), s(twice "ab"), i(bytes "a\0b")],
+    ( over C 5 -> print "over" ; print "under" ), nl,
+    printf "%d %d\n" [i(width 1.5), i(largest 3 9)],
+    add C (0 - 1),
+    free_counter C.

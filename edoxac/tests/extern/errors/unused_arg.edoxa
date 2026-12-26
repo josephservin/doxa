@@ -1,0 +1,6 @@
+-- an argument that the code forgets
+module unused_arg.
+extern c "stdlib.h" {
+    func two int -> int -> int = "labs($1)".
+}
+main :- true.

@@ -100,6 +100,7 @@ EDOXA_FN edoxa_std_gt(edoxaTerm **a) { return compareTerms(a[0], a[1]) > 0; }
 EDOXA_FN edoxa_std_le(edoxaTerm **a) { return compareTerms(a[0], a[1]) <= 0; }
 EDOXA_FN edoxa_std_ge(edoxaTerm **a) { return compareTerms(a[0], a[1]) >= 0; }
 EDOXA_FN edoxa_error(edoxaTerm **a) { edoxa_fatal(STR(a[0])); }
+extern "C" void edoxa_extern_error(const char *msg) { edoxa_fatal(msg); }
 
 // ---------------------------------------------------------------------------
 // int

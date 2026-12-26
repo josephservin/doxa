@@ -1,0 +1,6 @@
+-- a kind without its C type
+module no_ctype.
+extern c "stdlib.h" {
+    kind k.
+}
+main :- true.

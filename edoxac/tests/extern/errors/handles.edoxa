@@ -1,0 +1,10 @@
+-- two kinds of pointer mixed up
+module handles.
+extern c "stdio.h" {
+    kind file = "FILE *".
+    kind div = "div_t *".
+    type close file -> o = "0 == fclose".
+}
+type f div -> o.
+f D :- close D.
+main :- true.

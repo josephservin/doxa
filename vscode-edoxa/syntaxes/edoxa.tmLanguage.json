@@ -222,6 +222,89 @@
           "comment": "type p, q  person -> o.   func f  int -> int."
         },
         {
+          "comment": "extern c \"header.h\" link \"library\" { kind k = \"T *\". func f int -> int = \"code\". }",
+          "begin": "^\\s*(extern)\\s+(cpp|c)(?=\\s*\")",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "2": {
+              "name": "storage.modifier.language.edoxa"
+            }
+          },
+          "end": "(?<=\\})",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.edoxa"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.edoxa"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#strings"
+                },
+                {
+                  "match": "(?<![A-Za-z0-9_'])(kind)\\s+([a-z][A-Za-z0-9_']*)",
+                  "captures": {
+                    "1": {
+                      "name": "keyword.other.declaration.edoxa"
+                    },
+                    "2": {
+                      "name": "entity.name.type.edoxa"
+                    }
+                  }
+                },
+                {
+                  "match": "(?<![A-Za-z0-9_'])(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*)",
+                  "captures": {
+                    "1": {
+                      "name": "keyword.other.declaration.edoxa"
+                    },
+                    "2": {
+                      "name": "entity.name.function.edoxa"
+                    }
+                  }
+                },
+                {
+                  "name": "storage.modifier.mode.edoxa",
+                  "match": "(?<![A-Za-z0-9_'])(?:semidet|det|out|in)(?![A-Za-z0-9_'])"
+                },
+                {
+                  "name": "keyword.operator.definition.edoxa",
+                  "match": "="
+                },
+                {
+                  "include": "#type-expression"
+                },
+                {
+                  "include": "#punctuation"
+                }
+              ]
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#strings"
+            },
+            {
+              "name": "keyword.other.declaration.edoxa",
+              "match": "(?<![A-Za-z0-9_'])(?:source|link)(?![A-Za-z0-9_'])"
+            }
+          ]
+        },
+        {
           "begin": "^\\s*(typeabbrev)\\s+([a-z][A-Za-z0-9_']*)",
           "beginCaptures": {
             "1": {

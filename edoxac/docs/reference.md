@@ -143,7 +143,7 @@ of the file follows it. Elsewhere `.` is part of a symbol, as in `1.5`.
 **Reserved words.**
 
 - Everywhere:
-  - `module accumulate import kind type func typeabbrev foreign`
+  - `module accumulate import kind type func typeabbrev foreign extern`
   - `pi sigma nu not forall once if then else is true fail`
   - `spawn bang tau stop`
   - `some check`
@@ -190,6 +190,7 @@ that type-checks (§15).
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
 | `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "edoxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
+| `extern c "header.h" link "lib" { … }` | C or C++ code, called without a wrapper (below) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
 | `mode p (modes) det.` | a promise, checked by the compiler (§13.2) | `mode lookup (in, out) semidet.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
@@ -228,6 +229,63 @@ machine numbers it calls `sym_n`, so no term is made for them; elsewhere
 (higher-order calls, `-g`) it calls `sym`. `size`, `substring`, `string_index`,
 `string_index_from` and `byte_at` are native: a loop over the bytes of a string
 takes a few nanoseconds a byte.
+
+### C and C++: extern blocks
+
+An `extern` block names a header and says which types its functions have in Edoxa.
+Nothing has to be written in C, and `edoxac` needs no options for it:
+
+```prolog
+extern c "sqlite3.h" link "sqlite3" {
+    kind db   = "sqlite3 *".
+    kind stmt = "sqlite3_stmt *".
+    type open (in, out)         string -> db -> o          = "SQLITE_OK == sqlite3_open".
+    type prepare (in, in, out)  db -> string -> stmt -> o  = "SQLITE_OK == sqlite3_prepare_v2($1, $2, -1, $3, nullptr)".
+    type row                    stmt -> o                  = "SQLITE_ROW == sqlite3_step".
+    func sqlite3_column_int     stmt -> int -> int.
+    func text                   stmt -> int -> string      = "sqlite3_column_text".
+}
+```
+
+After `extern` comes `c` or `cpp`, one or more headers, and optionally
+`link "library"` (a name for `-l`, or a path that contains `/`) and
+`source "file.c"`, a file to compile with the program. Paths are relative to
+the module. The items are:
+
+- `kind k = "T *".` A pointer of C, as a kind of its own: a `db` where a `stmt` is
+  expected is a type error.
+- `func f T1 -> … -> T.` A function with a result.
+- `type p T1 -> … -> o.` A predicate. The C code must give `bool` or nothing. A
+  status is compared (`"SQLITE_OK == f"`), a result that does not matter is ignored
+  (`"(void)f"`). `(in, out)` marks results that C returns through a pointer.
+  A predicate is `semidet`, unless `det` follows the modes.
+
+The text after `=` is the C or C++ code. Without it, the C name is the name in
+Edoxa. The code is applied to the arguments, or, if it contains `$1`, `$2`, …, is an
+expression in which they stand for them. So a method is `"$1->add($2)"`, a
+constructor `"new demo::Counter"`, a destructor `"delete"`, a field
+`"$1->width"`, and a constant `"M_PI"`.
+
+| Edoxa | C and C++ |
+|---|---|
+| `int` | any integer or enum type; a value that does not fit is an error, never cut |
+| `real` | `float`, `double` |
+| `string` | `const char *`, `std::string`; `$1.data()` and `$1.size()` in an expression |
+| a kind with a C type | that pointer |
+
+- `NULL`, as a string or a pointer, is failure.
+- An exception of C++ is an error of the program, with its message.
+- A string passed to C is valid only during the call: C code that keeps it must
+  copy it.
+- Edoxa does not know when a pointer has been freed, and does not free it.
+
+The C++ compiler that links the program checks every declaration against the
+header, and reports a mistake at its line in the `.edoxa` file; `edoxac --check`
+does not run it. It must accept C++20. `-I` also adds folders for headers.
+
+Not possible yet: functions with a variable number of arguments, structures
+passed by value (give an expression with their fields), and callbacks from C to
+Edoxa. For those, and to work with terms, there is `foreign`.
 
 ### Built-in types
 

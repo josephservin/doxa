@@ -65,6 +65,7 @@ test: all
 	sh tests/run.sh
 	sh tests/cli.sh
 	sh tests/ffi.sh
+	sh tests/extern.sh
 	sh tests/ecosystem.sh
 
 test-cli: all

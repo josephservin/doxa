@@ -160,6 +160,11 @@ int64_t edoxa_assumed(const char *pred, edoxaTerm **args, int32_t n, int32_t ind
 
 /* errors */
 void edoxa_det_failed(const char *proc);
+/* an error of the Edoxa program, found by C code: does not return */
+#ifdef __cplusplus
+[[noreturn]]
+#endif
+void edoxa_extern_error(const char *msg);
 
 /* program entry: runs the first solution of main in the main process */
 int edoxa_main(int argc, char **argv, edoxaDirect main_proc);

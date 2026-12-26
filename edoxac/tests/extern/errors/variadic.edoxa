@@ -1,0 +1,6 @@
+-- a variadic function
+module variadic.
+extern c "stdio.h" {
+    type show string -> int -> o = "(void)printf".
+}
+main :- true.

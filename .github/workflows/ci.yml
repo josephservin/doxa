@@ -16,7 +16,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang llvm-dev libzstd-dev openssl perl curl python3 nodejs
+            build-essential clang llvm-dev libzstd-dev libsqlite3-dev openssl perl curl python3 nodejs
 
       - name: Build edoxac, runtime, and edoxa CLI
         run: make -C edoxac all
@@ -25,6 +25,7 @@ jobs:
         run: |
           sh edoxac/tests/cli.sh
           sh edoxac/tests/ffi.sh
+          sh edoxac/tests/extern.sh
 
       - name: Run compiler and standard library suite
         run: sh edoxac/tests/run.sh

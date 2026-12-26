@@ -1,0 +1,6 @@
+-- an argument that does not exist
+module placeholder.
+extern c "stdlib.h" {
+    func labs int -> int = "labs($2)".
+}
+main :- true.

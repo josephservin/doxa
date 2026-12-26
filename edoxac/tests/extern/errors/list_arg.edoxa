@@ -1,0 +1,6 @@
+-- a type without a C type
+module list_arg.
+extern c "stdlib.h" {
+    func labs list int -> int.
+}
+main :- true.

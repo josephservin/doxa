@@ -53,6 +53,8 @@ public:
   // Parse a term at the given priority, without requiring an end token
   TermP parseTerm(int MaxPrec);
   void skipToEnd();
+  // If the current declaration ends in '= "text"', remove that and give the text
+  bool takeDefinition(std::string &Text);
   // Does the current declaration (up to its end token) contain the name N?
   bool declHas(const char *N) const {
     for (size_t I = Pos; I < Toks.size() && Toks[I].Kind != tok_end && Toks[I].Kind != tok_eof; ++I) {

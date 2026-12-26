@@ -1,0 +1,5 @@
+-- a block without its end
+module not_closed.
+extern c "stdlib.h" {
+    func labs int -> int.
+main :- true.

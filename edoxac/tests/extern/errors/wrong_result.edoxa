@@ -1,0 +1,6 @@
+-- an int function declared as a string
+module wrong_result.
+extern c "stdlib.h" {
+    func labs int -> string.
+}
+main :- true.

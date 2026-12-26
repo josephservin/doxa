@@ -72,6 +72,10 @@ const SCOPES = [
   ['at X Y', '@now', 'constant.other.nominal.edoxa'],
   ['within 100', 'after', 'keyword.control.process.edoxa'],
   ['foreign', 'semidet', 'storage.modifier.mode.edoxa'],
+  ['extern c', 'extern', 'keyword.other.declaration.edoxa'],
+  ['extern c', 'link', 'keyword.other.declaration.edoxa'],
+  ['type opened', 'opened', 'entity.name.function.edoxa'],
+  ['type opened', 'out', 'storage.modifier.mode.edoxa'],
   ['| other', 'other', 'entity.name.function.constructor.edoxa'],
   ['s -->', '-->', 'keyword.operator.definition.edoxa']
 ];

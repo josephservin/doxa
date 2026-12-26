@@ -149,6 +149,34 @@ const grammar = {
             ['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'], inc('type-expression')),
           comment: 'type p, q  person -> o.   func f  int -> int.'
         },
+        {
+          comment: 'extern c "header.h" link "library" { kind k = "T *". func f int -> int = "code". }',
+          begin: '^\\s*(extern)\\s+(cpp|c)(?=\\s*")',
+          beginCaptures: caps(['keyword.other.declaration.edoxa', 'storage.modifier.language.edoxa']),
+          end: '(?<=\\})',
+          patterns: [
+            {
+              begin: '\\{', beginCaptures: { 0: { name: 'punctuation.section.block.begin.edoxa' } },
+              end: '\\}', endCaptures: { 0: { name: 'punctuation.section.block.end.edoxa' } },
+              patterns: [
+                ...inc('comments', 'strings'),
+                {
+                  match: `${BEFORE}(kind)\\s+(${NAME})`,
+                  captures: caps(['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'])
+                },
+                {
+                  match: `${BEFORE}(type|func)\\s+(${NAMES})`,
+                  captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'])
+                },
+                { name: 'storage.modifier.mode.edoxa', match: words('in out det semidet'.split(' ')) },
+                { name: 'keyword.operator.definition.edoxa', match: '=' },
+                ...inc('type-expression', 'punctuation')
+              ]
+            },
+            ...inc('comments', 'strings'),
+            { name: 'keyword.other.declaration.edoxa', match: words(['link', 'source']) }
+          ]
+        },
         declaration(`^\\s*(typeabbrev)\\s+(${NAME})`, ['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'],
           inc('type-expression')),
         {

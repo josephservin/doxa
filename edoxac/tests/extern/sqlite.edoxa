@@ -1,0 +1,29 @@
+-- SQLite without any C: compare lib/sqlite.edoxa and lib/sqlite_ext.c
+module sqlite.
+
+extern c "sqlite3.h" link "sqlite3" {
+    kind db   = "sqlite3 *".
+    kind stmt = "sqlite3_stmt *".
+    type open (in, out)         string -> db -> o            = "SQLITE_OK == sqlite3_open".
+    type close                  db -> o                      = "SQLITE_OK == sqlite3_close".
+    type exec                   db -> string -> o            = "SQLITE_OK == sqlite3_exec($1, $2, nullptr, nullptr, nullptr)".
+    type prepare (in, in, out)  db -> string -> stmt -> o    = "SQLITE_OK == sqlite3_prepare_v2($1, $2, -1, $3, nullptr)".
+    type bind                   stmt -> int -> string -> o   = "SQLITE_OK == sqlite3_bind_text($1, $2, $3, -1, SQLITE_TRANSIENT)".
+    type row                    stmt -> o                    = "SQLITE_ROW == sqlite3_step".
+    func text                   stmt -> int -> string        = "sqlite3_column_text".
+    func number                 stmt -> int -> int           = "sqlite3_column_int64".
+    type finalize               stmt -> o                    = "SQLITE_OK == sqlite3_finalize".
+}
+
+type rows stmt -> o.
+rows S :- ( row S -> printf "%s %d\n" [s(text S 0), i(number S 1)], rows S ; true ).
+
+main :-
+    open ":memory:" D,
+    exec D "create table t (name text, n int); insert into t values ('ann', 3), ('bob', 5), ('cat', 9)",
+    prepare D "select name, n from t where name <> ? order by n" S,
+    bind S 1 "bob",
+    rows S,
+    finalize S,
+    ( exec D "not sql" -> true ; print "bad sql fails", nl ),
+    close D.

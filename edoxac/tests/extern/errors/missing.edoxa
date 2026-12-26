@@ -1,0 +1,6 @@
+-- no such function in the header
+module missing.
+extern c "stdlib.h" {
+    func no_such_function int -> int.
+}
+main :- true.

@@ -94,7 +94,7 @@ end             ::= '.' ( whitespace | comment | eof )
 
 ### Reserved Keywords
 
-- **Module and Type Declarations:** `module`, `accumulate`, `import`, `kind`, `type`, `func`, `typeabbrev`, `foreign`.
+- **Module and Type Declarations:** `module`, `accumulate`, `import`, `kind`, `type`, `func`, `typeabbrev`, `foreign`, `extern`.
 - **Logic & Quantifiers:** `pi`, `sigma`, `nu`, `not`, `forall`, `once`, `if`, `then`, `else`, `is`, `true`, `fail`.
 - **Processes (π-calculus):** `spawn`, `bang`, `tau`, `stop`.
 - **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `worth`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
@@ -118,6 +118,7 @@ item        ::= 'module' name '.'
             |   'typeabbrev' name { tyvar } typeexpr '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'
             |   'mode' name '(' modes ')' det '.'
+            |   externblock
             |   agentblock
             |   systemblock
             |   modelblock
@@ -127,6 +128,13 @@ kindexpr    ::= 'type'
             |   'type' '->' kindexpr
 
 alt         ::= const { typeatom }
+
+externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
+                { 'link' string { ',' string } | 'source' string { ',' string } }
+                '{' { externitem } '}' [ '.' ]
+externitem  ::= 'kind' name '=' string '.'
+            |   'func' const { ',' const } typeexpr [ '=' string ] '.'
+            |   'type' const { ',' const } [ '(' modes ')' [ 'det' | 'semidet' ] ] typeexpr [ '=' string ] '.'
 
 modes       ::= mode { ',' mode }
 mode        ::= 'in' | 'out'
@@ -160,6 +168,7 @@ before (see the reference, §13.2).
 | `func F T1 -> ... -> Tn.` | Declares an evaluated function defined by equations | `func square int -> int.` |
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
 | `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "edoxa_int_add" + : int -> int -> int.` |
+| `extern c "header.h" link "lib" { ... }` | Calls C or C++ functions without a wrapper (reference, §4) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
 | `mode P (M1, ..., Mn) D.` | States a mode and its determinism, checked by the compiler | `mode lookup (in, out) semidet.` |
 
 ### Constructor Definitions (BNF Style)
