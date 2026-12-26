@@ -1869,6 +1869,46 @@ kind proof ::= step call string (list proof)   -- goal, "file:line" of the claus
 | `reason_text Pieces` | the text of a `reason` |
 | `proof_uses P Name` | the predicate `Name` proves a part of it |
 
+**Why not.** `explain_not G R` succeeds if `G` has no solution, and `R` says why:
+
+```prolog
+explain_not (liable "bob") R, print_refusal R
+```
+
+```
+liable "bob"                              (not proved)
+  not (excused "bob" "car")               tort.edoxa:9  (fails, for it holds:)
+    excused "bob" "car"                   tort.edoxa:8  (fact)
+```
+
+For each clause that matches a goal, `R` has the first goal of the body that cannot be proved,
+with the values that the goals before it gave: once for each way to prove those (up to
+5, then `others`). A goal that calls a predicate of the program is explained in turn; for
+`not G`, the proof of `G` is the reason. A clause with `because` shows its text after `not:`.
+
+```prolog
+kind refusal ::= unproved call (list attempt)  -- why each clause that matches does not prove it
+               | fails call                    -- a comparison, an equation, the library, C, a closure
+               | refuted call (list proof)     -- not G, but G has these proofs
+               | contrary (list proof)         -- the same in a clause of the library
+               | deeper call                   -- below the depth asked for
+               | untold.                       -- a helper of the library fails
+kind attempt ::= attempt string (list piece) refusal   -- "file:line" of the clause, its reason
+               | others.
+```
+
+| Predicate | |
+|---|---|
+| `explain_not G R` | why `G` fails, down to 5 goals below `G`; fails if `G` has a solution |
+| `explain_not_to N G R` | the same, down to `N` goals |
+| `print_refusal R`, `refusal_to_string R` | as an indented text |
+
+- `G` is written out, as for `explain`, and `kelsen` and `agents` are looked into likewise.
+- The search for the reason proves goals of `G` again: what they print or write happens
+  again, and it takes longer than `G` itself, the more so the deeper it goes.
+- That a goal fails says that the program has no proof of it, not that it is false.
+- What a closure does is not looked into: `every P L` fails at `call P X`.
+
 A program pays only for what it explains: the compiler makes a second version of the
 predicates that an `explain` reaches, and the others stay as they are. A proof is as
 large as the computation. In the worst case, a recursion that only counts, making

@@ -1,0 +1,54 @@
+- valid
+  * not: the norm custom is valid
+    - validity_chain
+      * not: custom derives its validity from a basic norm: _23
+        - untold
+
+- complies
+  * not: no norm stands against court doing find_for_plaintiff
+    + by doing find_for_plaintiff, court would bring about what the norm occupancy forbids
+      + a prohibition of a state
+        + the norm occupancy forbids lit ownership 1.0 to court
+          + the norm occupancy prevails for court: no norm above it defeats it
+            + the norm occupancy applies to court
+              + the norm occupancy is valid
+                + occupancy derives its validity from a basic norm: ["constitution", "occupancy"]
+              + lit possession (-1.0) is known to hold
+                + possession has the certainty -1.0, and -1.0 is asked for
+      + the forbidden is the case
+        + lit ownership 1.0 is known to hold
+          + ownership has the certainty 1.0, and 1.0 is asked for
+
+- applicable
+  * not: the norm good_faith applies to court
+    - true_in
+      * not: lit malice (-1.0) is known to hold
+        - known
+          * not: malice has the certainty 1.0, and -1.0 is asked for
+            - fails: 1.0 =< (-1.0)
+
+- strictly_precedes
+  * not: custom precedes occupancy, and not the other way round
+    - precedes
+      * not: custom precedes occupancy, or is the same
+        - untold
+      * not: custom precedes occupancy, or is the same
+        - untold
+
+- allowed
+    - but it holds: unlawful
+    + unlawful
+
+- is_permitted
+  * not: to_be (lit ownership 1.0) is permitted to court: no norm of the order forbids it
+    + to_be (lit ownership 1.0) is forbidden to court
+      + the norms ["occupancy"] forbid it
+
+- complies
+  * not: no norm stands against court doing appeal
+    - has_action
+      * not: appeal is an action of the agent
+        - untold
+
+not: the norm custom is valid             kelsen.edoxa:72
+  not: custom derives its validity from a basic norm: _23  kelsen.edoxa:78

@@ -1,0 +1,52 @@
+-- Why a norm does not hold, or an action does not comply: explain_not with kelsen
+module explain_not_norms_test.
+accumulate kelsen, proofs.
+
+kind fact ::= possession | ownership | malice.
+
+agent court : fact {
+    believe malice, not possession.
+    unknown ownership.
+    action find_for_plaintiff post ownership.
+    action find_for_defendant post not ownership.
+}
+
+func order  lorder fact.
+order = lorder(
+    [ norm("occupancy", "roman", [], obliged, to_be(lit(ownership, -1.0)), lit(possession, -1.0), 0),
+      norm("good_faith", "roman", [], forbidden, to_do("lie"), lit(malice, -1.0), 0),
+      norm("custom", "custom", [], obliged, to_be(lit(ownership, 1.0)), lit(malice, 1.0), 0) ],
+    [pr("occupancy", "custom")],
+    [pr("constitution", "occupancy"), pr("constitution", "good_faith")],
+    [pr("constitution", "state")]).
+
+type show  refusal -> o.
+show R :- tree "" "" R, nl.
+-- without the places, which change with the library
+type tree  string -> string -> refusal -> o.
+tree In Said (unproved C As) :-
+    (if Said = "" then print (In ^ "- " ^ call_name C) else print (In ^ "- " ^ Said)), nl,
+    forall (member (attempt _ Ts R) As) ((if Ts = [] then S = "" else (S = "not: " ^ reason_text Ts, print (In ^ "  * " ^ S), nl)), tree (In ^ "    ") "" R).
+tree In _ (fails C) :- print (In ^ "- fails: " ^ term_to_string C), nl.
+tree In _ (contrary Ps) :- forall (member P Ps) (proof (In ^ "+ ") P).
+tree In _ (refuted C Ps) :- print (In ^ "- but it holds: " ^ call_name C), nl, forall (member P Ps) (proof (In ^ "+ ") P).
+tree In _ (deeper C) :- print (In ^ "- deeper: " ^ call_name C), nl.
+tree In _ untold :- print (In ^ "- untold"), nl.
+type proof  string -> proof -> o.
+proof In (reason Ts P) :- print (In ^ reason_text Ts), nl, parts P Ps, forall (member Q Ps) (proof ("  " ^ In) Q).
+proof In (step C _ _) :- print (In ^ call_name C), nl.
+
+type allowed  string -> o.
+allowed A :- court K, not (unlawful K A).
+type unlawful  agent fact -> string -> o.
+unlawful K A :- world K W, has_action K A Act, stands_against order _ "court" W A Act.
+
+main :-
+    court K, world K W,
+    explain_not (valid order "custom") R1, show R1,
+    explain_not (complies order K "find_for_plaintiff") R2, show R2,
+    explain_not (applicable order "court" W (norm "good_faith" S T M G C I)) R3, show R3,
+    explain_not (strictly_precedes order "custom" "occupancy") R4, show R4,
+    explain_not (allowed "find_for_plaintiff") R5, show R5,
+    explain_not (is_permitted order "court" W (to_be (lit ownership 1.0))) R6, show R6,
+    explain_not (complies order K "appeal") R7, show R7, print_refusal R1.

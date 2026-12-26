@@ -33,6 +33,17 @@
 // The goals in a proof (kind call) are structures with the name and the
 // arguments of the predicate. No constructor of the program has the type call,
 // so that a program can print and compare them, but not take them apart.
+//
+// explain_not G R, for a goal that fails, uses two more predicates. p$try has for
+// each clause of p one that says why this clause does not prove the goal; p$not
+// collects them. For a body g1, ..., gn there is a predicate of levels:
+//
+//   level Vars D 0 1 R :- why g1 fails.      level Vars D 0 0 _.
+//   level Vars D 1 1 R :- g1, why g2 fails.  level Vars D 1 0 _ :- g1.   ...
+//
+// (as one clause with conditions). The library finds the last level that can be
+// reached, and asks there. D is the depth that is left. That not G fails is
+// explained by a proof of G.
 #include "check/check.h"
 #include "logger/logger.h"
 
@@ -62,6 +73,14 @@ struct Explainer {
   bool Quiet = false;          // in a clause of the library
   PredDecl *Current = nullptr; // whose clause it is
   std::map<const Clause *, std::pair<Scope, bool>> Made;
+  // explain_not
+  PredDecl *ExplainNot = nullptr, *ExplainNotTo = nullptr;
+  PredDecl *Dive = nullptr, *Gather = nullptr, *SomeOf = nullptr, *Furthest = nullptr;
+  std::map<std::string, Ctor *> Refusals; // the constructors of refusal and attempt
+  std::map<PredDecl *, std::pair<PredDecl *, PredDecl *>> Nots; // p -> p$not, p$try
+  std::map<PredDecl *, PredDecl *> TryAssumed;
+  std::set<PredDecl *> Tries;
+  std::deque<PredDecl *> NotWork;
   std::set<PredDecl *> Opened; // of the library, by its own declaration
   std::deque<PredDecl *> Work;
   std::map<std::pair<std::string, size_t>, std::unique_ptr<Ctor>> &Names;
@@ -261,6 +280,9 @@ struct Explainer {
   static bool silent(const GoalP &G) {
     if (isFunction(G)) {
       return true;
+    }
+    if (G->Pred && G->Pred->Name.size() > 4 && G->Pred->Name.compare(G->Pred->Name.size() - 4, 4, "$not") == 0) {
+      return true; // explain_not
     }
     if (G->K != Goal::Call) {
       return G->K == Goal::Unify || G->K == Goal::True || G->K == Goal::Fail || G->K == Goal::NewVars;
@@ -511,12 +533,15 @@ struct Explainer {
     if (G->K == Goal::Assume) {
       std::vector<AssumedClause> All;
       for (auto &A : G->Assumed) {
-        if (Of.count(A.Pred)) {
+        if (Of.count(A.Pred) || Tries.count(A.Pred)) {
           continue; // made here before
         }
         All.push_back(A);
         if (Why.count(A.Pred)) {
           All.push_back(whyAssumed(A));
+        }
+        if (Nots.count(A.Pred)) {
+          tryAssumed(A, All);
         }
       }
       G->Assumed = std::move(All);
@@ -770,16 +795,321 @@ struct Explainer {
     Current = nullptr;
   }
 
+  // ---- why a goal fails ------------------------------------------------------
+
+  static GoalP call(PredDecl *P, std::vector<TermP> Args, int Line) {
+    GoalP G = Goal::make(Goal::Call, Line);
+    G->Name = P->Name;
+    G->Pred = P;
+    G->Args = std::move(Args);
+    return G;
+  }
+
+  static GoalP ite(GoalP C, GoalP T, GoalP E, int Line) {
+    GoalP G = Goal::make(Goal::ITE, Line);
+    G->Sub = {std::move(C), std::move(T), std::move(E)};
+    return G;
+  }
+
+  TermP refusal(const char *Name, std::vector<TermP> Args, int Line) {
+    return make(Refusals.at(Name), std::move(Args), Line);
+  }
+
+  static TermP depth(int Line) { return Term::var("Depth__", Line); }
+
+  static void goalVars(const GoalP &G, std::vector<std::string> &Out) {
+    auto Add = [&](const TermP &T) {
+      if (T) {
+        termVars(T, Out);
+      }
+    };
+    Add(G->A);
+    Add(G->B);
+    std::for_each(G->Args.begin(), G->Args.end(), Add);
+    for (auto &S : G->Sub) {
+      goalVars(S, Out);
+    }
+    for (auto &B : G->Branches) {
+      Add(B.Chan);
+      Add(B.Msg);
+      goalVars(B.Body, Out);
+    }
+    for (auto &A : G->Assumed) {
+      Add(A.Closure);
+      std::for_each(A.Keys.begin(), A.Keys.end(), Add);
+    }
+  }
+
+  static std::vector<TermP> asTerms(const std::vector<std::string> &Vs, int Line) {
+    std::set<std::string> Seen;
+    std::vector<TermP> Out;
+    for (auto &V : Vs) {
+      if (V != "Depth__" && Seen.insert(V).second) {
+        Out.push_back(Term::var(V, Line));
+      }
+    }
+    return Out;
+  }
+
+  // The goals of a body, in order
+  static void sequence(const GoalP &G, std::vector<GoalP> &Out) {
+    if (G->K == Goal::Conj || G->K == Goal::Some) {
+      for (auto &S : G->Sub) {
+        sequence(S, Out);
+      }
+    } else if (G->K != Goal::True) {
+      Out.push_back(G);
+    }
+  }
+
+  // A predicate of one clause, called through a closure
+  PredDecl *helper(const PredDecl *From, const std::string &Name, std::vector<TermP> Head, GoalP Body, const Clause &C) {
+    PredDecl *P = newPred(From, Name + std::to_string(++Counter), std::vector<TypeP>(Head.size(), Type::var(0)));
+    P->IsLambda = true;
+    auto N = std::make_unique<Clause>();
+    N->File = C.File;
+    N->Line = C.Line;
+    N->VarTypes = C.VarTypes;
+    N->Head = std::move(Head);
+    N->Body = std::move(Body);
+    Made[N.get()] = {{}, Quiet};
+    P->Clauses.push_back(std::move(N));
+    return P;
+  }
+
+  // R = why G, which has no solution, fails. One solution for each way in which the
+  // goals before the one that fails can be proved
+  GoalP stage(const GoalP &G, const TermP &R, Subst S, const PredDecl *P, const Clause &C) {
+    std::vector<GoalP> Gs;
+    sequence(G, Gs);
+    int L = G->Line;
+    if (Gs.empty()) {
+      return Goal::make(Goal::Fail, L);
+    }
+    if (Gs.size() == 1) {
+      return why(Gs[0], R, S, P, C);
+    }
+    TermP K = Term::var("Level__", L), Ask = Term::var("Ask__", L), Rl = Term::var("Why__", L);
+    std::vector<GoalP> Whys;
+    for (auto &X : Gs) {
+      Whys.push_back(why(X, Rl, S, P, C)); // learns the functions for the goals after it
+    }
+    GoalP Body = conj({unify(K, Term::integer((int64_t)Gs.size(), L), L), unify(Ask, Term::integer(0, L), L)}, L);
+    for (size_t I = Gs.size(); I--;) {
+      GoalP Here = ite(unify(Ask, Term::integer(1, L), L), Whys[I], Goal::make(Goal::True, L), L);
+      Body = ite(unify(K, Term::integer((int64_t)I, L), L), Here, conj({Gs[I], Body}, L), L);
+    }
+    std::vector<std::string> Vs;
+    for (auto &X : Gs) {
+      goalVars(X, Vs);
+    }
+    for (auto &X : S) {
+      termVars(X.second, Vs);
+    }
+    std::vector<TermP> Held = asTerms(Vs, L);
+    Held.push_back(depth(L));
+    std::vector<TermP> Head = Held;
+    Head.insert(Head.end(), {K, Ask, Rl});
+    TermP Levels = closure(helper(P, P->Name + "$level", Head, Body, C), Held, L);
+    TermP Last = fresh(L);
+    GoalP Tell = Goal::make(Goal::HOCall, L);
+    Tell->Name = "call";
+    Tell->Args = {Levels, Last, Term::integer(1, L), R};
+    return conj({call(Furthest, {Levels, Last}, L), Tell}, L);
+  }
+
+  // The same for one goal
+  GoalP why(const GoalP &G, const TermP &R, Subst &S, const PredDecl *P, const Clause &C) {
+    int L = G->Line;
+    // The library's own helpers are not mentioned, but comparisons are
+    auto Fails = [&](const TermP &T) {
+      bool Compares = G->K == Goal::Call && G->Pred->Module == "builtin" && silent(G);
+      return unify(R, Quiet && !Compares ? refusal("untold", {}, L) : refusal("fails", {orTrue(T, L)}, L), L);
+    };
+    switch (G->K) {
+    case Goal::True:
+    case Goal::NewVars:
+      return Goal::make(Goal::Fail, L);
+    case Goal::Conj:
+    case Goal::Some:
+      return stage(G, R, S, P, C);
+    case Goal::Call:
+      if (open(G->Pred)) {
+        std::vector<TermP> As = G->Args;
+        As.insert(As.end(), {depth(L), R});
+        return call(notOf(G->Pred).first, As, L);
+      }
+      break;
+    case Goal::Not: {
+      if (!telling(G->Sub[0])) {
+        break;
+      }
+      std::vector<Item> Items;
+      std::vector<GoalP> Gs{goal(G->Sub[0], Items)};
+      if (Items.empty()) {
+        break;
+      }
+      TermP Ps = list(Items, Gs, L);
+      GoalP Once = ite(conj(Gs, L), Goal::make(Goal::True, L), Goal::make(Goal::Fail, L), L);
+      Subst T = S;
+      return conj({Once, unify(R, Quiet ? refusal("contrary", {Ps}, L)
+                                        : refusal("refuted", {orTrue(reflect(G->Sub[0], T), L), Ps}, L), L)}, L);
+    }
+    case Goal::Disj: {
+      auto N = Goal::make(Goal::Disj, L);
+      for (auto &X : G->Sub) {
+        N->Sub.push_back(stage(X, R, S, P, C));
+      }
+      return N;
+    }
+    case Goal::ITE: {
+      GoalP Else = stage(G->Sub[2]->K == Goal::Fail ? G->Sub[0] : G->Sub[2], R, S, P, C);
+      return ite(G->Sub[0], stage(G->Sub[1], R, S, P, C), Else, L);
+    }
+    case Goal::Assume: {
+      auto N = std::make_shared<Goal>(*G);
+      N->Sub[0] = stage(G->Sub[0], R, S, P, C);
+      return N;
+    }
+    default:
+      break;
+    }
+    TermP T = reflect(G, S);
+    if (!T && isFunction(G)) { // V = f X, where f X has no value
+      T = S[G->Args.back()->Name];
+    }
+    return Fails(T);
+  }
+
+  std::pair<PredDecl *, PredDecl *> notOf(PredDecl *P) {
+    auto It = Nots.find(P);
+    if (It != Nots.end()) {
+      return It->second;
+    }
+    std::vector<TypeP> Ts = P->ArgTypes;
+    Ts.push_back(intType());
+    Ts.push_back(Type::con("proofs.refusal"));
+    PredDecl *N = newPred(P, P->Name + "$not", Ts);
+    Ts.back() = Type::con("proofs.attempt");
+    PredDecl *T = newPred(P, P->Name + "$try", Ts);
+    T->Dynamic = P->Dynamic;
+    Tries.insert(T);
+    Nots[P] = {N, T};
+    NotWork.push_back(P);
+
+    int L = P->Line;
+    std::vector<TermP> As;
+    for (size_t I = 0; I < P->arity(); ++I) {
+      As.push_back(Term::var("A__" + std::to_string(I), L));
+    }
+    TermP Goal = named(P->Name, As, L), R = Term::var("Why__", L), Less = fresh(L), All = fresh(L);
+    auto C = std::make_unique<Clause>();
+    C->File = P->File;
+    C->Line = L;
+    C->Head = As;
+    C->Head.insert(C->Head.end(), {depth(L), R});
+    std::vector<TermP> Held = As;
+    Held.push_back(Less);
+    C->Body = ite(call(Dive, {depth(L), Less}, L),
+                  conj({call(Gather, {closure(T, Held, L), All}, L), unify(R, refusal("unproved", {Goal, All}, L), L)}, L),
+                  unify(R, refusal("deeper", {Goal}, L), L), L);
+    N->Clauses.push_back(std::move(C));
+    return Nots[P];
+  }
+
+  // A = why the body of C, a clause of P, cannot be proved
+  GoalP attempt(const GoalP &Body, const TermP &A, const PredDecl *P, const Clause &C) {
+    int L = C.Line;
+    TermP R = fresh(L), Pieces = make(Nil, {}, L);
+    if (C.ReasonGoals.empty()) { // functions may need what the body would bind
+      for (size_t I = C.Reason.size(); I--;) {
+        Pieces = make(Cons, {C.Reason[I], Pieces}, L);
+      }
+    }
+    std::vector<std::string> Vs;
+    goalVars(Body, Vs);
+    termVars(Pieces, Vs);
+    TermP Mine = Term::var("Try__", L);
+    GoalP Tell = conj({stage(Body, R, {}, P, C), unify(Mine, refusal("attempt", {place(C), Pieces, R}, L), L)}, L);
+    std::vector<TermP> Held = asTerms(Vs, L);
+    Held.push_back(depth(L));
+    std::vector<TermP> Head = Held;
+    Head.push_back(Mine);
+    return call(SomeOf, {closure(helper(P, P->Name + "$attempt", Head, Tell, C), Held, L), A}, L);
+  }
+
+  void tries(PredDecl *P) {
+    PredDecl *T = Nots[P].second;
+    Quiet = InLibrary[P];
+    Params.clear();
+    for (auto &C : P->Clauses) {
+      if (C->Body->K == Goal::True) {
+        continue; // it matches only goals that do not fail
+      }
+      auto N = std::make_unique<Clause>();
+      N->File = C->File;
+      N->Line = C->Line;
+      N->VarTypes = C->VarTypes;
+      N->Head = C->Head;
+      TermP A = Term::var("Try__", C->Line);
+      N->Head.insert(N->Head.end(), {depth(C->Line), A});
+      N->Body = attempt(C->Body, A, P, *C);
+      T->Clauses.push_back(std::move(N));
+    }
+    Quiet = false;
+  }
+
+  // For the clause A of p, assumed by =>, one of p$try
+  void tryAssumed(const AssumedClause &A, std::vector<AssumedClause> &Out) {
+    PredDecl *L = A.Closure->Fn;
+    const Clause &From = *L->Clauses[0];
+    // the body is V1 = h1, ..., Vn = hn, B (check/flatten.cpp)
+    if (From.Body->K != Goal::Conj || From.Body->Sub.size() != A.Pred->arity() + 1 ||
+        From.Body->Sub.back()->K == Goal::True) {
+      return;
+    }
+    PredDecl *&T = TryAssumed[L];
+    if (!T) {
+      Scope Outer = std::move(Params);
+      bool OuterQuiet = Quiet;
+      Params.clear();
+      Quiet = InLibrary[L];
+      auto C = std::make_unique<Clause>();
+      C->File = From.File;
+      C->Line = From.Line;
+      C->VarTypes = From.VarTypes;
+      C->Head = From.Head;
+      TermP Mine = Term::var("Try__", C->Line);
+      C->Head.insert(C->Head.end(), {depth(C->Line), Mine});
+      std::vector<GoalP> Gs(From.Body->Sub.begin(), From.Body->Sub.end() - 1);
+      Gs.push_back(attempt(From.Body->Sub.back(), Mine, L, From));
+      C->Body = conj(Gs, C->Line);
+      Params = std::move(Outer);
+      Quiet = OuterQuiet;
+      T = newPred(L, L->Name + "$try", std::vector<TypeP>(C->Head.size(), Type::var(0)));
+      T->IsLambda = true;
+      T->Clauses.push_back(std::move(C));
+    }
+    AssumedClause B = A;
+    B.Pred = Nots[A.Pred].second;
+    B.Closure = closure(T, A.Closure->Args, A.Closure->Line);
+    B.Keys.insert(B.Keys.end(), {nullptr, nullptr});
+    Out.push_back(B);
+  }
+
   // ---- explain G P -----------------------------------------------------------
 
-  static void error(const std::string &File, int Line) {
-    LogErrorAt(File, Line, "explain G P: G must be a call of a predicate, as in explain (liable X) P");
+  bool isForm(const PredDecl *P) const { return P && (P == Explain || P == ExplainNot || P == ExplainNotTo); }
+
+  void error(const PredDecl *P, const std::string &File, int Line) {
+    LogErrorAt(File, Line, std::string(P == Explain ? "explain G P" : P == ExplainNot ? "explain_not G R" : "explain_not_to N G R") +
+                               ": G must be a call of a predicate, as in explain (liable X) P");
   }
 
   GoalP replace(const GoalP &G, const std::string &File) {
-    TermP T = G->Args[0], P = G->Args[1];
+    TermP T = G->Args[G->Args.size() - 2], P = G->Args.back();
     if (T->R != Term::RClosure) {
-      error(File, G->Line);
+      error(G->Pred, File, G->Line);
       return G;
     }
     // liable X is a closure; with an anonymous variable, or as a goal of more
@@ -807,9 +1137,22 @@ struct Explainer {
       Call->Pred = T->Fn;
       Call->Args = T->Args;
     }
-    if (!Call || Call->K != Goal::Call || Call->Pred == Explain) {
-      error(File, G->Line);
+    if (!Call || Call->K != Goal::Call || isForm(Call->Pred)) {
+      error(G->Pred, File, G->Line);
       return G;
+    }
+    if (G->Pred != Explain) {
+      GoalP Fails = Goal::make(Goal::Not, G->Line);
+      Fails->Sub = {Call};
+      Before.push_back(Fails);
+      if (open(Call->Pred)) {
+        std::vector<TermP> As = Call->Args;
+        As.insert(As.end(), {G->Pred == ExplainNot ? Term::integer(5, G->Line) : G->Args[0], P});
+        Before.push_back(call(notOf(Call->Pred).first, As, G->Line));
+      } else {
+        Before.push_back(unify(P, refusal("fails", {reflect(Call)}, G->Line), G->Line));
+      }
+      return conj(std::move(Before), G->Line);
     }
     if (open(Call->Pred)) {
       Before.push_back(whyCall(Call, P));
@@ -821,8 +1164,8 @@ struct Explainer {
   }
 
   void check(const TermP &T, const std::string &File, int Line) {
-    if (T->R == Term::RClosure && T->Fn == Explain) {
-      error(File, T->Line ? T->Line : Line);
+    if (T->R == Term::RClosure && isForm(T->Fn)) {
+      error(T->Fn, File, T->Line ? T->Line : Line);
     }
     for (auto &A : T->Args) {
       check(A, File, Line);
@@ -830,7 +1173,7 @@ struct Explainer {
   }
 
   GoalP rewrite(const GoalP &G, const std::string &File) {
-    if (G->K == Goal::Call && G->Pred == Explain) {
+    if (G->K == Goal::Call && isForm(G->Pred)) {
       return replace(G, File);
     }
     for (auto &S : G->Sub) {
@@ -855,6 +1198,17 @@ struct Explainer {
     Explain = Pred("explain", 2);
     Append = Pred("append_proofs", 3);
     Parts = Pred("parts", 2);
+    ExplainNot = Pred("explain_not", 2);
+    ExplainNotTo = Pred("explain_not_to", 3);
+    Dive = Pred("dive", 2);
+    Gather = Pred("gather", 2);
+    SomeOf = Pred("some_of", 2);
+    Furthest = Pred("furthest", 2);
+    for (const char *K : {"refusal", "attempt"}) {
+      for (auto &C : Lib->findType(K, 0)->Ctors) {
+        Refusals[C->Name] = C.get();
+      }
+    }
     CallKind = Lib->findType("call", 0);
     for (auto &C : Lib->findType("proof", 0)->Ctors) {
       (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : C->Name == "assumed" ? Assumed : Absent) = C.get();
@@ -891,11 +1245,19 @@ struct Explainer {
     if (Main) {
       whyOf(Main);
     }
-    while (!Work.empty() && !ErrorCount) {
+    while ((!Work.empty() || !NotWork.empty()) && !ErrorCount) {
       while (!Work.empty()) {
         PredDecl *P = Work.front();
         Work.pop_front();
         clauses(P);
+      }
+      if (!NotWork.empty()) {
+        PredDecl *P = NotWork.front();
+        NotWork.pop_front();
+        tries(P);
+      }
+      if (!Work.empty() || !NotWork.empty()) {
+        continue;
       }
       allAssumptions();
     }

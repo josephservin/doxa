@@ -1,0 +1,7 @@
+module explain_not_goal.
+accumulate proofs.
+type p  int -> o.
+p 1.
+type via  o -> o.
+via G :- explain_not G _.
+main :- explain_not (p 2, p 3) R, print_refusal R, explain_not_to 3 (p 2 ; p 3) R2, via (p 2).

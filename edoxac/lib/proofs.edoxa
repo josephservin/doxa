@@ -38,7 +38,48 @@ extern runtime {
     -- the name of the predicate
     func call_name  call -> string = "edoxa_call_name".
     func shown      piece -> string = "edoxa_term_shown".
+    -- the first N solutions, in the order found
+    type first_solutions (in, in, out) det  int -> (A -> o) -> list A -> o = "edoxa_first_solutions".
 }
+
+-- explain_not G R: G has no solution, and R says why; fails if G has one.
+-- explain_not_to N G R: the same, down to N goals below G (explain_not: 5). For each
+-- clause that matches a goal, R has the first goal of its body that cannot be
+-- proved, once for each way (up to 5) to prove the goals before it. These goals
+-- run again: if they print, they print again.
+--
+-- unproved Goal As:   As say why each clause that matches Goal does not prove it
+-- fails Goal:         not looked into: a comparison, an equation, the library, C
+-- refuted Goal Ps:    not (Goal) fails, for Goal has the proofs Ps
+-- contrary Ps:        the same in a clause of the library
+-- deeper Goal:        below the depth asked for
+-- untold:             a helper of the library fails
+kind refusal ::= unproved call (list attempt)
+               | fails call
+               | refuted call (list proof)
+               | contrary (list proof)
+               | deeper call
+               | untold.
+-- attempt Place Reason R: the clause at Place, with the pieces of its 'because'
+-- others: there are more ways
+kind attempt ::= attempt string (list piece) refusal
+               | others.
+type explain_not     o -> refusal -> o.
+type explain_not_to  int -> o -> refusal -> o.
+
+-- What the compiler calls for them
+type dive      int -> int -> o.
+type gather    (attempt -> o) -> list attempt -> o.
+type some_of   (attempt -> o) -> attempt -> o.
+type pick      int -> list attempt -> attempt -> o.
+type furthest  (int -> int -> refusal -> o) -> int -> o.
+type further   (int -> int -> refusal -> o) -> int -> int -> o.
+dive D D1 :- D > 0, D1 is D - 1.
+gather P L :- findall P L.
+some_of P A :- first_solutions 6 P L, pick 5 L A.
+pick N [A | L] B :- if N = 0 then B = others else (B = A ; N1 is N - 1, pick N1 L B).
+furthest L K :- further L 0 K.
+further L I K :- J is I + 1, (if (not (L J 0 _)) then K = I else further L J K).
 
 type append_proofs  list proof -> list proof -> list proof -> o.
 append_proofs [] L L.
@@ -80,6 +121,37 @@ proof_lines (absent C) In [L | Rest] Rest :-
 type step_lines  string -> proof -> string -> list string -> list string -> o.
 step_lines T (step _ Pl Ps) In [L | Ls] Rest :- L = proof_line (In ^ T) Pl, all_lines Ps (In ^ "  ") Ls Rest.
 step_lines T (fact _ Pl) In [L | Rest] Rest :- L = proof_line (In ^ T) (Pl ^ "  (fact)").
+
+-- print_refusal R: the goal that fails, and below it what fails for each clause
+type print_refusal  refusal -> o.
+print_refusal R :- print (refusal_to_string R).
+
+func refusal_to_string  refusal -> string.
+refusal_to_string R = concat Ls :- refusal_lines R "" "" Ls [].
+
+-- refusal_lines R In Place Ls Rest: R is why the clause at Place fails
+type refusal_lines  refusal -> string -> string -> list string -> list string -> o.
+refusal_lines (unproved C As) In Pl Ls Rest :-
+    if As = [] then Ls = [proof_line (In ^ term_to_string C) (note Pl "(no clause matches)") | Rest]
+    else if As = [attempt _ [_ | _] _] then attempt_lines As In Ls Rest
+    else (Ls = [proof_line (In ^ term_to_string C) (note Pl "(not proved)") | Ls1], attempt_lines As (In ^ "  ") Ls1 Rest).
+refusal_lines (fails C) In Pl [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) (note Pl "(fails)").
+refusal_lines (deeper C) In Pl [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) (note Pl "(fails; deeper than asked for)").
+refusal_lines (refuted C Ps) In Pl [L | Ls] Rest :-
+    L = proof_line (In ^ "not (" ^ term_to_string C ^ ")") (note Pl "(fails, for it holds:)"), all_lines Ps (In ^ "  ") Ls Rest.
+refusal_lines (contrary Ps) In _ Ls Rest :- all_lines Ps In Ls Rest.
+refusal_lines untold _ _ Ls Ls.
+
+func note  string -> string -> string.
+note Pl N = (if Pl = "" then N else Pl ^ "  " ^ N).
+
+type attempt_lines  list attempt -> string -> list string -> list string -> o.
+attempt_lines [] _ Ls Ls.
+attempt_lines [others | As] In [L | Ls] Rest :- L = In ^ "... and in other ways\n", attempt_lines As In Ls Rest.
+attempt_lines [attempt Pl Ts R | As] In Ls Rest :-
+    (if Ts = [] then refusal_lines R In Pl Ls Ls1
+     else (Ls = [proof_line (In ^ "not: " ^ reason_text Ts) Pl | Ls2], refusal_lines R (In ^ "  ") "" Ls2 Ls1)),
+    attempt_lines As In Ls1 Rest.
 
 type all_lines  list proof -> string -> list string -> list string -> o.
 all_lines [] _ Ls Ls.

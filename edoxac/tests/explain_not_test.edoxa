@@ -1,0 +1,78 @@
+-- Why a goal fails: explain_not
+module explain_not_test.
+accumulate lists, proofs.
+
+type damaged, excused  string -> string -> o.
+damaged "ann" "fence".
+damaged "bob" "car".
+damaged "bob" "bike".
+excused "bob" "car".
+excused "bob" T :- old T.
+type old  string -> o.
+old "bike".
+type liable  string -> o.
+liable X :- damaged X T, not (excused X T).
+
+type age  string -> int -> o.
+age "ann" 30.
+type child, minor, heir  string -> o.
+minor X :- age X A, A < 18 because "Art. 22: %s is a minor at %s" [X, A].
+child "cat".
+heir X :- child X, minor X.
+heir X :- liable X ; minor X.
+
+-- functions, conditions, once, the library
+func twice  int -> int.
+twice X = X * 2 :- X > 0.
+type sizes  int -> o.
+sizes X :- Y = twice X, Y > 5, not (Y = 8), (if (Y > 10) then member Y [1, 2] else Y > 7).
+type first  int -> o.
+first X :- once (member Y [1, 2, 3], Y > X).
+
+-- assumptions
+type guilty, seen, near  string -> o.
+near "bob".
+guilty X :- seen X.
+type trial  string -> o.
+trial X :- (pi Y\ (seen Y :- near Y, liable Y)) => guilty X.
+
+-- depth, and many ways
+type down  int -> o.
+down N :- N > 0, N1 is N - 1, down N1.
+type many  o.
+many :- member X [1, 2, 3, 4, 5, 6, 7, 8], X > 9.
+type closed  o.
+closed :- member 3 [1, 2].
+type every  (A -> o) -> list A -> o.
+every _ [].
+every P [X | L] :- P X, every P L.
+
+type advice  string -> o.
+advice X :- old "bike", explain_not (liable X) (unproved _ [_, _]).
+
+main :-
+    explain_not (liable "bob") R1, print_refusal R1, nl,
+    explain_not (liable "zed") R2, print_refusal R2, nl,
+    explain_not (minor "ann") R3, print_refusal R3, nl,
+    explain_not (heir "ann") R4 ; rest.
+type rest  o.
+rest :-
+    explain_not (heir "bob") R4, print_refusal R4, nl,
+    explain_not (sizes 0) R5, print_refusal R5, nl,
+    explain_not (sizes 1) R6, print_refusal R6, nl,
+    explain_not (sizes 3) R7, print_refusal R7, nl,
+    explain_not (sizes 4) R8, print_refusal R8, nl,
+    explain_not (sizes 6) R9, print_refusal R9, nl,
+    explain_not (first 3) R10, print_refusal R10, nl,
+    explain_not (trial "bob") R11, print_refusal R11, nl,
+    explain_not (trial "eve") R12, print_refusal R12, nl,
+    explain_not_to 2 (down 8) R13, print_refusal R13, nl,
+    explain_not (down 2) R14, print_refusal R14, nl,
+    explain_not many R15, print_refusal R15, nl,
+    explain_not closed R16, print_refusal R16, nl,
+    explain_not (member 3 [1]) R17, print_refusal R17, nl,
+    explain_not (every (X\ damaged X "car") ["bob", "ann"]) R18, print_refusal R18, nl,
+    -- inside => and inside an explanation
+    (near "zed" => (explain_not (near "bill") R19, print_refusal R19)), nl,
+    explain (advice "bob") P20, print_proof P20, nl,
+    ( explain_not (liable "ann") _ -> print "wrong" ; print "ann is liable" ), nl.

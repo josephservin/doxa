@@ -56,7 +56,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
 | Planning in `kelsen` and `schedules`: `choose`, `choose_after`; actions that take time, several teams, planning again, breaking off an action (`choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`) | done 2026-12-23 (`edoxac/tests/planner_test.edoxa`, `schedules_test.edoxa`: compared with all plans on random problems) |
-| `explain G P`: the proof of a goal as a term, with reasons in words (`because`) | steps 1 to 3 done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
+| `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | steps 1 to 4 done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
 | Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
@@ -270,8 +270,8 @@ is due while the version is 0.1; code made from strings, where Edoxa has λ-term
 
 ### Explanations: the proof of a goal as a term
 
-*Status: steps 1 to 3 are done (2026-12-26): `edoxac/src/check/explain.cpp`,
-`edoxac/lib/proofs.edoxa`, reference §14.7. Steps 4 and 5 are a design.*
+*Status: steps 1 to 4 are done (2026-12-26): `edoxac/src/check/explain.cpp`,
+`edoxac/lib/proofs.edoxa`, reference §14.7. Step 5 is a design.*
 
 A program can say *that* a goal holds, but not *why*. Where a reason is given today,
 it is written by hand for one theory (`explain` in `atkinson`, `stands_against` and
@@ -384,9 +384,12 @@ larger stack, so the hole for the last call was not needed.
    against an action are those that `validity_chain` and `stands_against` give
    (`edoxac/tests/explain_norms_test.edoxa`). Not yet: `findall` and `solutions` (so a
    prohibition names its norms, but not their proofs), `forall`, `pi`, and `atkinson`.
-4. **Why not.** `explain_not G R`: for each clause of `G`, the first goal of its body
-   that failed, and why, down to a given depth. Harder than a proof: a goal that
-   fails has no single reason, and the search may not end.
+4. **Why not.** *Done.* `explain_not G R`: for each clause of `G`, the first goal of its
+   body that cannot be proved, and why, down to a given depth (`explain_not_to N G R`).
+   A goal that fails has no single reason: each way to prove the goals before it
+   (up to 5) is one. That `not G` fails is explained by a proof of `G`. The compiler
+   makes `p$try`, with a clause for each of `p`, and finds how far a body gets by
+   running it again. Not yet: what fails inside a closure, and `forall`.
 5. An agent that answers *why?*: a proof in a message, cut at what the receiver
    knows already.
 
@@ -406,6 +409,42 @@ stayed `explain`, since predicates are told apart by their number of arguments):
   `proof_of G P`. Proposal: `proof_of`, if the first proves confusing in step 1.
 - `absent` in an open world: an agent that does not know that X is excused has not
   shown that X is not. The words of `print_proof` must not claim more.
+
+### Metaprogramming: programs that read, check and write programs
+
+*Status: an idea (2026-12-25); of its uses, explanations are being done, by the
+compiler (see above).*
+
+A clause can be an ordinary term in λProlog: its variables are bound by `x\` and
+`pi`, so that a program can take it apart and build it without mixing up names. D
+makes code from strings; Edoxa would use typed terms. What it would be for, the most
+useful first:
+
+1. **Agents that reason about rules.** With a rule as data, an agent can say why it
+   applies, compare two versions of it, or propose a change. `kelsen` does this for
+   norms, which are terms already; the clauses of a program are not.
+2. **Explanations**: done without it, by a second version of each predicate. An
+   interpreter in Edoxa over clauses as terms would be needed to explain rules that
+   are only known at run time.
+3. **Notations of one's own.** The blocks `agent`, `system` and `model` are written in
+   the C++ of the compiler (`edoxac/src/front`). With macros a library could define
+   a block `contract` or `protocol` itself.
+4. **Code from a declaration**: printing, JSON or test data for a `kind`.
+5. **Checks while compiling**: two norms that contradict each other as an error of
+   compilation (see "Ideas from the D language", item 5).
+
+What each needs:
+
+- 1 needs the clauses of a predicate as terms, such as `clauses_of liable Cs`, and
+  an interpreter for them. The open question is their type: a clause holds
+  terms of any type, and Edoxa has no type for "a term of any type". The kind `call` of
+  `proofs` is such a type for goals that can only be printed and compared.
+- 3 to 5 need the compiler to run Edoxa code: `CodegenSession` and the JIT, or a
+  compiler that builds the macros of a module first and runs them as a program.
+
+Proposal: 1 first, for clauses that are only read; 4 next, since it saves the most
+writing; macros last, for a new notation costs every reader and every tool (`fmt`, the
+VS Code grammar) something.
 
 ### Optional determinism declarations, checked by the compiler
 

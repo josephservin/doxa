@@ -1089,6 +1089,7 @@ struct Collect {
   edoxaTerm *var;
   edoxaVec sols;
   int64_t mark;
+  int64_t left = -1; // how many more are wanted, if not negative
 };
 
 static int64_t collect(void *env) {
@@ -1103,12 +1104,12 @@ static int64_t collect(void *env) {
     }
   }
   c->sols.push_back(copyTerm(c->var));
-  return 0; // ask for more solutions
+  return c->left > 0 && --c->left == 0; // 0: ask for more solutions
 }
 
-static edoxaVec allSolutions(edoxaTerm *closure) {
+static edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1) {
   int64_t m = edoxa_mark();
-  Collect c{edoxa_var(), {}, m};
+  Collect c{edoxa_var(), {}, m, limit};
   edoxaCont k = {collect, &c};
   edoxaTerm *arg[1] = {c.var};
   int64_t s = edoxa_call(closure, arg, 1, &k);
@@ -1126,6 +1127,7 @@ EDOXA_FN edoxa_solutions(edoxaTerm **a) {
 }
 
 EDOXA_FN edoxa_unsorted_solutions(edoxaTerm **a) { return edoxa_unify(a[1], edoxa_list(allSolutions(a[0]))); }
+EDOXA_FN edoxa_first_solutions(edoxaTerm **a) { return edoxa_unify(a[2], edoxa_list(allSolutions(a[1], I(a[0])))); }
 
 // ---------------------------------------------------------------------------
 // list

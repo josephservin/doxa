@@ -1,0 +1,3 @@
+explain_not_goal.edoxa:6: error: explain_not G R: G must be a call of a predicate, as in explain (liable X) P
+explain_not_goal.edoxa:7: error: explain_not G R: G must be a call of a predicate, as in explain (liable X) P
+explain_not_goal.edoxa:7: error: explain_not_to N G R: G must be a call of a predicate, as in explain (liable X) P
