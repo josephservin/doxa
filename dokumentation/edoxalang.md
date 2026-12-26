@@ -408,6 +408,63 @@ Z = 10, filter(X\ X < Z, [5, 15], C)                      -- C = [5]: Z is the c
 Writing `sigma Y\` explicitly makes a local variable visible to the reader;
 the library does so in `options` above.
 
+### When higher-order logic makes a difference
+
+To calculate, repeat, read files or print, Edoxa is much like other languages. Giving a
+predicate to `map` is no great difference either, since most languages can pass functions.
+The difference shows in three situations. This program has one of each:
+
+```prolog
+module small_language.
+accumulate lists.
+
+kind ty  ::= num_t | arrow ty ty.
+kind exp ::= lit int | add exp exp | app exp exp | lam (exp -> exp).
+
+type eval  exp -> exp -> o.
+eval (lit N) (lit N).
+eval (lam B) (lam B).
+eval (add A B) (lit N) :- eval A (lit I), eval B (lit J), N is I + J.
+eval (app F A) V :- eval F (lam B), eval A W, eval (B W) V.
+
+type type_of  exp -> ty -> o.
+type_of (lit _) num_t.
+type_of (add A B) num_t :- type_of A num_t, type_of B num_t.
+type_of (app F A) T :- type_of F (arrow S T), type_of A S.
+type_of (lam B) (arrow S T) :- pi x\ (type_of x S => type_of (B x) T).
+
+main :-
+    findall (P\ sigma A\ sigma B\ (append A B [1, 2], P = pr A B)) Ps, print Ps, nl,
+    eval (app (lam (x\ add x x)) (lit 21)) V, print V, nl,
+    type_of (lam (x\ lam (y\ add x (app y x)))) T, print T, nl.
+```
+
+It prints:
+
+```
+[pr [] [1, 2], pr [1] [2], pr [1, 2] []]
+lit 42
+arrow num_t (arrow (arrow num_t num_t) num_t)
+```
+
+**1. A relation is run backwards.** `append` joins two lists. Asked with the result known, it
+finds each way to split it. This much is true of all logic programming, Prolog too.
+
+**2. The data has variables of its own**, as formulas, programs, laws and contracts have ("for every
+X ..."). In most languages one writes code that renames variables and puts values in their
+place without mixing them up. Here the function `x + x` of the small language is
+`lam (x\ add x x)`: its variable is a variable of Edoxa. In the last clause of `eval`, `B W` *is* the
+substitution.
+
+**3. Something is shown under an assumption.** The last clause of `type_of` reads: a function has the
+type `arrow S T` if, for a new `x`, supposing that `x` has the type `S`, its body has the type `T`.
+`pi x\` makes the new `x`, and `=>` adds the assumption, which is gone afterwards. The clause takes the place of
+the table of variables that a type checker otherwise carries along.
+
+As a rule of thumb: if the data are numbers, texts and lists, programs look like those of other languages. If the data
+are rules, formulas or programs, the difference is large. Norms (chapter 8), the beliefs of agents
+(chapters 6 and 16) and programs about programs (chapter 17) are of this kind.
+
 ---
 
 ## 4. Modules: the meaning of `accumulate`
