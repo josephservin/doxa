@@ -532,8 +532,118 @@ public:
   std::vector<SystemSpec> Systems;
   std::vector<ModelSpec> Models;
   bool HasAgents = false;
+  Expander Macros;
+  MacroFinder FindMacros;
 
-  ModuleBuilder(const std::string &F, bool Lib, Reader &R) : File(F), R(R) {
+  // term macros are replaced as terms are read, but a use of a macro for
+  // declarations is left as it is: item() looks for it
+  void expandTerms() {
+    R.Expand = [this](const TermP &T) {
+      const Macro *Mc = T->K == Term::Functor ? Macros.find(T->Name) : nullptr;
+      return Mc && Mc->Items ? T : Macros.term(T);
+    };
+  }
+
+  static std::string fileName(const std::string &P) { return P.substr(P.rfind('/') + 1); }
+
+  // macro name P1 ... = term.   macro name P1 ... { declarations }
+  void macroItem() {
+    auto Mc = std::make_shared<Macro>();
+    if (!readMacro(R, *Mc)) {
+      return;
+    }
+    if (declares(Mc->Name)) {
+      error(Mc->Line, Mc->Name + " is a predicate, function or kind of this module: a macro needs another name");
+      return;
+    }
+    std::vector<MacroP> &Ms = Macros.Table[Mc->Name];
+    if (!Ms.empty() && Ms[0]->File != Mc->File) {
+      error(Mc->Line, "the module already has a macro " + Mc->Name + ", from " + fileName(Ms[0]->File));
+      return;
+    }
+    if (!Ms.empty() && Ms[0]->Items != Mc->Items) {
+      error(Mc->Line, "one macro " + Mc->Name + " stands for a term and another for declarations");
+      return;
+    }
+    Ms.push_back(Mc);
+  }
+
+  bool declares(const std::string &N) const {
+    return std::any_of(M->Preds.begin(), M->Preds.end(), [&](auto &P) { return P->Name == N; }) ||
+           std::any_of(M->Constants.begin(), M->Constants.end(), [&](auto &C) { return C.Name == N; }) ||
+           std::any_of(M->Types.begin(), M->Types.end(), [&](auto &T) { return T->Name == N; });
+  }
+
+  void importMacros(const std::string &N, int Line) {
+    const MacroTable *T = FindMacros ? FindMacros(N) : nullptr;
+    if (!T) {
+      return; // no such module: said later
+    }
+    for (auto &[Name, Ms] : *T) {
+      std::vector<MacroP> &Mine = Macros.Table[Name];
+      if (!Mine.empty() && Mine[0]->File != Ms[0]->File) {
+        error(Line, "two of the accumulated modules have a macro " + Name + ": " + fileName(Mine[0]->File) + " and " + fileName(Ms[0]->File));
+      } else {
+        Mine = Ms;
+      }
+    }
+  }
+
+  // name T1 ... { t1. t2. }: as name T1 ... [t1, t2].  What the use stands for is read next
+  bool macroUse() {
+    const Macro *Mc = R.cur().Kind == tok_name ? Macros.find(R.cur().Text) : nullptr;
+    if (!Mc || !Mc->Items) {
+      return false;
+    }
+    int Line = R.cur().Line;
+    auto Expand = std::move(R.Expand);
+    R.Expand = nullptr; // the macro sees its arguments as they are written
+    TermP T = R.parseTerm(1200);
+    if (T && R.isPunct("{")) {
+      R.advance();
+      std::vector<TermP> Parts;
+      while (T && !R.isPunct("}")) {
+        if (R.atEnd()) {
+          error(Line, "the block of " + Mc->Name + " is not closed");
+          T = nullptr;
+        } else if (TermP P = R.readClause()) {
+          Parts.push_back(P);
+        } else {
+          T = nullptr;
+        }
+      }
+      if (T) {
+        TermP L = Term::atom("nil", Line);
+        for (size_t I = Parts.size(); I--;) {
+          L = Term::app("::", {Parts[I], L}, Parts[I]->Line);
+        }
+        T = withArgs(T, {L});
+        R.advance();
+        if (R.cur().Kind == tok_end) {
+          R.advance();
+        }
+      }
+    } else if (T && R.cur().Kind == tok_end) {
+      R.advance();
+    } else {
+      if (T) {
+        error(R.cur().Line, "expected '.' or a block after " + Mc->Name + ", found '" + R.cur().Text + "'");
+      }
+      R.skipToEnd();
+      T = nullptr;
+    }
+    R.Expand = std::move(Expand);
+    std::vector<Token> Out;
+    if (T && T->Name != Mc->Name) {
+      error(Line, "the macro " + Mc->Name + " stands for declarations: it is an item of its own, not a part of a term");
+    } else if (T && Macros.items(T, Out)) {
+      R.insert(Out);
+    }
+    return true;
+  }
+
+  ModuleBuilder(const std::string &F, bool Lib, Reader &R) : File(F), R(R), Macros(F) {
+    expandTerms();
     M = std::make_unique<Module>();
     M->File = F;
     M->IsLibrary = Lib;
@@ -728,6 +838,10 @@ public:
         return nullptr;
       }
       P->Modes.push_back(PM);
+    }
+    if (Macros.find(N)) {
+      error(Line, N + " is a macro (" + fileName(Macros.find(N)->File) + "): declare it by another name");
+      return nullptr;
     }
     for (auto &Q : M->Preds) {
       if (Q->Name == N && Q->IsFunc == P->IsFunc && Q->ArgTypes.size() == P->ArgTypes.size()) {
@@ -2378,6 +2492,15 @@ public:
     int Line = T.Line;
     if (T.Kind == tok_name) {
       std::string K = T.Text;
+      if (macroUse()) {
+        return;
+      }
+      // (macro X :- ... stays a clause)
+      if (K == "macro" && R.peek(1).Kind == tok_name && !declares(K)) {
+        R.advance();
+        macroItem();
+        return;
+      }
       if (K == "module") {
         R.advance();
         std::vector<std::string> Ns = names();
@@ -2391,6 +2514,7 @@ public:
         R.advance();
         for (auto &N : names()) {
           M->Imports.push_back(N);
+          importMacros(N, Line);
         }
         end();
         return;
@@ -2730,7 +2854,7 @@ public:
 
 } // namespace
 
-std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary) {
+std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary, const MacroFinder &Macros, bool Show) {
   std::ifstream In(Path);
   if (!In) {
     return nullptr;
@@ -2740,6 +2864,8 @@ std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary) {
   Lexer L(Buf.str(), Path);
   Reader R(L.tokenize(), Path);
   ModuleBuilder B(Path, IsLibrary, R);
+  B.FindMacros = Macros;
+  B.Macros.Show = Show && !IsLibrary;
   while (!R.atEnd()) {
     B.item();
   }

@@ -71,6 +71,7 @@ edoxac [options] main.edoxa [-- program arguments]
   -o <file>      name of the executable (default: the main module's name)
   -I <dir>       search <dir> for accumulated modules
   --check        stop after semantic analysis
+  --expand       print what the macros for declarations make (§14.11)
   --no-checks    do not run the checks of the program (check, never: §14.9)
   --check-seconds <n>  stop the checks after <n> seconds (default: 10)
   --dump         print the inferred procedures (modes and determinism)
@@ -1344,6 +1345,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
 | `proofs` | the proof of a goal, or why it fails, as a term, to print or search (§14.7) |
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
+| `samples` | values of any kind, for tests (§14.10) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2090,6 +2092,73 @@ about all that could occur.
   about 0.2 seconds more for a small program, and nothing if it has no checks.
 - In a module that declares a predicate `check` or `never` itself, these are clauses of the predicate.
 
+### 14.10 Test data: values of any kind
+
+```prolog
+accumulate lists, json, samples.
+
+never "%s is lost in JSON" [X] :- samples 300 Xs, member X Xs, not (back_and_forth X).
+```
+
+| Goal (module `samples`) | Meaning |
+|---|---|
+| `samples N Xs` | `N` different values, the smallest first; all of them if the type has fewer |
+| `random_samples Seed N Xs` | `N` values made at random from the number `Seed`: larger ones, extreme numbers, and texts with quotes, line ends and letters outside ASCII. A value can come twice |
+| `counterexample P X` | `X` is a value for which `P` fails, the first of `samples 200`, or else of 200 random ones; fails if there is none |
+
+The type of the list says which values: `int`, `real`, `string` and kinds with constructors. It must be known
+where the goal is written, as for `send_term` (§14.4); a predicate for any type passes a `typerep A` on.
+The size of a value is the number of its constructors, plus the size of its numbers and texts (0, then 1 and -1, ...).
+The same goal gives the same values on every computer, so it can be used in a check (§14.9). Values that pass are no proof
+that all do.
+
+### 14.11 Macros
+
+A macro says what a piece of program stands for. It is replaced before names and types are looked at.
+
+```prolog
+macro unless C G = (if C then true else G).          -- a goal, a term or a type
+
+macro facts P [] { }                                 -- declarations and clauses
+macro facts P [X | Xs] {
+    P X.
+    facts P Xs.
+}
+
+type prime  int -> o.
+facts prime [2, 3, 5, 7].
+```
+
+- **Patterns.** Macros of one name are tried in the order of the text, and the first whose pattern fits is used. In a
+  pattern a variable stands for any part, a second time for the same part, and a name, number or text for itself. A
+  phrase must start with a name or a variable: `Who owes What within Days` fits `ann owes money within 10`. Its words must
+  not be operators.
+- **Two forms.** `macro p ... = term.` can be used wherever a term, goal, clause or type can. `macro p ... { ... }` stands for
+  items: `kind`, `type`, clauses, checks, blocks such as `agent`, and uses of macros. Its use is an item too.
+- **Blocks.** `contract sale { a. b. }` is the same as `contract sale [a, b].`: a block is the last argument, as a list.
+- **Names.** In a body, `Name ## "_duties"` is one name made of two parts (names, texts, numbers), and `#Name` is the text of
+  `Name`.
+- **Variables.** The variables of a body that are not in the pattern are new in each use, and its bound names do not
+  capture those of an argument. An argument is a term, not text, so `twice (1 + 2)` needs no parentheses in the body.
+- **Arguments** are seen as they are written. If no pattern fits, macros in them are replaced first.
+- **Repetition** is by recursion over a list. A macro that does not end is an error.
+- A macro is known from its definition on, and in the modules that accumulate its module. Its name cannot be that of a
+  predicate, function or kind of the module.
+- Macros only rewrite: they do not compute. Use the predicates of the program for that.
+
+`edoxac file.edoxa --check --expand` prints what each use of a macro for items makes. `examples/contracts.edoxa` defines a
+notation for contracts, which `examples/sale.edoxa` uses:
+
+```prolog
+contract sale {
+    seller owes delivery within 10.
+    buyer owes payment within 30.
+}
+```
+
+An error in what a macro makes is reported at the line of its use, with the place of the macro. A predicate is often enough,
+and simpler for readers: a macro is for what a predicate cannot do, such as making declarations.
+
 ## 15. Diagnostics
 
 `edoxac` reports errors with the file and the line. The main classes:
@@ -2100,6 +2169,7 @@ about all that could occur.
 | undeclared name | a predicate, function, constructor or kind with no declaration |
 | type error | an argument whose type does not match; no reading of an overloaded name type-checks; several readings type-check |
 | undefined predicate | a declared predicate without clauses |
+| a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |
 

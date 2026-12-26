@@ -1,0 +1,26 @@
+-- samples: values of any kind, for tests.
+--
+--   never "%s is lost" [X] :- samples 200 Xs, member X Xs, not (survives X).
+--
+-- The type of the list says which values: of int, real, string and kinds with
+-- constructors. The same call gives the same values on every computer.
+module samples.
+
+extern runtime {
+    -- samples N Xs: N different values, the smallest first, or all if the type has fewer
+    type samples (in, out, in) det  int -> list A -> typerep A -> o = "edoxa_samples".
+    -- random_samples Seed N Xs: N values, larger and with odd numbers and texts; the
+    -- same value can come twice
+    type random_samples (in, in, out, in) det  int -> int -> list A -> typerep A -> o = "edoxa_random_samples".
+}
+
+-- counterexample P X: X is one of the smallest values, of 200 and 200 at random, for which P fails;
+-- fails if P holds for all of them
+type counterexample  (A -> o) -> A -> typerep A -> o.
+counterexample P X R :- samples 200 Xs R, first_failure P Xs Ys, first_of Ys X P R.
+type first_failure  (A -> o) -> list A -> list A -> o.
+first_failure _ [] [].
+first_failure P [X | Xs] Ys :- if P X then first_failure P Xs Ys else Ys = [X].
+type first_of  list A -> A -> (A -> o) -> typerep A -> o.
+first_of [X] X _ _.
+first_of [] X P R :- random_samples 1 200 Xs R, first_failure P Xs [X].

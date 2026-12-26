@@ -1,6 +1,7 @@
 #ifndef EDOXA_TOKEN_H
 #define EDOXA_TOKEN_H
 
+#include <memory>
 #include <string>
 
 // Token kinds of the Edoxa lexer (lambdaProlog lexical syntax): variables start
@@ -14,6 +15,7 @@ enum TokenKind {
   tok_float,  // 3.14, 1.0e-3
   tok_string, // "text"
   tok_punct,  // ( ) [ ] { } , |
+  tok_term,   // a term that was read before: an argument in the body of a macro
   tok_end,    // the '.' that ends a clause or declaration
 };
 
@@ -26,6 +28,9 @@ struct Token {
   // True when layout (whitespace or a comment) precedes the token.
   // A '(' without layout after a name starts an argument list: f(X)
   bool LayoutBefore = true;
+  // From an argument of a macro: no binder of its body binds it
+  bool Given = false;
+  std::shared_ptr<struct Term> T; // tok_term
 };
 
 #endif

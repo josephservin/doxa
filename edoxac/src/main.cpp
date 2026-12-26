@@ -11,6 +11,7 @@
 #include "codegen/codegen.h"
 #include "extern/extern.h"
 #include "front/front.h"
+#include "lexer/lexer.h"
 #include "logger/logger.h"
 
 #include "llvm/IR/LegacyPassManager.h"
@@ -55,6 +56,7 @@ struct Options {
   std::vector<std::string> LinkFiles;
   int ExplainMain = 0;
   int CheckSeconds = 10;                    // for check and never, together
+  bool Expand = false; // show what macros make
   bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cpp
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
@@ -73,6 +75,7 @@ static void usage() {
           "  -march=native  optimize code generation for the host CPU and SIMD features\n"
           "  -mcpu=<cpu>    target a specific CPU model (default: generic)\n"
           "  --check        stop after semantic analysis\n"
+          "  --expand       print what the macros for declarations make\n"
           "  --no-checks    do not run the checks of the program (check, never)\n"
           "  --check-seconds <n>  stop the checks after <n> seconds (default: 10)\n"
           "  --dump         print the inferred procedures\n"
@@ -119,6 +122,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Check = true;
     } else if (A == "--explain-main" || A == "--explain-main=all") {
       O.ExplainMain = A.back() == 'l' ? 2 : 1; // for tests/explain.sh
+    } else if (A == "--expand") {
+      O.Expand = true;
     } else if (A == "--no-checks") {
       O.NoChecks = true;
     } else if (A == "--check-seconds" && I + 1 < argc && atoi(argv[I + 1]) > 0) {
@@ -203,18 +208,72 @@ static std::string commandOr(const char *Env, const std::string &Command, const 
   return Command;
 }
 
+// The macros of the modules, found before the modules themselves are read: a module can
+// only be read when the macros it uses are known
+struct MacroLoader {
+  std::vector<std::string> Dirs;
+  std::map<std::string, std::unique_ptr<MacroTable>> Known;
+
+  // .edoxa is the extension; .k is the former one and is still accepted
+  std::string path(const std::string &Name, size_t *Dir = nullptr) const {
+    for (size_t I = 0; I < Dirs.size(); ++I) {
+      for (const char *Ext : {".edoxa", ".k"}) {
+        std::string P = Dirs[I] + "/" + Name + Ext;
+        if (exists(P)) {
+          if (Dir) {
+            *Dir = I;
+          }
+          return P;
+        }
+      }
+    }
+    return "";
+  }
+
+  const MacroTable *of(const std::string &Name) {
+    auto It = Known.find(Name);
+    if (It != Known.end()) {
+      return It->second.get(); // of modules that accumulate each other: what is known so far
+    }
+    std::string P = path(Name);
+    if (P.empty()) {
+      return nullptr;
+    }
+    MacroTable *T = (Known[Name] = std::make_unique<MacroTable>()).get();
+    std::ifstream In(P);
+    std::stringstream Buf;
+    Buf << In.rdbuf();
+    std::vector<std::string> Imports;
+    {
+      Silence S; // the errors are given when the module is read
+      Lexer L(Buf.str(), P);
+      scanMacros(L.tokenize(), P, *T, Imports);
+    }
+    for (auto &I : Imports) {
+      if (const MacroTable *Other = of(I)) {
+        for (auto &[N, Ms] : *Other) {
+          T->insert({N, Ms});
+        }
+      }
+    }
+    return T;
+  }
+};
+
 // Load the main module and, transitively, every imported module
 static bool loadProgram(const Options &O, const std::string &LibDir, Program &Prog) {
-  std::unique_ptr<::Module> Main = readModule(O.Input, false);
+  std::vector<std::string> Dirs{dirOf(O.Input)};
+  Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
+  Dirs.push_back(LibDir);
+  MacroLoader Loader{Dirs, {}};
+  MacroFinder Macros = [&](const std::string &N) { return Loader.of(N); };
+  std::unique_ptr<::Module> Main = readModule(O.Input, false, Macros, O.Expand);
   if (!Main) {
     if (!ErrorCount) {
       fprintf(stderr, "edoxac: cannot read %s\n", O.Input.c_str());
     }
     return false;
   }
-  std::vector<std::string> Dirs{dirOf(O.Input)};
-  Dirs.insert(Dirs.end(), O.Includes.begin(), O.Includes.end());
-  Dirs.push_back(LibDir);
 
   std::deque<std::pair<std::string, ::Module *>> Queue;
   Prog.Main = Main.get();
@@ -231,24 +290,14 @@ static bool loadProgram(const Options &O, const std::string &LibDir, Program &Pr
     if (Prog.find(Name)) {
       continue;
     }
-    std::string Found;
-    bool IsLib = false;
-    // .edoxa is the extension; .k is the former one and is still accepted
-    for (size_t I = 0; I < Dirs.size() && Found.empty(); ++I) {
-      for (const char *Ext : {".edoxa", ".k"}) {
-        std::string P = Dirs[I] + "/" + Name + Ext;
-        if (exists(P)) {
-          Found = P;
-          IsLib = Dirs[I] == LibDir;
-          break;
-        }
-      }
-    }
+    size_t Dir = 0;
+    std::string Found = Loader.path(Name, &Dir);
+    bool IsLib = !Found.empty() && Dirs[Dir] == LibDir;
     if (Found.empty()) {
       LogErrorAt(From->File, 1, "cannot find module " + Name + " (looked for " + Name + ".edoxa or " + Name + ".k)");
       continue;
     }
-    std::unique_ptr<::Module> M = readModule(Found, IsLib);
+    std::unique_ptr<::Module> M = readModule(Found, IsLib, Macros, O.Expand);
     if (!M) {
       continue;
     }

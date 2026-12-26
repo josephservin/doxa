@@ -452,6 +452,7 @@ Modules a program gets without writing `accumulate`:
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
 | `conversation` | only when written: `accumulate conversation.` (a model of what agents know, from the messages they received; chapter 11; it accumulates `agents`, `ihl` and `lists`) |
 | `meta` | only when written (the rules of a program as data; reference §14.8, `examples/metaprogramming.edoxa`) |
+| `samples` | only when written (values of any kind for tests; reference §14.10) |
 | `proofs`, `why` | only when written (why a goal holds or fails, and an agent that answers *why?*; reference §14.7) |
 | `processes` | only when written: `accumulate processes.` (watching and cancelling processes, time limits, buffered channels; chapter 12) |
 | `net` | only when written: `accumulate net.` (TCP connections; chapter 13) |
@@ -1277,6 +1278,32 @@ With `precedence rest > trade.` in the system it does. Each solution of a `never
 counterpart `check "text" :- goal.` is an error if the goal has no solution. Both are for any goal
 that only computes, not only for norms: `examples/compile_checks.edoxa` checks facts and rules too.
 The compiler tries the situations that it is given, so list those that matter. Reference: §14.9.
+
+### A notation of one's own
+
+Blocks such as `system` are built into the language. With macros a module can define others. This one is in
+`examples/contracts.edoxa`:
+
+```prolog
+macro contract Name Parts {
+    type Name ## "_duties"  list duty -> o.
+    Name ## "_duties" (duties Parts).
+}
+macro duties [] = [].
+macro duties [Who owes What within Days | Ps] = [duty #Who #What Days | duties Ps].
+```
+
+A program that accumulates `contracts` can then say
+
+```prolog
+contract sale {
+    seller owes delivery within 10.
+    buyer owes payment within 30.
+}
+```
+
+and has a predicate `sale_duties`. `Name ## "_duties"` makes one name of two parts, and `#Who` is the name as text.
+`edoxac examples/sale.edoxa --check --expand` shows what the macro makes. Reference: §14.11.
 
 ### The model $\mathcal{K}$ = ⟨(N, <), {D, $R^n_{a,g}$, ν}⟩
 

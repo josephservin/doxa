@@ -4,7 +4,7 @@
 //
 // Provides:
 //   - Diagnostics (via `edoxac --check` on open/save)
-//   - Document symbols (module, kind, type, func, mode, foreign, agent, template, system, model)
+//   - Document symbols (module, kind, type, func, mode, foreign, macro, agent, template, system, model)
 //   - Go to definition (current file + accumulated modules / edoxac/lib)
 //   - Hover (declared signature + leading doc comment)
 //   - Completion (keywords + in-scope declared symbols)
@@ -16,14 +16,14 @@ const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
 
 const KEYWORDS = [
-  'module', 'accumulate', 'kind', 'type', 'func', 'mode', 'foreign', 'extern',
+  'module', 'accumulate', 'kind', 'type', 'func', 'mode', 'foreign', 'macro', 'extern',
   'agent', 'template', 'system', 'model', 'norm', 'precedence', 'desire',
   'believe', 'unknown', 'action', 'goal', 'value', 'prefer', 'intend',
   'if', 'then', 'else', 'once', 'not', 'pi', 'sigma', 'spawn', 'bang', 'nu',
   'in', 'out', 'det', 'semidet', 'nondet', 'multi', 'failure', 'o', 'int', 'real', 'string', 'list',
 ];
 
-const DECL_RE = /^\s*(module|kind|type|func|mode|foreign|agent|template|system|model)\s+(?:(?:native)\s+)?(?:"[^"]*"\s+)?([a-zA-Z_][a-zA-Z0-9_]*)/;
+const DECL_RE = /^\s*(module|kind|type|func|mode|foreign|macro|agent|template|system|model)\s+(?:(?:native)\s+)?(?:"[^"]*"\s+)?([a-zA-Z_][a-zA-Z0-9_]*)/;
 const ERROR_RE = /^(.*\.(?:edoxa|k)):(\d+): (error|warning): (.*)$/;
 
 const docs = new Map(); // uri -> text
@@ -169,6 +169,7 @@ function lspSymbolKind(k) {
     case 'model': return 5;    // Class
     case 'func':
     case 'type':
+    case 'macro':
     case 'foreign': return 12; // Function
     default: return 13;        // Variable
   }

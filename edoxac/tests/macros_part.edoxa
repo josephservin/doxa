@@ -1,0 +1,7 @@
+-- used by macros_test: its macros, and one that it has from another module, are known there
+module macros_part.
+accumulate lists.
+macro imported N = (helper N, print " imported\n").
+type helper  int -> o.
+helper N :- print N.
+main :- imported 1.

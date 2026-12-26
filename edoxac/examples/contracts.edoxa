@@ -1,0 +1,32 @@
+-- contracts: a notation of one's own for contracts, made with macros.
+-- examples/sale.edoxa uses it.
+module contracts.
+accumulate lists.
+
+kind duty ::= duty string string int.        -- who, what, within how many days
+
+-- broken Duties Done Day D: D is due before Day, and Done does not have it
+type broken  list duty -> list (pair string string) -> int -> duty -> o.
+broken Ds Done Day (duty Who What Days) :-
+    member (duty Who What Days) Ds, Day > Days, not (member (pr Who What) Done).
+
+-- contract sale {                         makes  sale_duties, sale_party
+--     seller owes delivery within 10.            and a check that it has two parties
+--     buyer owes payment within 30.
+-- }
+-- The block is the last argument of the macro, as a list.
+macro contract Name Parts {
+    type Name ## "_duties"  list duty -> o.
+    Name ## "_duties" (duties Parts).
+    type Name ## "_party"  string -> o.
+    Name ## "_party" P :- Name ## "_duties" Ds, member (duty P _ _) Ds.
+    never "the contract %s has only one party, %s" [#Name, P] :-
+        Name ## "_party" P, not (Name ## "_party" Q, not (P = Q)).
+}
+
+-- The parts, one after the other
+macro duties [] = [].
+macro duties [Who owes What within Days | Ps] = [duty #Who #What Days | duties Ps].
+macro duties [Who owes What | Ps] = [duty #Who #What 14 | duties Ps].     -- the usual term
+
+main :- print "contracts: a module of macros; see examples/sale.edoxa\n".

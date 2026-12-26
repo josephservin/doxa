@@ -180,6 +180,11 @@ const grammar = {
             { name: 'keyword.other.declaration.edoxa', match: words(['link', 'source']) }
           ]
         },
+        {
+          comment: 'macro name X = term.   macro name X { declarations }   The rest is as in a program',
+          match: `^\\s*(macro)\\s+(${NAME})`,
+          captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.preprocessor.edoxa'])
+        },
         declaration(`^\\s*(typeabbrev)\\s+(${NAME})`, ['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'],
           inc('type-expression')),
         {

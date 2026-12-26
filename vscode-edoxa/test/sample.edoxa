@@ -18,6 +18,11 @@ extern c "a.h", "b.h" link "m" source "a.c" {  -- a { comment
 double X = X * 1_000_000 + 1.5e-3.
 p' [X | Xs] C :- C ? state, not (state = nil), X \= 'it''s', step' "a ""b"" \n %5.2f%%", D-->X.
 q X :- r X because "%s is so" [X].
+macro unless C G = (if C then true else G).
+macro party P {
+    type P ## "_name"  string -> o.
+    P ## "_name" #P.
+}
 check "r is not empty" :- r _.
 never "%s is both" [X] :- r X, s X.
 s --> [the], {X is 3 mod 2}, np.

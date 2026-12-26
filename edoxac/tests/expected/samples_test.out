@@ -1,0 +1,18 @@
+0  1  -1  2  -2  3  -3  
+0.0  0.5  -0.5  1.0  -1.0  
+""  "a"  "b"  " "  "ab"  "\""  "\\"  "\n"  "é"  "abc"  
+red  green  blue  
+9 different
+circle 0.0  circle 0.5  circle (-0.5)  box 0 red  box 0 green  box 0 blue  group "" []  circle 1.0  circle (-1.0)  box 1 red  box 1 green  box 1 blue  
+leaf  node leaf red leaf  node leaf green leaf  node leaf blue leaf  node leaf red (node leaf red leaf)  node leaf red (node leaf green leaf)  node leaf red (node leaf blue leaf)  node leaf green (node leaf red leaf)  node leaf green (node leaf green leaf)  
+20000 different
+
+two red  two green  two blue  
+8
+1000 different
+200 different
+pr [] []  pr [] [""]  pr [0] []  pr [] ["a"]  pr [1] []  pr [-1] []  pr [] ["", ""]  pr [] ["b"]  
+the seed decides
+node leaf red (node leaf red (node leaf red leaf))  
+9223372036854775807  
+none

@@ -1,0 +1,12 @@
+macro_wrong.edoxa:5: error: one macro one stands for a term and another for declarations
+macro_wrong.edoxa:6: error: write a macro as macro no_body X Y = term.  or macro no_body X Y { declarations }
+macro_wrong.edoxa:10: error: the last declaration of the macro no_end has no '.'
+macro_wrong.edoxa:12: error: one is a macro (macro_wrong.edoxa): declare it by another name
+macro_wrong.edoxa:14: error: the macro forever does not come to an end (this line uses a macro: forever, macro_wrong.edoxa:7)
+macro_wrong.edoxa:15: error: no pattern of the macro duties fits duties [(ann pays money)]; the first is duties [(Who owes What)]
+macro_wrong.edoxa:16: error: the macro item stands for declarations: it is an item of its own, not a part of a term
+macro_wrong.edoxa:17: error: macro join: ## joins names, texts and numbers, not f 1 (this line uses a macro: join, macro_wrong.edoxa:11)
+macro_wrong.edoxa:18: error: no pattern of the macro item fits item q r; the first is item X
+macro_wrong.edoxa:19: error: expected a name, found '5' (this line uses a macro: item, macro_wrong.edoxa:9)
+macro_wrong.edoxa:19: error: expected '.' after the declaration, found 'int' (this line uses a macro: item, macro_wrong.edoxa:9)
+macro_wrong.edoxa:19: error: operator expected before '1' (this line uses a macro: item, macro_wrong.edoxa:9)

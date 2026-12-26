@@ -1,0 +1,19 @@
+-- A contract, written in the notation of examples/contracts.edoxa.
+--   edoxac examples/sale.edoxa --run
+--   edoxac examples/sale.edoxa --check --expand       shows what the macros make
+module sale.
+accumulate lists, contracts.
+
+contract sale {
+    seller owes delivery within 10.
+    buyer owes payment within 30.
+    seller owes invoice.
+}
+
+-- a macro for goals
+macro unless C G = (if C then true else G).
+
+main :-
+    sale_duties Ds,
+    findall (broken Ds [pr "seller" "delivery"] 20) Bs,
+    unless (Bs = []) (print "broken on day 20: ", print Bs, nl).

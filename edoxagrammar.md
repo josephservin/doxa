@@ -292,6 +292,8 @@ clause      ::= atom [ ':-' goal ] [ 'because' string [ list ] ] '.'     (* a re
             |   atom '=' term [ ':-' goal ] '.'
             |   atom '-->' dcgbody '.'
             |   'check' string ':-' goal '.'                                 (* run by the compiler *)
+            |   'macro' const { pattern } '=' term '.'                       (* rewrites terms *)
+            |   'macro' const { pattern } '{' { item } '}'                   (* makes declarations and clauses *)
             |   'never' string [ list ] ':-' goal '.'
 
 atom        ::= const { arg }

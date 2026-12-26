@@ -51,6 +51,7 @@ bool Reader::startsArg() const {
   case tok_int:
   case tok_float:
   case tok_string:
+  case tok_term:
     return true;
   case tok_punct:
     return T.Text == "(" || T.Text == "[";
@@ -77,17 +78,38 @@ bool Reader::startsTerm() const {
                                     (cur().Text == "@" && ahead().Kind == tok_name));
 }
 
+// T with the variable Var for the variable (or the constant) N
+static TermP renamed(const TermP &T, const std::string &N, bool IsVar, const std::string &Var) {
+  if (T->K == (IsVar ? Term::Var : Term::Functor) && T->Name == N && T->Args.empty()) {
+    return Term::var(Var, T->Line);
+  }
+  if (T->Args.empty()) {
+    return T;
+  }
+  std::vector<TermP> Args;
+  if (!IsVar && T->Name == N) {
+    Args.push_back(Term::var(Var, T->Line));
+  }
+  for (auto &A : T->Args) {
+    Args.push_back(renamed(A, N, IsVar, Var));
+  }
+  return Term::app(!IsVar && T->Name == N ? "call" : T->Name, Args, T->Line);
+}
+
 TermP Reader::binder(int MaxPrec) {
   const Token T = cur();
   advance(); // the name
   advance(); // '\'
-  std::string Var = (T.Kind == tok_var ? T.Text : T.Text) + "$" + std::to_string(++Counter);
+  std::string Var = T.Text + number();
   Bound.push_back({T.Text, Var});
   int P;
   TermP Body = parse(MaxPrec, P);
   Bound.pop_back();
   if (!Body) {
     return nullptr;
+  }
+  if (T.Given) { // X\ G where X and G are arguments of a macro: X is bound in G
+    Body = renamed(Body, T.Text, T.Kind == tok_var, Var);
   }
   return Term::app("\\", {Term::var(Var, T.Line), Body}, T.Line);
 }
@@ -104,20 +126,23 @@ TermP Reader::primary() {
   case tok_string:
     advance();
     return Term::string(T.Text, T.Line);
+  case tok_term:
+    advance();
+    return T.T;
   case tok_var: {
     advance();
-    std::string B = boundName(T.Text);
+    std::string B = T.Given ? "" : boundName(T.Text);
     if (!B.empty()) {
       return Term::var(B, T.Line);
     }
     if (T.Text == "_") {
-      return Term::var("_$" + std::to_string(++Counter), T.Line);
+      return Term::var("_" + number(), T.Line);
     }
     return Term::var(T.Text, T.Line);
   }
   case tok_name: {
     advance();
-    std::string B = boundName(T.Text);
+    std::string B = T.Given ? "" : boundName(T.Text);
     if (!B.empty()) {
       return Term::var(B, T.Line);
     }
@@ -382,7 +407,8 @@ TermP Reader::parse(int MaxPrec, int &Prec) {
 TermP Reader::parseTerm(int MaxPrec) {
   Failed = false;
   int P;
-  return parse(MaxPrec, P);
+  TermP T = parse(MaxPrec, P);
+  return T && Expand ? Expand(T) : T;
 }
 
 void Reader::skipToEnd() {
@@ -407,7 +433,7 @@ TermP Reader::readClause() {
     return nullptr;
   }
   advance();
-  return T;
+  return Expand ? Expand(T) : T;
 }
 
 bool Reader::takeDefinition(std::string &Text) {

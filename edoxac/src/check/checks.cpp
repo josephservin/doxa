@@ -66,7 +66,7 @@ bool computes(const std::string &F) {
       "edoxa_first_solutions", "edoxa_new_channel", "edoxa_new_buffered", "edoxa_channel_id", "edoxa_spawn",
       "edoxa_stop", "edoxa_start", "edoxa_watch", "edoxa_cancel", "edoxa_std_le", "edoxa_to_json", "edoxa_from_json",
       "edoxa_to_tm", "edoxa_from_tm", "edoxa_encode_term", "edoxa_decode_term", "edoxa_days_from_date",
-      "edoxa_date_from_days"};
+      "edoxa_date_from_days", "edoxa_samples", "edoxa_random_samples"};
   return Others.count(F) != 0;
 }
 

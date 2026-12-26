@@ -1,0 +1,78 @@
+-- Macros
+module macros_test.
+accumulate lists, macros_part.
+
+-- goals; several patterns, tried in order; recursion over a list
+macro unless C G = (if C then true else G).
+macro all_of [] = true.
+macro all_of [G | Gs] = (G, all_of Gs).
+macro long_list = [print 1, print 2].              -- as an argument of all_of
+macro swap A B = (T = A, U = B, print T, print " ", print U, nl).
+-- the binder of the body does not capture a name of the argument, nor its variables those
+macro twice_of F = (x\ F (F x)).
+macro each X L G = (forall (member X L) G).
+macro collect X G L = findall (X\ G) L.
+-- literal words, numbers and texts in a pattern
+macro move (left N steps) = 0 - N.
+macro move (right N steps) = N.
+macro move 0 = 0.
+macro same_twice X X = "equal".
+macro same_twice _ _ = "not equal".
+-- in a type and in a clause
+macro table K V = (list (pair K V)).
+macro when_ C D = (D :- C).
+
+type ages  table string int -> o.
+ages [pr "ann" 30, pr "bob" 17].
+type adult  string -> o.
+when_ (ages Ps, member (pr X A) Ps, A >= 18) (adult X).
+
+-- declarations: names made of parts, texts of names, a block, a use in a use
+macro enum Name Cs {
+    kind Name ::= Cs.
+    func Name ## "_text"  Name -> string.
+    Name ## "_text" X = term_to_string X.
+}
+enum light (green | amber | red).
+macro facts P [] { }
+macro facts P [X | Xs] {
+    P X.
+    facts P Xs.
+}
+macro set Name T Xs {
+    type Name T -> o.
+    facts Name Xs.
+    check "it has members" :- Name _.
+}
+set prime int [2, 3, 5, 7].
+set vowel string {
+    "a". "e".
+    "i".
+}
+macro counter Name From {
+    type Name ## From  int -> o.
+    Name ## From X :- X = From + 1.
+}
+counter from 10.
+
+func inc  int -> int.
+inc X = X + 1.
+type app1  (int -> int) -> int -> o.
+app1 F X :- Y = F X, print Y, nl.
+
+main :-
+    unless (1 = 2) (print "unless\n"), unless (1 = 1) (print "wrong\n"),
+    all_of [print "a", print "b", print "c", nl],
+    T = 1, U = 2, swap U T,                      -- T and U of the macro are others
+    app1 (twice_of inc) 5, app1 (twice_of (y\ y * 3)) 5,
+    app1 (twice_of (twice_of (x\ x + 1))) 1,    -- one use in another, with the same x
+    each X [1, 2, 3] (print X, print ";"), nl,
+    collect X (adult X) As, print As, nl,
+    collect P (sigma A\ (ages L, member (pr P A) L)) Ns, print Ns, nl,
+    M1 = move (left 3 steps), M2 = move (right 4 steps), M3 = move 0, print [M1, M2, M3], nl,
+    print (same_twice (f 1) (f 1)), print ", ", print (same_twice 1 2), nl,
+    print (light_text amber), nl,
+    findall prime Ps, print Ps, findall vowel Vs, print Vs, nl,
+    from10 Z, print Z, nl,
+    imported 4,
+    all_of (long_list), nl.

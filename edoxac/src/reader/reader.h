@@ -2,6 +2,7 @@
 #define EDOXA_READER_H
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,12 +89,20 @@ public:
     return (InAgent && agentPrefixOp(N, D)) || (InModel && modelPrefixOp(N, D));
   }
   const std::string &file() const { return File; }
+  // Applied to each term that parseTerm and readClause give: macros (front/macro.h)
+  std::function<TermP(const TermP &)> Expand;
+  // The next tokens, before the current one
+  void insert(const std::vector<Token> &Ts) { Toks.insert(Toks.begin() + (long)Pos, Ts.begin(), Ts.end()); }
+  // Another reader has numbered variables for the same clause: number them otherwise
+  void countFrom(int Use) { Suffix = "m" + std::to_string(Use) + "$"; }
 
 private:
   std::vector<Token> Toks;
   std::string File;
   size_t Pos = 0;
   int Counter = 0;
+  std::string Suffix;
+  std::string number() { return "$" + Suffix + std::to_string(++Counter); }
   bool Failed = false;
   std::vector<std::pair<std::string, std::string>> Bound; // binder name -> variable
 

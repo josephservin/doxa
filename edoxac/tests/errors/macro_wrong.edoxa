@@ -1,0 +1,20 @@
+-- wrong macros and wrong uses of them
+module macro_wrong.
+accumulate lists.
+macro one X = X + 1.
+macro one X { }
+macro no_body X.
+macro forever X = forever [X].
+macro duties [Who owes What] = duty #Who.
+macro item X { type X int -> o. X 1. }
+macro no_end X { type X int -> o. X 1 }
+macro join X = X ## "_a".
+type one  int -> o.
+type p  int -> o.
+p X :- X = forever 1.
+p X :- X = duties [ann pays money].
+p X :- item q, X = 1.
+p X :- X = join (f 1).
+item q r.
+item 5.
+main :- true.

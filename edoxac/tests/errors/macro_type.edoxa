@@ -1,0 +1,10 @@
+-- an error in what a macro makes tells of the macro
+module macro_type.
+macro add_text X = X ^ "!".
+macro fact P X {
+    type P int -> o.
+    P X.
+}
+fact q "text".
+fact r 3.
+main :- print (add_text 3), nl, r X, print X.

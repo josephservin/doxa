@@ -61,6 +61,8 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Rules as data: `rules_of`, `theory_of`, `prove`, `derive`, `compare_rules` (module `meta`) | done 2026-12-26 (`edoxac/src/check/meta.cpp`, `edoxac/lib/meta.edoxa`; `edoxac/tests/meta_test.edoxa`; reference §14.8) |
 | Values of any kind as JSON and back (`to_json`, `from_json`), and on several lines (`term_to_text`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`, `term.cpp`; `edoxac/tests/values_test.edoxa`; reference §14.3) |
 | `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cpp`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
+| Values of any kind for tests (module `samples`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`; `edoxac/tests/samples_test.edoxa`; reference §14.10) |
+| Macros: patterns, declarations, blocks, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cpp`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -419,8 +421,7 @@ stayed `explain`, since predicates are told apart by their number of arguments):
 
 ### Metaprogramming: programs that read, check and write programs
 
-*Status: use 1 is done (2026-12-26), module `meta`, reference §14.8; explanations are done by
-the compiler (see above); of use 4, printing and JSON are done (reference §14.3); use 5 is done (§14.9). The rest are ideas.*
+*Status: all five uses are done (2026-12-26): reference §14.3, §14.7 to §14.11.*
 
 A clause can be an ordinary term in λProlog: its variables are bound by `x\` and
 `pi`, so that a program can take it apart and build it without mixing up names. D
@@ -449,19 +450,17 @@ What each needs:
   abstractions are predicates, so that the interpreter is small. Not yet: rules read from
   text, `pi` and processes in `prove`, and a call of the compiled program for what has
   no rule.
-- 3 needs the compiler to run Edoxa code. A compiler that builds the macros of a module first and
-  runs them as a program is enough, as 5 shows; `CodegenSession` and the JIT would only be faster.
+- 3: *done*, by rewriting: a macro has patterns and a body, and recursion over lists is enough for
+  blocks like `contract` in `edoxac/examples/contracts.edoxa`. The compiler runs no Edoxa code for it. Not yet:
+  operators that a macro declares (`A unless B`); macros that compute, which could run as the checks do.
 - 4: *printing and JSON are done* without macros: the compiler describes the type of a value to
-  the runtime (`typerep`), as it does for `send_term`. Not yet: test data for a kind, from the
-  same description; names for the arguments of a constructor, which JSON objects would use; `map`.
+  the runtime (`typerep`), as it does for `send_term`. Test data too (module `samples`), from the
+  same description. Not yet: names for the arguments of a constructor, which JSON objects would use; `map`.
 
 - 5: *done* without the JIT: `edoxac` compiles the checks as a program of their own, runs it with a
   limit of time and memory, and turns its output into errors. They may only compute, since the
   editor compiles a file when it is opened. Not yet: the line of the norm or fact at fault, not
   only that of the check; checks that a library makes on the modules that use it.
-
-Next: test data. Macros last, for a new notation costs every reader and every tool (`fmt`,
-the VS Code grammar) something.
 
 ### Optional determinism declarations, checked by the compiler
 

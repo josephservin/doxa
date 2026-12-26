@@ -1,0 +1,2 @@
+macro_type.edoxa:8: error: type error in argument 1 of the head of q: "text" has type string but is expected to have type int (this line uses a macro: fact, macro_type.edoxa:4)
+macro_type.edoxa:10: error: type error: no version of ^ fits (3 ^ "!") (its versions: int -> int -> int, string -> string -> string) (this line uses a macro: add_text, macro_type.edoxa:3)

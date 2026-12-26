@@ -1,0 +1,55 @@
+-- Values of any kind for tests
+module samples_test.
+accumulate lists, json, samples.
+
+kind color ::= red | green | blue.
+kind shape ::= circle real | box int color | group string (list shape).
+kind tree A ::= leaf | node (tree A) A (tree A).
+kind pack ::= pack color color.
+kind endless ::= more endless.               -- no value is finite
+kind either_of ::= one endless | two color.
+kind wide ::= wide int int int int int int int int int int.
+kind odd ::= stop | five odd odd odd odd odd.
+
+type back_and_forth  shape -> o.
+back_and_forth X :- to_json X J, json_to_string J T, string_to_json T J2, from_json J2 X.
+
+func depth  tree A -> int.
+depth leaf = 0.
+depth (node L _ R) = 1 + max (depth L) (depth R).
+type shallow  tree color -> o.
+shallow T :- depth T < 3.
+type small  int -> o.
+small N :- N < 1000.
+
+-- in a check: nothing here depends on the clock or on chance
+never "%s is lost in JSON" [X] :- samples 300 Xs, member X Xs, not (back_and_forth X).
+never "%s is lost in JSON" [X] :- random_samples 7 300 Xs, member X Xs, not (back_and_forth X).
+
+type show  list A -> o.
+show Xs :- forall (member X Xs) (print (term_to_string X), print "  "), nl.
+type all_different  list A -> o.
+all_different Xs :- sort_unique Xs Ys, length Xs N, length Ys M, (N = M -> printf "%d different\n" [i N] ; print "equal ones\n").
+
+type ints list int -> o.          ints Xs :- samples 7 Xs, show Xs.
+type reals list real -> o.        reals Xs :- samples 5 Xs, show Xs.
+type strings list string -> o.    strings Xs :- samples 10 Xs, show Xs.
+type colors list color -> o.      colors Xs :- samples 10 Xs, show Xs.
+type packs list pack -> o.        packs Xs :- samples 100 Xs, all_different Xs.
+type shapes list shape -> o.      shapes Xs :- samples 12 Xs, show Xs.
+type trees list (tree color) -> o. trees Xs :- samples 9 Xs, show Xs.
+type many list (tree int) -> o.   many Xs :- samples 20000 Xs, all_different Xs.
+type none list endless -> o.      none Xs :- samples 5 Xs, show Xs, random_samples 1 5 Ys, Xs = Ys.
+type twos list either_of -> o.    twos Xs :- samples 9 Xs, show Xs, random_samples 1 5 Ys, append Xs Ys Zs, length Zs N, print N, nl.
+type wides list wide -> o.        wides Xs :- samples 1000 Xs, all_different Xs.
+type odds list odd -> o.          odds Xs :- samples 200 Xs, all_different Xs.
+type nested list (pair (list int) (list string)) -> o. nested Xs :- samples 8 Xs, show Xs.
+type chance  list shape -> o.
+chance Xs :- random_samples 42 500 Xs, random_samples 42 500 Ys, random_samples 43 500 Zs,
+    ( Xs = Ys, not (Xs = Zs) -> print "the seed decides\n" ; print "wrong\n" ).
+
+main :-
+    ints _, reals _, strings _, colors _, packs _, shapes _, trees _, many _, none _, twos _, wides _, odds _, nested _, chance _,
+    (counterexample shallow T -> show [T] ; print "none\n"),
+    (counterexample small N -> show [N] ; print "none\n"),
+    (counterexample back_and_forth S -> show [S] ; print "none\n").

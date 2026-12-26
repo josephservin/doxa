@@ -842,6 +842,270 @@ extern "C" int32_t edoxa_from_json(edoxaTerm **a) {
 }
 
 // ---------------------------------------------------------------------------
+// Values of a type, for tests (lib/samples.edoxa)
+namespace {
+const size_t NoLimit = (size_t)1 << 40;
+
+// The size of a value is the number of its constructors, plus that of its numbers and
+// strings: 0 has size 1, 1 and -1 size 2, and so on. min and max are the sizes of the
+// values of each type: min is NoLimit if it has none, max if there is no largest
+struct Sizes {
+  std::vector<size_t> min, max;
+  static size_t add(size_t a, size_t b) { return std::min(a + b, NoLimit); }
+  explicit Sizes(const Schema &S) : min(S.size(), NoLimit), max(S.size(), 0) {
+    for (bool more = true; more;) {
+      more = false;
+      for (size_t t = 0; t < S.size(); ++t) {
+        size_t m = S[t].kind == 'd' ? NoLimit : 1;
+        for (auto &C : S[t].ctors) {
+          m = std::min(m, smallest(C));
+        }
+        more |= m < min[t];
+        min[t] = std::min(min[t], m);
+      }
+    }
+    // a type without cycles below it has its max after as many rounds as there are types
+    for (size_t round = 0; round <= S.size(); ++round) {
+      for (size_t t = 0; t < S.size(); ++t) {
+        size_t m = S[t].kind == 'd' ? 0 : NoLimit;
+        for (auto &C : S[t].ctors) {
+          if (smallest(C) < NoLimit) {
+            size_t n = 1;
+            for (size_t a : C.args) {
+              n = add(n, max[a]);
+            }
+            m = std::max(m, n);
+          }
+        }
+        if (m > max[t]) {
+          max[t] = round == S.size() ? NoLimit : m; // it still grows: there is a cycle
+        }
+      }
+    }
+    for (size_t round = 0; round < S.size(); ++round) { // and what contains such a type
+      for (size_t t = 0; t < S.size(); ++t) {
+        for (auto &C : S[t].ctors) {
+          for (size_t a : C.args) {
+            if (smallest(C) < NoLimit && max[a] == NoLimit) {
+              max[t] = NoLimit;
+            }
+          }
+        }
+      }
+    }
+  }
+  size_t smallest(const CtorDesc &C) const {
+    size_t n = 1;
+    for (size_t a : C.args) {
+      n = add(n, min[a]);
+    }
+    return n;
+  }
+};
+
+struct Samples {
+  const Schema &S;
+  Sizes Z;
+  size_t limit;    // values of one type and size are no more than this
+  edoxaVec &terms; // all that were made, where the collector sees them
+  std::map<std::pair<size_t, size_t>, std::vector<size_t>> known;
+
+  void leaf(char kind, size_t size, std::vector<size_t> &out) {
+    auto put = [&](edoxaTerm *t) {
+      out.push_back(terms.size());
+      terms.push_back(t);
+    };
+    int64_t n = (int64_t)size - 1;
+    if (kind == 'i') {
+      put(edoxa_int(n));
+      if (n) {
+        put(edoxa_int(-n));
+      }
+    } else if (kind == 'r') {
+      put(edoxa_float((double)n / 2));
+      if (n) {
+        put(edoxa_float(-(double)n / 2));
+      }
+    } else {
+      static const std::vector<std::vector<const char *>> Small = {{""}, {"a"}, {"b", " "}, {"ab", "\"", "\\", "\n", "\xc3\xa9"}};
+      if (size <= Small.size()) {
+        for (const char *t : Small[size - 1]) {
+          put(stringTerm(t));
+        }
+      } else {
+        std::string t;
+        for (size_t i = 0; i + 2 < size; ++i) {
+          t += (char)('a' + i % 26);
+        }
+        put(stringTerm(t));
+      }
+    }
+  }
+
+  // The values of a type of one size
+  const std::vector<size_t> &of(size_t type, size_t size) {
+    auto It = known.find({type, size});
+    if (It != known.end()) {
+      return It->second;
+    }
+    std::vector<size_t> out;
+    if (size >= Z.min[type] && size <= Z.max[type]) {
+      if (S[type].kind != 'd') {
+        leaf(S[type].kind, size, out);
+      }
+      for (auto &C : S[type].ctors) {
+        std::vector<size_t> args;
+        fill(C, size - 1, args, out);
+      }
+    }
+    return known[{type, size}] = out;
+  }
+
+  // The arguments of C from args.size() on, of this size together
+  void fill(const CtorDesc &C, size_t size, std::vector<size_t> &args, std::vector<size_t> &out) {
+    size_t k = args.size();
+    if (out.size() >= limit) {
+      return;
+    }
+    if (k == C.args.size()) {
+      if (size == 0) {
+        edoxaVec as;
+        for (size_t a : args) {
+          as.push_back(terms[a]);
+        }
+        out.push_back(terms.size());
+        terms.push_back(as.empty() ? atomOf(C.id) : structOf(C.id, (int32_t)as.size(), as.data()));
+      }
+      return;
+    }
+    size_t least = 0, most = 0; // of the arguments after this one
+    for (size_t i = k + 1; i < C.args.size(); ++i) {
+      least = Sizes::add(least, Z.min[C.args[i]]);
+      most = Sizes::add(most, Z.max[C.args[i]]);
+    }
+    if (least > size) {
+      return;
+    }
+    size_t from = std::max(Z.min[C.args[k]], size > most ? size - most : 0);
+    size_t to = std::min(Z.max[C.args[k]], size - least);
+    for (size_t n = from; n <= to && out.size() < limit; ++n) {
+      std::vector<size_t> xs = of(C.args[k], n); // a copy: the map may change
+      for (size_t i = 0; i < xs.size() && out.size() < limit; ++i) {
+        args.push_back(xs[i]);
+        fill(C, size - n, args, out);
+        args.pop_back();
+      }
+    }
+  }
+};
+
+struct RandomValues {
+  const Schema &S;
+  Sizes Z;
+  uint64_t state;
+
+  uint64_t next() { // splitmix64
+    uint64_t z = (state += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  size_t below(size_t n) { return (size_t)(next() % n); }
+
+  edoxaTerm *leaf(char kind, size_t size) {
+    if (kind == 'i') {
+      static const int64_t Odd[] = {INT64_MAX, INT64_MIN, INT64_MAX - 1, 1ll << 31, -(1ll << 31), 1ll << 53, 255, 256, -1, 0};
+      switch (below(8)) {
+      case 0: return edoxa_int(Odd[below(10)]);
+      case 1: return edoxa_int((int64_t)next());
+      default: return edoxa_int((int64_t)below(20 * size + 1) - (int64_t)(10 * size));
+      }
+    }
+    if (kind == 'r') {
+      static const double Odd[] = {0.1, -0.1, 1e300, -1e300, 5e-324, 1.0 / 3, 1e16, 0.0};
+      return edoxa_float(below(5) ? (double)((int64_t)below(4000) - 2000) / 16 : Odd[below(8)]);
+    }
+    static const char *Pieces[] = {"\"", "\\", "\n", "\t", " ", "%s", "\xc3\xa9", "\xf0\x9f\x98\x80", "'", ",", "0", "-"};
+    std::string s;
+    for (size_t n = below(std::min(size, (size_t)40) + 1); n--;) {
+      s += below(4) ? std::string(1, (char)('a' + below(26))) : std::string(Pieces[below(12)]);
+    }
+    return stringTerm(s);
+  }
+
+  // A value of this size or a little less; size >= Z.min[type]
+  edoxaTerm *value(size_t type, size_t size) {
+    const TypeDesc &T = S[type];
+    if (T.kind != 'd') {
+      return leaf(T.kind, size);
+    }
+    std::vector<const CtorDesc *> fit;
+    for (auto &C : T.ctors) {
+      if (Z.smallest(C) <= size) {
+        fit.push_back(&C);
+        if (size > 4 && !C.args.empty()) { // so that large values do not end at once
+          fit.push_back(&C);
+          fit.push_back(&C);
+        }
+      }
+    }
+    const CtorDesc &C = *fit[below(fit.size())];
+    if (C.args.empty()) {
+      return atomOf(C.id);
+    }
+    size_t spare = size - Z.smallest(C);
+    edoxaVec args;
+    for (size_t i = 0; i < C.args.size(); ++i) {
+      size_t more = i + 1 < C.args.size() ? below(spare + 1) : spare;
+      if (isListType(T) && i == 0) {
+        more = below(std::min(spare, (size_t)8) + 1); // lists longer than one or two
+      }
+      spare -= more;
+      args.push_back(value(C.args[i], Z.min[C.args[i]] + more));
+    }
+    return structOf(C.id, (int32_t)args.size(), args.data());
+  }
+};
+
+size_t howMany(edoxaTerm *t, const char *name) {
+  int64_t n = deref(t)->i;
+  if (n < 0 || n > 10000000) {
+    edoxa_fatal(std::string(name) + ": cannot make " + std::to_string(n) + " values");
+  }
+  return (size_t)n;
+}
+} // namespace
+
+extern "C" int32_t edoxa_samples(edoxaTerm **a) {
+  const Schema &S = schemaArg(a[2]);
+  size_t n = howMany(a[0], "samples");
+  edoxaVec terms, xs;
+  Samples G{S, Sizes(S), n, terms, {}};
+  for (size_t size = G.Z.min[0]; xs.size() < n && size <= G.Z.max[0]; ++size) {
+    if (size == NoLimit) {
+      break; // the type has no values
+    }
+    for (size_t x : G.of(0, size)) {
+      if (xs.size() < n) {
+        xs.push_back(terms[x]);
+      }
+    }
+  }
+  return edoxa_unify(a[1], edoxa_list(xs));
+}
+
+extern "C" int32_t edoxa_random_samples(edoxaTerm **a) {
+  const Schema &S = schemaArg(a[3]);
+  size_t n = howMany(a[1], "random_samples");
+  RandomValues G{S, Sizes(S), (uint64_t)deref(a[0])->i};
+  edoxaVec xs;
+  for (size_t i = 0; i < n && G.Z.min[0] < NoLimit; ++i) {
+    xs.push_back(G.value(0, G.Z.min[0] + G.below(1 + std::min(i, (size_t)60)))); // small ones first
+  }
+  return edoxa_unify(a[2], edoxa_list(xs));
+}
+
+// ---------------------------------------------------------------------------
 // Terms as data (lib/meta.edoxa). The order of the constructors of kind tm:
 enum { TM_NUM, TM_DEC, TM_TXT, TM_APP, TM_PRED, TM_OPAQUE, TM_VAR };
 
