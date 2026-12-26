@@ -67,7 +67,7 @@ function lex(text) {
 const SCOPES = [
   ['believe door_open', 'believe', 'keyword.other.agent.edoxa'],
   ['model m', 'state', 'keyword.other.model.edoxa'],
-  ['at X Y', 'state', undefined], // an ordinary name outside blocks
+  ['at X Y', 'knows', undefined], // an ordinary name outside blocks
   ['at X Y', 'put_map', 'support.function.library.edoxa'],
   ['at X Y', '@now', 'constant.other.nominal.edoxa'],
   ['within 100', 'after', 'keyword.control.process.edoxa'],

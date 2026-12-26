@@ -16,5 +16,5 @@ agent ann : fact receives cmd uses a, b {
     on (ask R) K K1 :- R ! 1, within 100 (after 5, {true}).
 }
 model m { state s extends t knows w. holds p at w in s. }
-at X Y :- state X, @now(F), pi x\ (p x => q x), start (nu c\ c ? _) P, put_map X Y empty Z.
+at X Y :- knows X, @now(F), pi x\ (p x => q x), start (nu c\ c ? _) P, put_map X Y empty Z.
 /* a block comment, "not a string" */ last "" 'a "name"'.-- a comment after the end
