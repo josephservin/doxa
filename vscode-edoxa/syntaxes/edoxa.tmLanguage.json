@@ -521,7 +521,7 @@
     },
     "clause-head": {
       "comment": "the predicate or function that a clause defines, at the start of a line",
-      "match": "^([a-z][A-Za-z0-9_']*)",
+      "match": "^(?!(?:check|never)\\s*\")([a-z][A-Za-z0-9_']*)",
       "captures": {
         "1": {
           "name": "entity.name.function.edoxa"
@@ -533,6 +533,10 @@
         {
           "name": "keyword.other.because.edoxa",
           "match": "\\bbecause(?=\\s*\")"
+        },
+        {
+          "name": "keyword.other.check.edoxa",
+          "match": "^\\s*(?:check|never)(?=\\s*\")"
         },
         {
           "name": "keyword.control.edoxa",

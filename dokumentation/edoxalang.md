@@ -1252,6 +1252,32 @@ because they obey different systems they reach different lawful verdicts:
 Livingston. Pierson's own permission to interfere is overridden by the law
 of New York, so his only lawful action is `hunt`.
 
+### Contradictions as errors of compilation
+
+A system of norms is written once and then changed by many hands. `never` makes the compiler look
+for contradictions each time:
+
+```prolog
+type situation  list (belief circumstance) -> o.
+situation [belief open_day 1.0].
+situation [belief open_day 1.0, belief holiday 1.0].
+
+never "the norms %s and %s are opposed, and neither precedes the other, in %s" [I, J, W] :-
+    town O, situation W, antinomy O "ann" W I J.
+```
+
+If one norm obliges everyone to open the shop on open days, and another forbids it on holidays, the
+program does not compile:
+
+```
+error: the norms rest and trade are opposed, and neither precedes the other, in [belief open_day 1.0, belief holiday 1.0]
+```
+
+With `precedence rest > trade.` in the system it does. Each solution of a `never` is an error; its
+counterpart `check "text" :- goal.` is an error if the goal has no solution. Both are for any goal
+that only computes, not only for norms: `examples/compile_checks.edoxa` checks facts and rules too.
+The compiler tries the situations that it is given, so list those that matter. Reference: §14.9.
+
 ### The model $\mathcal{K}$ = ⟨(N, <), {D, $R^n_{a,g}$, ν}⟩
 
 | Part of $\mathcal{K}$ | In `kelsen` |

@@ -82,6 +82,8 @@ const SCOPES = [
   ['type opened', 'out', 'storage.modifier.mode.edoxa'],
   ['| other', 'other', 'entity.name.function.constructor.edoxa'],
   ['q X', 'because', 'keyword.other.because.edoxa'],
+  ['check "', 'check', 'keyword.other.check.edoxa'],
+  ['never "', 'never', 'keyword.other.check.edoxa'],
   ['s -->', '-->', 'keyword.operator.definition.edoxa']
 ];
 

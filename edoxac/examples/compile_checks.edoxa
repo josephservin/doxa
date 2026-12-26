@@ -1,0 +1,53 @@
+-- Checks: goals that the compiler runs. A program with rules that contradict each other
+-- does not compile.
+--   edoxac examples/compile_checks.edoxa --run
+module compile_checks.
+accumulate lists, kelsen, meta.
+
+-- ---------------------------------------------------------------------------
+-- 1. Facts
+
+type shop      string -> o.
+type keeps     string -> string -> o.
+shop "bakery".
+shop "mill".
+keeps "ann" "bakery".
+keeps "bob" "mill".
+
+-- check: the goal must have a solution
+check "every shop has a keeper" :- not (shop S, not (keeps _ S)).
+
+-- never: each solution is an error, with its own message
+never "%s keeps %s, which is not a shop" [K, S] :- keeps K S, not (shop S).
+
+-- ---------------------------------------------------------------------------
+-- 2. Norms: no two of them may be opposed, unless one takes precedence
+
+kind circumstance ::= open_day | holiday.
+
+system town : circumstance {
+  basic charter.
+  norm trade obliges anyone does open_shop when open_day under charter.
+  norm rest forbids anyone does open_shop when holiday under charter.
+  precedence rest > trade.             -- without this line the program does not compile
+}
+
+type situation  list (belief circumstance) -> o.
+situation [belief open_day 1.0].
+situation [belief open_day 1.0, belief holiday 1.0].
+
+never "the norms %s and %s are opposed, and neither precedes the other, in %s" [I, J, W] :-
+    town O, situation W, antinomy O "ann" W I J.
+
+-- ---------------------------------------------------------------------------
+-- 3. The rules of the program itself, by the module meta
+
+type may_enter  string -> o.
+may_enter X :- keeps X _.
+
+check "who may enter depends on keeps alone" :-
+    rules_of (may_enter _) Rs, not (member R Rs, uses_other R).
+type uses_other  clause -> o.
+uses_other (rule _ _ B _ _) :- calls_in B Ns, member N Ns, not (N = "keeps").
+
+main :- findall may_enter Xs, print (join ", " Xs), nl.

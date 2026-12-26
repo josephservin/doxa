@@ -259,5 +259,27 @@ EOF
   [ "$n" = "1" ]
 ) && ok "lazy_git_tag_checkout" || bad "lazy_git_tag_checkout" "expected exactly 1 checkout for ^1.0.0"
 
+# checks (check, never): the limit of time, --no-checks, and a module without main
+cat > "$TMP/loop.edoxa" <<'EOF'
+module loop.
+type count  int -> o.
+count N :- M is N + 1, count M.
+check "it ends" :- count 1.
+main :- print "ok\n".
+EOF
+echo 'module nomain. check "one is two" :- 1 = 2.' > "$TMP/nomain.edoxa"
+out=$("$EDOXAC_BIN" "$TMP/loop.edoxa" --check --check-seconds 1 2>&1)
+case "$out" in
+*"loop.edoxa:4: error: the check stopped: it took more than 1 seconds"*) ok "check_seconds" ;;
+*) bad "check_seconds" "$out" ;;
+esac
+out=$("$EDOXAC_BIN" "$TMP/loop.edoxa" --no-checks -o "$TMP/loop" --run 2>&1)
+[ "$out" = ok ] && ok "no_checks" || bad "no_checks" "$out"
+out=$("$EDOXAC_BIN" "$TMP/nomain.edoxa" --check 2>&1)
+case "$out" in
+*"nomain.edoxa:1: error: check failed: one is two"*) ok "check_without_main" ;;
+*) bad "check_without_main" "$out" ;;
+esac
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,0 +1,4 @@
+module check_type.
+check "of one type" :- 1 = "a".
+never "%s" [X] :- missing X.
+main :- true.

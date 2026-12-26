@@ -1,0 +1,8 @@
+-- used by checks_test: check is a predicate here, since it is declared
+module checks_test_part.
+type check  string -> o.
+check "a clause of the predicate" :- print "x".
+check "another".
+type part_size  int -> o.
+part_size 3.
+main :- check "another", print "part\n".

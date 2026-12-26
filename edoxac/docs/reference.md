@@ -71,6 +71,8 @@ edoxac [options] main.edoxa [-- program arguments]
   -o <file>      name of the executable (default: the main module's name)
   -I <dir>       search <dir> for accumulated modules
   --check        stop after semantic analysis
+  --no-checks    do not run the checks of the program (check, never: §14.9)
+  --check-seconds <n>  stop the checks after <n> seconds (default: 10)
   --dump         print the inferred procedures (modes and determinism)
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
@@ -2054,6 +2056,40 @@ prove Reform (atom "liable" [txt "bob"])
   front (`kelsen.step`). Clauses assumed with `=>` when `rules_of` runs are not in the list.
 - A reason that calls functions is left out.
 
+### 14.9 Checks: goals that the compiler runs
+
+```prolog
+check "every shop has a keeper" :- not (shop S, not (keeps _ S)).
+
+never "the norms %s and %s are opposed, and neither precedes the other" [I, J] :-
+    town O, antinomy O "ann" [belief open_day 1.0, belief holiday 1.0] I J.
+```
+
+```
+town.edoxa:8: error: check failed: every shop has a keeper
+town.edoxa:10: error: the norms rest and trade are opposed, and neither precedes the other
+```
+
+| Item | An error of compilation |
+|---|---|
+| `check "text" :- G.` | if `G` has no solution |
+| `never "text" [X, ...] :- G.` | for each solution of `G`; `%s` in the text stands for a term, as in `because`. The first 10 solutions are shown |
+
+A check can use the facts and rules of the program and most of the library: norms (`antinomy`,
+`coherent`), the rules themselves (`rules_of`, §14.8), proofs, JSON. `examples/compile_checks.edoxa`
+shows each. It tells about the values that the goal tries, such as the situations it is given, not
+about all that could occur.
+
+- The checks of all modules of the program run, but not those of the library, whenever it is compiled,
+  also with `--check`, as the editor does on opening and saving a file. `--no-checks` leaves them out.
+- A goal may only compute. What prints, reads files, uses the network, the clock or random numbers, starts
+  programs or calls C code (`extern c`, `extern cpp`) is refused, also if it is only reached by way of other predicates.
+- An error in a goal, or more than 10 seconds for all checks (`--check-seconds`), is an error at the check
+  and ends the checks.
+- The checks are compiled as a program of their own, so the program itself does not grow. This takes
+  about 0.2 seconds more for a small program, and nothing if it has no checks.
+- In a module that declares a predicate `check` or `never` itself, these are clauses of the predicate.
+
 ## 15. Diagnostics
 
 `edoxac` reports errors with the file and the line. The main classes:
@@ -2064,6 +2100,7 @@ prove Reform (atom "liable" [txt "bob"])
 | undeclared name | a predicate, function, constructor or kind with no declaration |
 | type error | an argument whose type does not match; no reading of an overloaded name type-checks; several readings type-check |
 | undefined predicate | a declared predicate without clauses |
+| a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |
 
 At run time:

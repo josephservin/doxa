@@ -38,7 +38,7 @@ const TYPES = 'int real string char list pair channel o type';
 
 function library() {
   const found = { functions: new Set(), constructors: new Set(), types: new Set() };
-  for (const file of fs.readdirSync(LIB).filter(f => f.endsWith('.edoxa')).sort()) {
+  for (const file of fs.readdirSync(LIB).filter(f => f.endsWith('.edoxa') && !f.includes('__')).sort()) {
     const text = fs.readFileSync(path.join(LIB, file), 'utf8')
       .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/\/\*[^]*?\*\//g, '').replace(/--+(?![-+*/\\^<>=~:.?@#&$]).*/g, '')
       // the declarations of an extern block, as if they stood outside it
@@ -224,11 +224,11 @@ const grammar = {
     'model-item': { name: 'keyword.other.model.edoxa', match: words(MODEL.split(' ')) },
     'clause-head': {
       comment: 'the predicate or function that a clause defines, at the start of a line',
-      match: `^(${NAME})`,
+      match: `^(?!(?:check|never)\\s*")(${NAME})`,
       captures: caps(['entity.name.function.edoxa'])
     },
     keywords: {
-      patterns: [{ name: 'keyword.other.because.edoxa', match: '\\bbecause(?=\\s*")' }, ...Object.entries(KEYWORDS).map(([name, list]) => ({ name, match: words(list.split(' ')) }))]
+      patterns: [{ name: 'keyword.other.because.edoxa', match: '\\bbecause(?=\\s*")' }, { name: 'keyword.other.check.edoxa', match: '^\\s*(?:check|never)(?=\\s*")' }, ...Object.entries(KEYWORDS).map(([name, list]) => ({ name, match: words(list.split(' ')) }))]
     },
     library: {
       patterns: [

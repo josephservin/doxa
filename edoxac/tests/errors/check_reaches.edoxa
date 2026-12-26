@@ -1,0 +1,15 @@
+-- a check may only compute: no input or output, clock, or C code
+module check_reaches.
+accumulate dates.
+extern c "math.h" {
+    func cosine  real -> real = "cos".
+}
+type say_it  int -> o.
+say_it X :- print X.
+type each  (A -> o) -> A -> o.
+each P X :- P X.
+check "it prints" :- each say_it 1.
+check "it reads" :- read_file "x" _.
+check "it knows the time" :- now T, T > 0.
+never "C says %s" [X] :- X = cosine 0.0.
+main :- print "not reached\n".

@@ -1,0 +1,4 @@
+check_reaches.edoxa:11: error: check: print cannot be used (it is reached by way of say_it): the compiler runs this goal, which must only compute, with no input or output, clock or C code
+check_reaches.edoxa:12: error: check: read_file cannot be used: the compiler runs this goal, which must only compute, with no input or output, clock or C code
+check_reaches.edoxa:13: error: check: now cannot be used: the compiler runs this goal, which must only compute, with no input or output, clock or C code
+check_reaches.edoxa:14: error: never: cosine cannot be used: the compiler runs this goal, which must only compute, with no input or output, clock or C code

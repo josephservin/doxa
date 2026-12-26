@@ -1,0 +1,9 @@
+-- how a check is written, and its types
+module check_wrong.
+check "no goal".
+check "too much" [1] :- 1 = 1.
+never "%s and %s" [X] :- X = 1.
+never "%s" [Y] :- 1 = 1.
+never "%d" [X] :- X = 1.
+check "for proofs" :- 1 = 1 because "no".
+main :- true.

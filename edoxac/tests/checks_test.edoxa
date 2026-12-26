@@ -1,0 +1,27 @@
+-- Checks that hold: the program compiles, and they are not part of it
+module checks_test.
+accumulate lists, maps, json, meta, proofs, checks_test_part.
+
+kind color ::= red | green | blue.
+type next  color -> color -> o.
+next red green.
+next green blue.
+next blue red.
+type warm  color -> o.
+warm red.
+
+check "each color has a next one" :- not (member C [red, green, blue], not (next C _)).
+never "%s follows %s and %s" [C, A, B] :- next A C, next B C, not (A = B).
+-- closures, maps, JSON, processes and the rules themselves
+check "sums" :- foldl (X\ S\ T\ T is S + X) [1, 2, 3] 0 6.
+check "maps and JSON" :-
+    list_to_map [pr "a" 1] M, get_map "a" M 1, to_json [red, blue] J, json_to_string J "[\"red\",\"blue\"]".
+check "a process answers" :- new_channel Ch, spawn (Ch ! 5), Ch ? 5.
+check "warm has facts only" :- rules_of (warm _) Rs, not (member (rule _ _ B _ _) Rs, not (B = both [])).
+check "a proof" :- explain (next red _) P, proof_uses P "next".
+check "of the other module" :- part_size 3.
+check "several solutions, once" :- next _ _.
+
+main :- findall (next red) L, print L, nl, own "a predicate called check may be declared: checks_test_part", nl.
+type own  string -> o.
+own T :- print T.

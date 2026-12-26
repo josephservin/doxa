@@ -60,6 +60,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
 | Rules as data: `rules_of`, `theory_of`, `prove`, `derive`, `compare_rules` (module `meta`) | done 2026-12-26 (`edoxac/src/check/meta.cpp`, `edoxac/lib/meta.edoxa`; `edoxac/tests/meta_test.edoxa`; reference §14.8) |
 | Values of any kind as JSON and back (`to_json`, `from_json`), and on several lines (`term_to_text`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`, `term.cpp`; `edoxac/tests/values_test.edoxa`; reference §14.3) |
+| `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cpp`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -232,7 +233,7 @@ To look at first:
 
 ### Ideas from the D language
 
-*Status: noted 2026-12-25; only the C and C++ bindings are done.*
+*Status: noted 2026-12-25; the C and C++ bindings (4) and code run by the compiler (5) are done.*
 
 D is strong in what makes a compiled language comfortable every day. In the
 order in which they seem worth it:
@@ -259,9 +260,9 @@ order in which they seem worth it:
    Next:
    - `edoxa bind header.h`: write the block from the header;
    - callbacks that C keeps after the call, or makes from a thread of its own.
-5. **Code run by the compiler** (CTFE in D): check fixed norms and ontologies
-   while compiling, so that an antinomy is an error of compilation. Probably after
-   `CodegenSession` and the JIT.
+5. **Code run by the compiler** (CTFE in D): *done (2026-12-26)*, `check` and `never`: fixed norms
+   and facts are checked while compiling, so that an antinomy is an error of compilation. Not a
+   part: values computed by the compiler for the program.
 6. **A report of allocations** (`-profile=gc` in D): where a program allocates.
    Simpler than a checked `@nogc`.
 
@@ -419,7 +420,7 @@ stayed `explain`, since predicates are told apart by their number of arguments):
 ### Metaprogramming: programs that read, check and write programs
 
 *Status: use 1 is done (2026-12-26), module `meta`, reference §14.8; explanations are done by
-the compiler (see above); of use 4, printing and JSON are done (reference §14.3). The rest are ideas.*
+the compiler (see above); of use 4, printing and JSON are done (reference §14.3); use 5 is done (§14.9). The rest are ideas.*
 
 A clause can be an ordinary term in λProlog: its variables are bound by `x\` and
 `pi`, so that a program can take it apart and build it without mixing up names. D
@@ -448,14 +449,18 @@ What each needs:
   abstractions are predicates, so that the interpreter is small. Not yet: rules read from
   text, `pi` and processes in `prove`, and a call of the compiled program for what has
   no rule.
-- 3 and 5 need the compiler to run Edoxa code: `CodegenSession` and the JIT, or a
-  compiler that builds the macros of a module first and runs them as a program.
-
+- 3 needs the compiler to run Edoxa code. A compiler that builds the macros of a module first and
+  runs them as a program is enough, as 5 shows; `CodegenSession` and the JIT would only be faster.
 - 4: *printing and JSON are done* without macros: the compiler describes the type of a value to
   the runtime (`typerep`), as it does for `send_term`. Not yet: test data for a kind, from the
   same description; names for the arguments of a constructor, which JSON objects would use; `map`.
 
-Next: 5, or test data. Macros last, for a new notation costs every reader and every tool (`fmt`,
+- 5: *done* without the JIT: `edoxac` compiles the checks as a program of their own, runs it with a
+  limit of time and memory, and turns its output into errors. They may only compute, since the
+  editor compiles a file when it is opened. Not yet: the line of the norm or fact at fault, not
+  only that of the check; checks that a library makes on the modules that use it.
+
+Next: test data. Macros last, for a new notation costs every reader and every tool (`fmt`,
 the VS Code grammar) something.
 
 ### Optional determinism declarations, checked by the compiler

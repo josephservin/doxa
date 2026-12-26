@@ -257,6 +257,15 @@ struct Module {
     int Line = 0;
   };
   std::vector<ExternBlock> Externs;
+  // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
+  // (check/checks.cpp)
+  struct Check {
+    bool Never = false;
+    std::string Text; // of check
+    std::string Pred; // check: o, G;  never: string -> o, the text for each solution
+    int Line = 0;
+  };
+  std::vector<Check> Checks;
   bool IsLibrary = false;
 
   TypeDef *findType(const std::string &Name, size_t Arity) const;

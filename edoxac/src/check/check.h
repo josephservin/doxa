@@ -40,6 +40,14 @@ bool rulesProgram(Program &P);     // rules_of, theory_of: clauses as terms (met
 // explain G P becomes G with its proof. Of main, for tests: 1: main is run with its
 // proof; 2: which looks into the library too
 bool explainProgram(Program &P, int OfMain = 0);
+// check and never (checks.cpp). runChecks: compile and run them, as a program of their
+// own, and report what they find. In the edoxac that compiles this program,
+// checksMain makes them its main and checksPure refuses what reaches outside
+bool hasChecks(const Program &P);
+bool runChecks(const Program &P, const std::string &Edoxac, const std::string &Input,
+               const std::vector<std::string> &Includes, int Seconds);
+void checksMain(Program &P);
+bool checksPure(const Program &P);
 bool inferProgram(Program &P);     // procedures, groundness, determinism (no declarations needed)
 
 #endif

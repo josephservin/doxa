@@ -1,0 +1,27 @@
+-- check__runner: what the compiler runs for the checks of a program,
+--
+--   check "every shop has a keeper" :- not (shop S, not (keeper S _)).
+--   never "%s and %s contradict each other" [A, B] :- opposed A B.
+--
+-- (reference, 14.9). A module with checks imports it by itself. The compiler reads
+-- the output:
+--   B <check>                  begins
+--   F <check>                  its goal has no solution
+--   S <check> <bytes>          a solution, with its text
+module check__runner.
+accumulate proofs.
+
+extern runtime {
+    func check__shown  A -> string = "edoxa_term_shown".
+}
+func check__text  list string -> string.
+check__text Ss = concat Ss.
+
+type check__true  string -> o -> o.
+type check__none  string -> (string -> o) -> o.
+type check__said  string -> list string -> o.
+check__true Id P :- print "B ", print Id, nl, flush, (if P then true else print "F ", print Id, nl), flush.
+check__none Id P :- print "B ", print Id, nl, flush, first_solutions 11 P Ts, check__said Id Ts, flush.
+check__said _ [].
+check__said Id [T | Ts] :-
+    print "S ", print Id, print " ", N = size T, print N, nl, print T, nl, check__said Id Ts.

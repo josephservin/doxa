@@ -1,0 +1,16 @@
+check_fails.edoxa:16: error: check failed: there is a way from d
+check_fails.edoxa:17: error: a leads back to itself, 100% sure
+check_fails.edoxa:17: error: b leads back to itself, 100% sure
+check_fails.edoxa:18: error: a text
+of two lines with pr 1 "x"
+check_fails.edoxa:19: error: 1 is a number
+check_fails.edoxa:19: error: 2 is a number
+check_fails.edoxa:19: error: 3 is a number
+check_fails.edoxa:19: error: 4 is a number
+check_fails.edoxa:19: error: 5 is a number
+check_fails.edoxa:19: error: 6 is a number
+check_fails.edoxa:19: error: 7 is a number
+check_fails.edoxa:19: error: 8 is a number
+check_fails.edoxa:19: error: 9 is a number
+check_fails.edoxa:19: error: 10 is a number
+check_fails.edoxa:19: error: ... and more

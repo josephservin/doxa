@@ -1,0 +1,6 @@
+check_wrong.edoxa:3: error: write a check as check "what holds" :- goal.
+check_wrong.edoxa:4: error: write a check as check "what holds" :- goal.
+check_wrong.edoxa:5: error: never: the text has 2 %s, but there are 1 arguments
+check_wrong.edoxa:6: error: never: the variable Y does not occur in the clause
+check_wrong.edoxa:7: error: never: in the text, %s stands for an argument of any type and %% for a percent sign
+check_wrong.edoxa:8: error: because: a check has no part in a proof

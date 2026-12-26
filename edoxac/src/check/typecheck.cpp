@@ -785,6 +785,7 @@ public:
       T->Ct = D.second.C;
       T->Fn = D.second.P;
     }
+    std::vector<std::pair<int, std::string>> Bads; // in the order of the text, not of the addresses
     for (auto &D : E.Reps) {
       Term *T = const_cast<Term *>(D.first);
       TypeP X = resolve(D.second, E);
@@ -792,12 +793,16 @@ public:
       T->K = Term::String;
       T->Name = describe(X, Bad);
       if (Bad) {
-        LogErrorAt(File, T->Line, Bad->K == Type::Var || Bad->Name[0] == '\''
+        Bads.push_back({T->Line, Bad->K == Type::Var || Bad->Name[0] == '\''
                                       ? "the type of a term to be sent or read is not known here; let the enclosing "
                                         "predicate have a last argument of type typerep A, and pass it on"
                                       : "terms of type " + X->str() + " cannot be sent or read: " + Bad->str() +
-                                            " has no constructors");
+                                            " has no constructors"});
       }
+    }
+    std::sort(Bads.begin(), Bads.end());
+    for (auto &B : Bads) {
+      LogErrorAt(File, B.first, B.second);
     }
     for (auto &D : E.Calls) {
       const_cast<Goal *>(D.first)->Pred = D.second;

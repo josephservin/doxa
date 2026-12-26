@@ -1,0 +1,8 @@
+-- an error in a check is one of compilation, and ends the checks
+module check_stops.
+type down  int -> o.
+down N :- if N = 0 then error "at the bottom" else (M is N - 1, down M).
+check "it goes up" :- 1 < 2.
+check "it stops" :- down 3.
+check "not run" :- 1 > 2.
+main :- print "not reached\n".

@@ -2471,6 +2471,13 @@ public:
         return;
       }
     }
+    if (C && isCheck(C)) {
+      if (Because) {
+        error(PC.ReasonLine, "because: a check has no part in a proof");
+      }
+      checkItem(C);
+      return;
+    }
     if (C) {
       PC.T = C;
       PC.Line = C->Line;
@@ -2478,59 +2485,113 @@ public:
     }
   }
 
-  // The text of 'because' and its arguments, as pieces: "%s did %s" [X, Y] is
-  // X, " did ", Y
-  void reason(const PendingClause &PC, Clause &C, Converter &Cv) {
-    int L = PC.ReasonLine;
-    if (!L) {
+  // check "text" :- G.   never "text" [X, ...] :- G.   A module that declares a
+  // predicate check or never has clauses with such heads instead
+  bool isCheck(const TermP &C) {
+    const TermP &H = C->is(":-", 2) ? C->Args[0] : C;
+    if (H->K != Term::Functor || (H->Name != "check" && H->Name != "never") || H->Args.empty() ||
+        H->Args[0]->K != Term::String) {
+      return false;
+    }
+    return std::none_of(M->Preds.begin(), M->Preds.end(), [&](auto &P) { return P->Name == H->Name; });
+  }
+
+  void checkItem(const TermP &C) {
+    int L = C->Line;
+    const TermP &H = C->is(":-", 2) ? C->Args[0] : C;
+    bool Never = H->Name == "never";
+    if (!C->is(":-", 2) || H->Args.size() > (Never ? 2 : 1)) {
+      error(L, Never ? "write a check as never \"%s and %s contradict each other\" [X, Y] :- goal."
+                     : "write a check as check \"what holds\" :- goal.");
       return;
     }
-    std::vector<TermP> Args;
-    if (!listElements(PC.ReasonArgs, Args)) {
-      error(L, "because: the arguments of the text are a list, as in because \"%s is a minor\" [X]");
+    Module::Check K{Never, H->Args[0]->Name, "", L};
+    K.Pred = std::string(Never ? "never__" : "check__") + std::to_string(M->Checks.size() + 1);
+    M->Checks.push_back(K);
+    if (!Never) {
+      addPred(K.Pred, Type::pred({}), L, "", {}, Det::Det, false);
+      PendingClause PC;
+      PC.T = Term::app(":-", {Term::atom(K.Pred, L), C->Args[1]}, L);
+      PC.Line = L;
+      Clauses.push_back(PC);
       return;
+    }
+    // never__1 Text :- G, Text = check__text ["...", check__shown X, ...].
+    addPred(K.Pred, Type::pred({stringType()}), L, "", {}, Det::Det, false);
+    std::vector<TermP> Ps;
+    if (!pieces("never", K.Text, H->Args.size() > 1 ? H->Args[1] : Term::atom("nil", L), C->Args[1], L,
+                [&](TermP T, bool Arg) { Ps.push_back(Arg ? Term::app("check__shown", {T}, L) : T); })) {
+      return;
+    }
+    TermP V = Term::var("Text$", L);
+    PendingClause PC;
+    PC.T = Term::app(":-", {Term::app(K.Pred, {V}, L),
+                            Term::app(",", {C->Args[1], Term::app("=", {V, Term::app("check__text", {mkList(Ps, nullptr, L)}, L)}, L)}, L)},
+                     L);
+    PC.Line = L;
+    Clauses.push_back(PC);
+  }
+
+  // "%s did %s" [X, Y] as pieces: X, " did ", Y. The variables of the arguments
+  // must occur in In
+  template <class F>
+  bool pieces(const std::string &What, const std::string &Text, const TermP &List, const TermP &In, int L, F Out) {
+    std::vector<TermP> Args;
+    if (!listElements(List, Args)) {
+      error(L, What + ": the arguments of the text are a list, as in " + What + " \"%s is a minor\" [X]");
+      return false;
     }
     std::vector<std::string> Known, Used;
-    termVars(PC.T, Known);
+    termVars(In, Known);
     for (auto &A : Args) {
       termVars(A, Used);
     }
     for (auto &V : Used) {
       if (std::find(Known.begin(), Known.end(), V) == Known.end()) {
-        error(L, "because: the variable " + (V[0] == '_' ? "_" : V) + " does not occur in the clause");
-        return;
+        error(L, What + ": the variable " + (V[0] == '_' ? "_" : V) + " does not occur in the clause");
+        return false;
       }
     }
     std::string Piece;
     size_t N = 0;
     auto Add = [&] {
       if (!Piece.empty()) {
-        C.Reason.push_back(Term::string(Piece, L));
+        Out(Term::string(Piece, L), false);
         Piece.clear();
       }
     };
-    for (size_t I = 0; I < PC.Reason.size(); ++I) {
-      char Next = I + 1 < PC.Reason.size() ? PC.Reason[I + 1] : 0;
-      if (PC.Reason[I] != '%') {
-        Piece += PC.Reason[I];
+    for (size_t I = 0; I < Text.size(); ++I) {
+      char Next = I + 1 < Text.size() ? Text[I + 1] : 0;
+      if (Text[I] != '%') {
+        Piece += Text[I];
         continue;
       }
       if (Next != 's' && Next != '%') {
-        error(L, "because: in the text, %s stands for an argument of any type and %% for a percent sign");
-        return;
+        error(L, What + ": in the text, %s stands for an argument of any type and %% for a percent sign");
+        return false;
       }
       ++I;
       if (Next == '%') {
         Piece += '%';
       } else if (N++ < Args.size()) {
         Add();
-        C.Reason.push_back(Cv.term(Args[N - 1]));
+        Out(Args[N - 1], true);
       }
     }
     Add();
     if (N != Args.size()) {
-      error(L, "because: the text has " + std::to_string(N) + " %s, but there are " + std::to_string(Args.size()) +
+      error(L, What + ": the text has " + std::to_string(N) + " %s, but there are " + std::to_string(Args.size()) +
                    " arguments");
+      return false;
+    }
+    return true;
+  }
+
+  // The text of 'because' and its arguments
+  void reason(const PendingClause &PC, Clause &C, Converter &Cv) {
+    if (PC.ReasonLine) {
+      pieces("because", PC.Reason, PC.ReasonArgs, PC.T, PC.ReasonLine,
+             [&](TermP T, bool Arg) { C.Reason.push_back(Arg ? Cv.term(T) : T); });
     }
   }
 
@@ -2573,6 +2634,9 @@ public:
     }
     if (!Models.empty()) {
       import("ihl");
+    }
+    if (!M->Checks.empty()) {
+      import("check__runner");
     }
     for (auto &C : Clauses) {
       clause(C);

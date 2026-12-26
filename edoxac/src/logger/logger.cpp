@@ -3,6 +3,7 @@
 #include <cstdio>
 
 int ErrorCount = 0;
+bool NoWarnings = false;
 
 void LogErrorAt(const std::string &File, int Line, const std::string &Msg) {
   ++ErrorCount;
@@ -10,6 +11,9 @@ void LogErrorAt(const std::string &File, int Line, const std::string &Msg) {
 }
 
 void LogWarningAt(const std::string &File, int Line, const std::string &Msg) {
+  if (NoWarnings) {
+    return;
+  }
   fprintf(stderr, "%s:%d: warning: %s\n", File.c_str(), Line, Msg.c_str());
 }
 

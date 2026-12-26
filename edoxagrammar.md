@@ -291,6 +291,8 @@ list        ::= '[' ']'
 clause      ::= atom [ ':-' goal ] [ 'because' string [ list ] ] '.'     (* a reason, for explanations *)
             |   atom '=' term [ ':-' goal ] '.'
             |   atom '-->' dcgbody '.'
+            |   'check' string ':-' goal '.'                                 (* run by the compiler *)
+            |   'never' string [ list ] ':-' goal '.'
 
 atom        ::= const { arg }
             |   const '(' [ term { ',' term } ] ')'

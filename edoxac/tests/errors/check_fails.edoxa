@@ -1,0 +1,21 @@
+-- checks that fail: each at its line, and each solution of a never once
+module check_fails.
+accumulate lists.
+type edge  string -> string -> o.
+edge "a" "b".
+edge "b" "c".
+edge "c" "a".
+type path  int -> string -> string -> o.
+path N X Y :- N > 0, edge X Y.
+path N X Y :- N > 0, edge X Z, M is N - 1, path M Z Y.
+type upto  int -> int -> o.
+upto N N.
+upto I N :- I < 30, J is I + 1, upto J N.
+
+check "there is an edge" :- edge _ _.
+check "there is a way from d" :- edge "d" _.
+never "%s leads back to itself, 100%% sure" [X] :- member X ["a", "b", "z"], path 5 X X.
+never "a text\nof two lines with %s" [pr 1 "x"] :- edge "a" _.
+never "%s is a number" [N] :- upto 1 N.
+never "nothing" :- edge "z" _.
+main :- print "not reached\n".

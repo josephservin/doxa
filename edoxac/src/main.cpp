@@ -54,6 +54,8 @@ struct Options {
   std::vector<std::string> LinkLibs;
   std::vector<std::string> LinkFiles;
   int ExplainMain = 0;
+  int CheckSeconds = 10;                    // for check and never, together
+  bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cpp
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;
@@ -71,6 +73,8 @@ static void usage() {
           "  -march=native  optimize code generation for the host CPU and SIMD features\n"
           "  -mcpu=<cpu>    target a specific CPU model (default: generic)\n"
           "  --check        stop after semantic analysis\n"
+          "  --no-checks    do not run the checks of the program (check, never)\n"
+          "  --check-seconds <n>  stop the checks after <n> seconds (default: 10)\n"
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
@@ -115,6 +119,12 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Check = true;
     } else if (A == "--explain-main" || A == "--explain-main=all") {
       O.ExplainMain = A.back() == 'l' ? 2 : 1; // for tests/explain.sh
+    } else if (A == "--no-checks") {
+      O.NoChecks = true;
+    } else if (A == "--check-seconds" && I + 1 < argc && atoi(argv[I + 1]) > 0) {
+      O.CheckSeconds = atoi(argv[++I]);
+    } else if (A == "--compile-checks") {
+      O.CompileChecks = true;
     } else if (A == "--dump") {
       O.Dump = true;
     } else if (A == "-g") {
@@ -305,6 +315,7 @@ int main(int argc, char **argv) {
     return 2;
   }
 
+  NoWarnings = O.CompileChecks;
   Toolchain Tools = findToolchain(argv[0]);
   for (const std::string &P : {Tools.Runtime, Tools.Lib}) {
     if (!exists(P)) {
@@ -314,11 +325,27 @@ int main(int argc, char **argv) {
   }
   Program Prog;
   if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
-      !flattenProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || !inferProgram(Prog)) {
+      !flattenProgram(Prog)) {
+    return 1;
+  }
+  if (O.CompileChecks) {
+    checksMain(Prog);
+  }
+  if (!rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
+    return 1;
+  }
+  auto Checked = [&] {
+    return O.CompileChecks || O.NoChecks || !hasChecks(Prog) ||
+           runChecks(Prog, sys::fs::getMainExecutable(argv[0], (void *)(intptr_t)&findToolchain), O.Input, O.Includes,
+                     O.CheckSeconds);
+  };
+  // a module without main cannot be compiled alone, but its checks can be run
+  bool HasMain = Prog.Main->findPred("main", 0, false);
+  if ((!HasMain && !Checked()) || !inferProgram(Prog) || (HasMain && !Checked())) {
     return 1;
   }
   ExternGlue Glue;
-  if (!externGlue(Prog, Glue)) {
+  if (!O.CompileChecks && !externGlue(Prog, Glue)) { // checks do not reach C code
     return 1;
   }
   O.LinkFiles.insert(O.LinkFiles.end(), Glue.Files.begin(), Glue.Files.end());
