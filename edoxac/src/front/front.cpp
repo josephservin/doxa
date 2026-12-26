@@ -930,7 +930,7 @@ public:
     }
     R.advance();
     if (R.cur().Kind != tok_name || !parseDet(R.cur().Text, MD.D)) {
-      error(Line, "mode " + MD.Name + ": expected a determinism (det, semidet, multi, nondet, cc_multi, or cc_nondet)");
+      error(Line, "mode " + MD.Name + ": expected a determinism (det, semidet, multi, nondet, cc_multi, cc_nondet, failure, or erroneous)");
       R.skipToEnd();
       return;
     }

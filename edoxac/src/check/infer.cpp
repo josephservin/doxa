@@ -1169,6 +1169,50 @@ public:
     return true;
   }
 
+  // Sound conservative check: true iff goal G can never succeed.
+  bool goalAlwaysFails(const GoalP &G) {
+    if (!G) return false;
+    switch (G->K) {
+    case Goal::Fail:
+      return true;
+    case Goal::Conj:
+      for (auto &S : G->Sub) {
+        if (goalAlwaysFails(S)) return true;
+      }
+      return false;
+    case Goal::Disj:
+      if (G->Sub.empty()) return true;
+      for (auto &S : G->Sub) {
+        if (!goalAlwaysFails(S)) return false;
+      }
+      return true;
+    case Goal::ITE:
+      if (G->Sub.size() < 3) return false;
+      return (goalAlwaysFails(G->Sub[0]) && goalAlwaysFails(G->Sub[2])) ||
+             (goalAlwaysFails(G->Sub[1]) && goalAlwaysFails(G->Sub[2]));
+    case Goal::Some:
+    case Goal::Pi:
+    case Goal::NewVars:
+    case Goal::Assume:
+      return !G->Sub.empty() && goalAlwaysFails(G->Sub[0]);
+    case Goal::Call:
+      if (G->Pred && !G->Pred->Foreign.empty()) {
+        return G->CallDet == Det::Failure || G->CallDet == Det::Erroneous;
+      }
+      return false;
+    default:
+      return false;
+    }
+  }
+
+  bool procAlwaysFails(Proc *P) {
+    if (!P || !P->P || P->P->Dynamic || !P->P->Foreign.empty()) return false;
+    for (size_t I = 0; I < P->Bodies.size(); ++I) {
+      if (!goalAlwaysFails(P->Bodies[I])) return false;
+    }
+    return true;
+  }
+
   // True if clause C matches constructor Ct unconditionally at input ArgI,
   // with all other input arguments and Ct's sub-arguments being distinct vars.
   bool clauseMatchesCtor(const Clause &C, const Pattern &In, size_t ArgI, const Ctor &Ct) {
@@ -1474,13 +1518,8 @@ public:
           LogErrorAt(M->File, MD.Line, "mode " + Id + ": a foreign predicate states its modes in its foreign declaration");
           continue;
         }
-        if (MD.D != Det::Semidet && MD.D != Det::Nondet && MD.D != Det::Det && MD.D != Det::Multi &&
-            MD.D != Det::CcMulti && MD.D != Det::CcNondet) {
-          LogErrorAt(M->File, MD.Line,
-                     "mode " + Id + ": only det, semidet, multi, nondet, cc_multi, and cc_nondet can be checked (got " +
-                         detName(MD.D) + ")");
-          continue;
-        }
+        // All 8 Det values are now checked: det, semidet, multi, nondet,
+        // cc_multi, cc_nondet, failure, erroneous.
         Decls.push_back({&MD, M.get(), get(P, MD.In)});
       }
     }
@@ -1566,6 +1605,10 @@ public:
       } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi || D.MD->D == Det::CcMulti) && !D.P->ALO) {
         std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
                           ") it is not proven to always succeed (try semidet/nondet)";
+        LogErrorAt(D.M->File, D.MD->Line, Msg);
+      } else if ((D.MD->D == Det::Failure || D.MD->D == Det::Erroneous) && !procAlwaysFails(D.P)) {
+        std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
+                          ") it is not proven to never succeed";
         LogErrorAt(D.M->File, D.MD->Line, Msg);
       }
     }

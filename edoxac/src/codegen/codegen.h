@@ -9,6 +9,13 @@
 
 #include "hlds/hlds.h"
 
+// Per-session LLVM state container (foundation for ORC JIT / parallel module compilation).
+struct CodegenSession {
+  llvm::LLVMContext Context;
+  llvm::IRBuilder<> Builder{Context};
+  std::unique_ptr<llvm::Module> Module;
+};
+
 // The LLVM context, the IR builder and the module, shared by the whole compiler
 extern llvm::LLVMContext TheContext;
 extern llvm::IRBuilder<> Builder;
