@@ -515,7 +515,10 @@ void put(std::vector<std::pair<std::string, TermP>> &Items, const std::string &K
 
 struct PendingClause {
   TermP T;
-  int Line;
+  int Line = 0;
+  std::string Reason; // because Reason ReasonArgs
+  TermP ReasonArgs;
+  int ReasonLine = 0; // 0: none
 };
 
 class ModuleBuilder {
@@ -2447,9 +2450,78 @@ public:
         return;
       }
     }
+    bool Because = R.splitBecause();
     TermP C = R.readClause();
+    PendingClause PC;
+    if (Because) {
+      PC.ReasonLine = R.cur().Line;
+      PC.Reason = R.cur().Text;
+      R.advance();
+      PC.ReasonArgs = R.cur().Kind == tok_end ? Term::atom("nil", PC.ReasonLine) : rest();
+      if (!PC.ReasonArgs || !end()) {
+        return;
+      }
+    }
     if (C) {
-      Clauses.push_back({C, C->Line});
+      PC.T = C;
+      PC.Line = C->Line;
+      Clauses.push_back(PC);
+    }
+  }
+
+  // The text of 'because' and its arguments, as pieces: "%s did %s" [X, Y] is
+  // X, " did ", Y
+  void reason(const PendingClause &PC, Clause &C, Converter &Cv) {
+    int L = PC.ReasonLine;
+    if (!L) {
+      return;
+    }
+    std::vector<TermP> Args;
+    if (!listElements(PC.ReasonArgs, Args)) {
+      error(L, "because: the arguments of the text are a list, as in because \"%s is a minor\" [X]");
+      return;
+    }
+    std::vector<std::string> Known, Used;
+    termVars(PC.T, Known);
+    for (auto &A : Args) {
+      termVars(A, Used);
+    }
+    for (auto &V : Used) {
+      if (std::find(Known.begin(), Known.end(), V) == Known.end()) {
+        error(L, "because: the variable " + (V[0] == '_' ? "_" : V) + " does not occur in the clause");
+        return;
+      }
+    }
+    std::string Piece;
+    size_t N = 0;
+    auto Add = [&] {
+      if (!Piece.empty()) {
+        C.Reason.push_back(Term::string(Piece, L));
+        Piece.clear();
+      }
+    };
+    for (size_t I = 0; I < PC.Reason.size(); ++I) {
+      char Next = I + 1 < PC.Reason.size() ? PC.Reason[I + 1] : 0;
+      if (PC.Reason[I] != '%') {
+        Piece += PC.Reason[I];
+        continue;
+      }
+      if (Next != 's' && Next != '%') {
+        error(L, "because: in the text, %s stands for an argument of any type and %% for a percent sign");
+        return;
+      }
+      ++I;
+      if (Next == '%') {
+        Piece += '%';
+      } else if (N++ < Args.size()) {
+        Add();
+        C.Reason.push_back(Cv.term(Args[N - 1]));
+      }
+    }
+    Add();
+    if (N != Args.size()) {
+      error(L, "because: the text has " + std::to_string(N) + " %s, but there are " + std::to_string(Args.size()) +
+                   " arguments");
     }
   }
 
@@ -2542,6 +2614,9 @@ public:
       }
       C->Head.push_back(R);
       C->Body = Cv.goal(Body);
+      if (PC.ReasonLine) {
+        error(PC.ReasonLine, "because: an equation of a function has no part in a proof; give the reason to a predicate");
+      }
       Fn->Clauses.push_back(std::move(C));
       return;
     }
@@ -2575,6 +2650,7 @@ public:
       C->Head.push_back(Cv.term(A));
     }
     C->Body = Body ? Cv.goal(Body) : Goal::make(Goal::True, PC.Line);
+    reason(PC, *C, Cv);
     Cands[0]->Clauses.push_back(std::move(C));
   }
 };

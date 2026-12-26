@@ -1,0 +1,5 @@
+because_wrong.edoxa:5: error: because: the text has 2 %s, but there are 1 arguments
+because_wrong.edoxa:6: error: because: in the text, %s stands for an argument of any type and %% for a percent sign
+because_wrong.edoxa:7: error: because: the variable Y does not occur in the clause
+because_wrong.edoxa:8: error: because: the arguments of the text are a list, as in because "%s is a minor" [X]
+because_wrong.edoxa:9: error: because: an equation of a function has no part in a proof; give the reason to a predicate

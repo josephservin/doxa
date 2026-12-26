@@ -1,0 +1,10 @@
+-- mistakes in a reason
+module because_wrong.
+type p  int -> o.
+func f  int -> int.
+p X :- X > 1 because "%s and %s" [X].
+p X :- X > 2 because "%d" [X].
+p X :- X > 3 because "%s" [Y].
+p X :- X > 4 because "%s" [X | Y].
+f X = X because "itself".
+main :- p 1.

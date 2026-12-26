@@ -227,7 +227,7 @@ const grammar = {
       captures: caps(['entity.name.function.edoxa'])
     },
     keywords: {
-      patterns: Object.entries(KEYWORDS).map(([name, list]) => ({ name, match: words(list.split(' ')) }))
+      patterns: [{ name: 'keyword.other.because.edoxa', match: '\\bbecause(?=\\s*")' }, ...Object.entries(KEYWORDS).map(([name, list]) => ({ name, match: words(list.split(' ')) }))]
     },
     library: {
       patterns: [

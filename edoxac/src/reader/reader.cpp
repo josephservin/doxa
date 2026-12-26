@@ -422,3 +422,43 @@ bool Reader::takeDefinition(std::string &Text) {
   Toks.erase(Toks.begin() + E - 2, Toks.begin() + E);
   return true;
 }
+
+bool Reader::splitBecause() {
+  // It ends the declaration: because "text" . or because "text" [ ... ] .
+  auto Ends = [&](size_t I) {
+    if (Toks[I].Kind != tok_name || Toks[I].Text != "because" || Toks[I + 1].Kind != tok_string) {
+      return false;
+    }
+    int Depth = 0;
+    for (I += 2; Toks[I].Kind == tok_punct || Depth; ++I) {
+      if (Toks[I].Kind == tok_end || Toks[I].Kind == tok_eof) {
+        break;
+      }
+      if (Toks[I].Kind == tok_punct) {
+        Depth += Toks[I].Text == "[" || Toks[I].Text == "(";
+        Depth -= Toks[I].Text == "]" || Toks[I].Text == ")";
+        if (!Depth) {
+          ++I;
+          break;
+        }
+      }
+    }
+    return Toks[I].Kind == tok_end;
+  };
+  int Depth = 0;
+  for (size_t I = Pos; Toks[I].Kind != tok_end && Toks[I].Kind != tok_eof; ++I) {
+    const Token &T = Toks[I];
+    if (T.Kind == tok_punct) {
+      Depth += T.Text == "(" || T.Text == "[" || T.Text == "{";
+      Depth -= T.Text == ")" || T.Text == "]" || T.Text == "}";
+    }
+    // At the start of a goal it is an ordinary name, as everywhere else
+    if (Depth || I == Pos || Toks[I - 1].Text == "," || Toks[I - 1].Text == ":-" || !Ends(I)) {
+      continue;
+    }
+    Toks[I].Kind = tok_end;
+    Toks[I].Text = ".";
+    return true;
+  }
+  return false;
+}

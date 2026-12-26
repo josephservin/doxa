@@ -287,7 +287,7 @@ list        ::= '[' ']'
 ## 5. Clauses, Goals, and Processes
 
 ```ebnf
-clause      ::= atom [ ':-' goal ] '.'
+clause      ::= atom [ ':-' goal ] [ 'because' string [ list ] ] '.'     (* a reason, for explanations *)
             |   atom '=' term [ ':-' goal ] '.'
             |   atom '-->' dcgbody '.'
 

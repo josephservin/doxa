@@ -1,0 +1,19 @@
+Art. 1910: ann damaged the fence without an excuse  because_test.edoxa:14
+  the police report 12/3                  because_test.edoxa:9  (fact)
+  not (excused "ann" "fence")             no proof was found
+  not (minor "ann")                       no proof was found
+3
+Art. 1911: eve answers for dan, who damaged the gate  because_test.edoxa:16
+  damaged "dan" "gate"                    because_test.edoxa:11  (fact)
+  parent_of "eve" "dan"                   because_test.edoxa:20  (fact)
+  dan is 8, 10 years short of 18          because_test.edoxa:22
+    child "dan" 8                         because_test.edoxa:13  (fact)
+3
+a judgment of 2019 (100% final)           because_test.edoxa:12  (fact)
+bob owes 1.5 in [1, 2] parts              because_test.edoxa:25
+reason ["bob", " owes ", 1.5, " in ", [1, 2], " parts"] (step (debt "bob" [1, 2] 1.5) "because_test.edoxa:25" [])
+num 1                                     because_test.edoxa:31
+  member 1 [1, 2]                         (not looked into)
+half is 1                                 because_test.edoxa:31
+  member 2 [1, 2]                         (not looked into)
+ok

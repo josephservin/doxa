@@ -138,6 +138,12 @@ extern "C" const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *te
   return t->str;
 }
 
+// shown X: a string as it is, any other term in Edoxa syntax (lib/proofs.edoxa)
+extern "C" int32_t edoxa_term_shown(edoxaTerm **a) {
+  edoxaTerm *t = deref(a[0]);
+  return edoxa_unify(a[1], t->tag == T_STR ? t : stringTerm(showTerm(t, false)));
+}
+
 // call_name C: the predicate of a goal in a proof (lib/proofs.edoxa)
 extern "C" int32_t edoxa_call_name(edoxaTerm **a) {
   edoxaTerm *t = deref(a[0]);

@@ -727,6 +727,9 @@ public:
         Reported = true;
       }
     }
+    for (auto &T : C.Reason) { // of any type
+      Es = term(T, Type::var(freshTypeVarIdForCheck()), std::move(Es));
+    }
     if (Es.empty()) {
       if (!Reported) {
         LogErrorAt(File, C.Line, "type error in clause for " + P.Name);

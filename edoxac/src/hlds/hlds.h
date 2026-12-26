@@ -180,6 +180,10 @@ struct Clause {
   std::string File;
   int Line = 0;
   std::map<std::string, TypeP> VarTypes; // after type checking
+  // ... because "Art. 1: %s did it" [X]: the pieces of the text and the terms
+  // between them. Only explanations use it (check/explain.cpp)
+  std::vector<TermP> Reason;
+  std::vector<GoalP> ReasonGoals; // after flattening: the functions it calls
 };
 
 struct Module;

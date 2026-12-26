@@ -1803,7 +1803,8 @@ liable "ann"                              tort.edoxa:9
 kind proof ::= step call string (list proof)   -- goal, "file:line" of the clause, its proofs
              | fact call string                -- a clause without a body
              | given call                      -- not looked into
-             | absent call.                    -- not G: no proof of G was found
+             | absent call                     -- not G: no proof of G was found
+             | reason (list piece) proof.      -- a clause with because
 ```
 
 - `G` must be a call of a predicate, written out: `explain (liable X) P`. A goal in a
@@ -1812,6 +1813,25 @@ kind proof ::= step call string (list proof)   -- goal, "file:line" of the claus
   it and ask for its name (`call_name`), but not take it apart.
 - The proof of a condition has the branch that was taken, and before it the proof of the
   condition, or `absent` where `else` was taken. `once G` has the proof of `G`.
+- A clause may end in a **reason**, which is printed in place of its goal:
+
+  ```prolog
+  liable X :- damaged X T, not (excused X T)
+      because "Art. 1910: %s damaged the %s without an excuse" [X, T].
+  damaged "ann" "fence" because "the police report 12/3".
+  ```
+
+  ```
+  Art. 1910: ann damaged the fence without an excuse  tort.edoxa:9
+    the police report 12/3                  tort.edoxa:6  (fact)
+    not (excused "ann" "fence")             no proof was found
+  ```
+
+  Each `%s` stands for an argument, of any type, and `%%` for a percent sign. The arguments
+  can use the variables of the clause and call functions (if one fails, the step has no
+  reason). The compiler checks their number. `because` changes nothing else in the
+  clause, costs nothing without `explain`, and is an ordinary name elsewhere. A
+  function has no reasons.
 - Equations, functions, and what `builtin` declares (comparisons, `print`) are left out.
 - `given` stands for goals whose clauses are not looked into: the other modules of the
   library, `extern`, closures (`map p L` is `given` as a whole), `solutions`, processes and
@@ -1823,6 +1843,7 @@ kind proof ::= step call string (list proof)   -- goal, "file:line" of the claus
 |---|---|
 | `print_proof P`, `proof_to_string P` | the proof as an indented text |
 | `proof_leaves P Ls` | what it rests on: its `fact`, `given` and `absent` parts, in order |
+| `reason_text Pieces` | the text of a `reason` |
 | `proof_uses P Name` | the predicate `Name` proves a part of it |
 
 A program pays only for what it explains: the compiler makes a second version of the

@@ -81,6 +81,7 @@ const SCOPES = [
   ['kind file', 'free', 'storage.modifier.mode.edoxa'],
   ['type opened', 'out', 'storage.modifier.mode.edoxa'],
   ['| other', 'other', 'entity.name.function.constructor.edoxa'],
+  ['q X', 'because', 'keyword.other.because.edoxa'],
   ['s -->', '-->', 'keyword.operator.definition.edoxa']
 ];
 

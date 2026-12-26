@@ -36,7 +36,8 @@ struct Explainer {
   Module *Lib;                 // proofs
   PredDecl *Explain = nullptr; // the predicate that is replaced
   PredDecl *Append = nullptr;
-  Ctor *Step = nullptr, *Fact = nullptr, *Given = nullptr, *Absent = nullptr, *Nil = nullptr, *Cons = nullptr;
+  Ctor *Step = nullptr, *Fact = nullptr, *Given = nullptr, *Absent = nullptr, *Reason = nullptr,
+       *Nil = nullptr, *Cons = nullptr;
   TypeDef *CallKind = nullptr;
   std::map<PredDecl *, PredDecl *> Why; // p -> p$why
   std::map<PredDecl *, PredDecl *> Of;  // and back
@@ -407,6 +408,28 @@ struct Explainer {
     return S == std::string::npos ? File : File.substr(S + 1);
   }
 
+  // V = Proof, or V = reason Pieces Proof for a clause with 'because'
+  void prove(const TermP &V, const TermP &Proof, const Clause &C, std::vector<GoalP> &Gs) {
+    int L = C.Line;
+    if (C.Reason.empty()) {
+      Gs.push_back(unify(V, Proof, L));
+      return;
+    }
+    TermP Pieces = make(Nil, {}, L);
+    for (size_t I = C.Reason.size(); I--;) {
+      Pieces = make(Cons, {C.Reason[I], Pieces}, L);
+    }
+    GoalP Said = unify(V, make(Reason, {Pieces, Proof}, L), L);
+    if (C.ReasonGoals.empty()) {
+      Gs.push_back(Said);
+      return;
+    }
+    // A function in the reason that fails must not lose the solution
+    GoalP G = Goal::make(Goal::ITE, L);
+    G->Sub = {conj(C.ReasonGoals, L), Said, unify(V, Proof, L)};
+    Gs.push_back(G);
+  }
+
   void clauses(PredDecl *P) {
     PredDecl *W = Why[P];
     for (auto &C : P->Clauses) {
@@ -420,12 +443,14 @@ struct Explainer {
       TermP Head = named(P->Name, C->Head, C->Line);
       TermP Place = Term::string(baseName(C->File) + ":" + std::to_string(C->Line), C->Line);
       if (C->Body->K == Goal::True) {
-        N->Body = unify(V, make(Fact, {Head, Place}, C->Line), C->Line);
+        std::vector<GoalP> Gs;
+        prove(V, make(Fact, {Head, Place}, C->Line), *C, Gs);
+        N->Body = conj(std::move(Gs), C->Line);
       } else {
         std::vector<Item> Items;
         std::vector<GoalP> Gs{goal(C->Body, Items)};
         TermP Ps = list(Items, Gs, C->Line);
-        Gs.push_back(unify(V, make(Step, {Head, Place, Ps}, C->Line), C->Line));
+        prove(V, make(Step, {Head, Place, Ps}, C->Line), *C, Gs);
         N->Body = conj(std::move(Gs), C->Line);
       }
       W->Clauses.push_back(std::move(N));
@@ -518,7 +543,7 @@ struct Explainer {
     Append = Pred("append_proofs", 3);
     CallKind = Lib->findType("call", 0);
     for (auto &C : Lib->findType("proof", 0)->Ctors) {
-      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : Absent) = C.get();
+      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : Absent) = C.get();
     }
     for (auto &C : typeDefByName("list")->Ctors) {
       (C->Name == "nil" ? Nil : Cons) = C.get();

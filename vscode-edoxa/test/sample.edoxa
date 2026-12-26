@@ -17,6 +17,7 @@ extern c "a.h", "b.h" link "m" source "a.c" {  -- a { comment
 }
 double X = X * 1_000_000 + 1.5e-3.
 p' [X | Xs] C :- C ? state, not (state = nil), X \= 'it''s', step' "a ""b"" \n %5.2f%%", D-->X.
+q X :- r X because "%s is so" [X].
 s --> [the], {X is 3 mod 2}, np.
 agent ann : fact receives cmd uses a, b {
     believe door_open, not at = 0.5.

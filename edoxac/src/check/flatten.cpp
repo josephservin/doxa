@@ -410,6 +410,9 @@ public:
       countVars(H, ClauseCounts);
     }
     countGoal(C.Body, ClauseCounts);
+    for (auto &T : C.Reason) {
+      countVars(T, ClauseCounts);
+    }
     SkipLambdas = false;
     // Head arguments containing function calls or lambdas become variables
     std::vector<GoalP> Pre;
@@ -434,6 +437,9 @@ public:
       Body = Cj;
     }
     C.Body = Body;
+    for (auto &T : C.Reason) {
+      T = ext(T, C.ReasonGoals);
+    }
   }
 
   void run() {

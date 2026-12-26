@@ -1,0 +1,47 @@
+-- Reasons in words: clause because "text" [arguments]
+module because_test.
+accumulate lists, proofs.
+
+type damaged, excused  string -> string -> o.
+type liable  string -> o.
+type child   string -> int -> o.
+type debt    string -> list int -> real -> o.
+damaged "ann" "fence" because "the police report 12/3".
+damaged "bob" "car".
+damaged "dan" "gate".
+excused "bob" "car" because "a judgment of 2019 (100%% final)".
+child "dan" 8.
+liable X :- damaged X T, not (excused X T), not (minor X)
+    because "Art. 1910: %s damaged the %s without an excuse" [X, T].
+liable X :- damaged Y T, parent_of X Y, minor Y
+    because "Art. 1911: %s answers for %s, who damaged the %s" [X, Y, T].
+
+type parent_of  string -> string -> o.
+parent_of "eve" "dan".
+type minor  string -> o.
+minor X :- child X N, N < 18 because "%s is %s, %s years short of 18" [X, N, 18 - N].
+
+-- the values are those at the end of the proof; terms are in Edoxa syntax
+debt X L R :- L = [1, N], N = 2, R = 1.5 because "%s owes %s in %s parts" [X, R, L].
+
+-- a function that fails gives no reason, but the goal still holds
+func half int -> int.
+half N = M :- 0 is N mod 2, M = N div 2.
+type num int -> o.
+num N :- member N [1, 2] because "half is %s" [half N].
+
+-- elsewhere it is an ordinary name
+type because  string -> list int -> o.
+because "x" [1].
+type ordinary  o.
+ordinary :- because "x" [N], N = 1, (true ; because "y" [N]).
+
+main :-
+    ( explain (liable X) P, print_proof P, proof_leaves P Ls, print (length_of Ls), nl, fail ; true ),
+    explain (excused _ _) P1, print_proof P1,
+    explain (debt "bob" _ _) P2, print_proof P2, print P2, nl,
+    ( explain (num _) P3, print_proof P3, fail ; true ),
+    ( liable "eve", num 1, ordinary, proof_uses P1 "excused" -> print "ok" ; print "wrong" ), nl.
+
+func length_of  list A -> int.
+length_of L = N :- length L N.
