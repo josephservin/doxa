@@ -61,6 +61,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
 | Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
+| JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in

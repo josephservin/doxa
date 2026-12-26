@@ -1,0 +1,129 @@
+-- moise: Moise organizational model (Structural, Functional, Normative)
+-- compiled directly onto Edoxa's Kelsenian normative system (`kelsen`).
+--
+-- Dimensions:
+--   1. Structural (SS): roles, role hierarchy (inheritance), compatibility,
+--      cardinality, groups, and validated role adoption.
+--   2. Functional (FS): schemes, missions, goal dependency trees
+--      (leaf / seq / par / choice), and goal/mission completion.
+--   3. Normative (NS): compiles role -> mission norms straight into a
+--      `kelsen.lorder` so precedence, exceptions, deadlines, and sanctions work
+--      uniformly.
+module moise.
+accumulate lists, kelsen.
+
+-- ---------------------------------------------------------------------------
+-- 1. Structural Specification (SS)
+
+kind role_spec   ::= role_spec string int int.         -- name, min_agents, max_agents
+kind role_sub    ::= role_sub string string.           -- sub_role, super_role
+kind role_compat ::= role_compat string string.        -- role_a, role_b (compatible)
+kind role_assign ::= role_assign string string.        -- agent_name, role_name
+
+kind group_spec  ::= group_spec string
+                                (list role_spec)
+                                (list role_sub)
+                                (list role_compat).
+
+-- Direct or transitive role inheritance: sub_role R1 R2
+type sub_role  list role_sub -> string -> string -> o.
+sub_role _ R R.
+sub_role Subs R1 R2 :-
+    member (role_sub R1 Mid) Subs,
+    sub_role Subs Mid R2.
+
+type count_role  string -> list role_assign -> int -> o.
+count_role _ [] 0.
+count_role R [role_assign _ R | Rest] N :- count_role R Rest N0, N is N0 + 1.
+count_role R [role_assign _ R2 | Rest] N :- not(R = R2), count_role R Rest N.
+
+type roles_of_agent  string -> list role_assign -> list string -> o.
+roles_of_agent _ [] [].
+roles_of_agent Ag [role_assign Ag R | Rest] [R | Out] :- roles_of_agent Ag Rest Out.
+roles_of_agent Ag [role_assign Ag2 _ | Rest] Out :- not(Ag = Ag2), roles_of_agent Ag Rest Out.
+
+type pair_compatible  list role_compat -> string -> string -> o.
+pair_compatible _ R R.
+pair_compatible Comp R1 R2 :- once(member (role_compat R1 R2) Comp).
+pair_compatible Comp R1 R2 :- once(member (role_compat R2 R1) Comp).
+
+type compat_with_all  list role_compat -> string -> list string -> o.
+compat_with_all _ _ [].
+compat_with_all Comp R [R2 | Rest] :-
+    pair_compatible Comp R R2,
+    compat_with_all Comp R Rest.
+
+-- can_adopt_role Group CurrentAssigns Agent Role:
+--   checks role exists, max cardinality not exceeded, and compatible with all
+--   roles Agent already holds.
+type can_adopt_role  group_spec -> list role_assign -> string -> string -> o.
+can_adopt_role (group_spec _ Roles _ Comp) Assigns Agent Role :-
+    once(member (role_spec Role _ Max) Roles),
+    count_role Role Assigns Cnt,
+    Cnt < Max,
+    roles_of_agent Agent Assigns Existing,
+    compat_with_all Comp Role Existing.
+
+-- ---------------------------------------------------------------------------
+-- 2. Functional Specification (FS)
+
+kind goal_tree ::= goal_leaf string
+                 | goal_seq (list goal_tree)
+                 | goal_par (list goal_tree)
+                 | goal_choice (list goal_tree).
+
+kind mission_spec ::= mission_spec string (list string).  -- id, goal names
+kind scheme_spec  ::= scheme_spec string goal_tree (list mission_spec).
+
+type goal_tree_done  goal_tree -> list string -> o.
+goal_tree_done (goal_leaf G) Done :- once(memb G Done).
+goal_tree_done (goal_seq []) _.
+goal_tree_done (goal_seq [T | Ts]) Done :-
+    goal_tree_done T Done,
+    goal_tree_done (goal_seq Ts) Done.
+goal_tree_done (goal_par []) _.
+goal_tree_done (goal_par [T | Ts]) Done :-
+    goal_tree_done T Done,
+    goal_tree_done (goal_par Ts) Done.
+goal_tree_done (goal_choice Ts) Done :-
+    once((member T Ts, goal_tree_done T Done)).
+
+type mission_done  mission_spec -> list string -> o.
+mission_done (mission_spec _ []) _.
+mission_done (mission_spec Id [G | Gs]) Done :-
+    once(memb G Done),
+    mission_done (mission_spec Id Gs) Done.
+
+type scheme_done  scheme_spec -> list string -> o.
+scheme_done (scheme_spec _ Tree _) Done :-
+    goal_tree_done Tree Done.
+
+-- ---------------------------------------------------------------------------
+-- 3. Normative Specification (NS) -> compiled to kelsen.lorder
+
+-- moise_norm Id Role Deontic MissionId Cost
+kind moise_norm ::= moise_norm string string deontic string int.
+
+-- Agents holding Role directly or via a sub-role
+type agents_playing  list role_sub -> list role_assign -> string -> list string -> o.
+agents_playing Subs Assigns Role Agents :-
+    findall (Ag\ sigma R\ (member (role_assign Ag R) Assigns, sub_role Subs R Role)) Agents0,
+    sort_unique Agents0 Agents.
+
+-- Compile Moise norms into a Kelsenian lorder (over string propositions representing missions)
+type moise_to_kelsen
+    string ->
+    group_spec ->
+    list role_assign ->
+    list moise_norm ->
+    lorder string -> o.
+moise_to_kelsen SysName (group_spec _ _ Subs _) Assigns MNorms (lorder KNorms [] [] [pr "moise_base" SysName]) :-
+    compile_moise_norms SysName Subs Assigns MNorms KNorms.
+
+type compile_moise_norms
+    string -> list role_sub -> list role_assign -> list moise_norm -> list (norm string) -> o.
+compile_moise_norms _ _ _ [] [].
+compile_moise_norms SysName Subs Assigns [moise_norm Id Role Deo Mission Cost | Rest]
+                    [norm Id SysName Agents Deo (to_do Mission) (all_of []) Cost | Out] :-
+    agents_playing Subs Assigns Role Agents,
+    compile_moise_norms SysName Subs Assigns Rest Out.

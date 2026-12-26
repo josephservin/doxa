@@ -1,0 +1,145 @@
+-- artifacts: CArtAgO-style shared stateful artifacts & workspaces on pi-calculus.
+--
+-- Each artifact is a concurrent process owning observable properties (key/value
+-- strings) and a subscriber list. Agents focus an artifact to receive signals
+-- automatically whenever a property changes or an event is emitted.
+module artifacts.
+accumulate lists.
+
+kind obs_prop   ::= obs_prop string string.             -- name, value
+kind art_signal ::= art_signal string string string.    -- artifact, name, value
+
+kind art_cmd ::= art_focus (channel art_signal)
+               | art_unfocus (channel art_signal)
+               | art_read string (channel string)
+               | art_set string string (channel int)
+               | art_emit string string
+               | art_stop.
+
+kind ws_cmd ::= ws_register string (channel art_cmd)
+              | ws_lookup string (channel (list (channel art_cmd)))
+              | ws_list (channel (list string))
+              | ws_stop.
+
+-- ---------------------------------------------------------------------------
+-- Property & subscriber helpers
+
+type prop_get  string -> list obs_prop -> string -> o.
+prop_get K [obs_prop K V | _] V.
+prop_get K [_ | Rest] V :- prop_get K Rest V.
+
+type prop_set  string -> string -> list obs_prop -> list obs_prop -> o.
+prop_set K V [] [obs_prop K V].
+prop_set K V [obs_prop K _ | Rest] [obs_prop K V | Rest].
+prop_set K V [P | Rest] [P | Out] :- P = obs_prop K2 _, not(K = K2), prop_set K V Rest Out.
+
+type broadcast_sig  art_signal -> list (channel art_signal) -> o.
+broadcast_sig _ [].
+broadcast_sig Sig [Sub | Rest] :-
+    Sub ! Sig,
+    broadcast_sig Sig Rest.
+
+type remove_sub  channel art_signal -> list (channel art_signal) -> list (channel art_signal) -> o.
+remove_sub _ [] [].
+remove_sub S [S | Rest] Out :- remove_sub S Rest Out.
+remove_sub S [X | Rest] [X | Out] :- not(S = X), remove_sub S Rest Out.
+
+-- ---------------------------------------------------------------------------
+-- Artifact server process
+
+type artifact_loop  string -> channel art_cmd -> list obs_prop -> list (channel art_signal) -> o.
+artifact_loop Name Ch Props Subs :-
+    Ch ? Cmd,
+    ( Cmd = art_focus Sub,
+      ( memb Sub Subs -> Subs1 = Subs ; Subs1 = [Sub | Subs] ),
+      artifact_loop Name Ch Props Subs1
+    ; Cmd = art_unfocus Sub,
+      remove_sub Sub Subs Subs1,
+      artifact_loop Name Ch Props Subs1
+    ; Cmd = art_read K Reply,
+      ( prop_get K Props V -> Reply ! V ; Reply ! "" ),
+      artifact_loop Name Ch Props Subs
+    ; Cmd = art_set K V Ack,
+      prop_set K V Props Props1,
+      broadcast_sig (art_signal Name K V) Subs,
+      Ack ! 1,
+      artifact_loop Name Ch Props1 Subs
+    ; Cmd = art_emit SigName SigVal,
+      broadcast_sig (art_signal Name SigName SigVal) Subs,
+      artifact_loop Name Ch Props Subs
+    ; Cmd = art_stop ).
+
+-- make_artifact Name InitProps Ch: spawns a new artifact server process
+type make_artifact  string -> list obs_prop -> channel art_cmd -> o.
+make_artifact Name InitProps Ch :-
+    new_channel Ch,
+    spawn(artifact_loop Name Ch InitProps []).
+
+type focus_artifact    channel art_cmd -> channel art_signal -> o.
+focus_artifact Art Sub :- Art ! art_focus Sub.
+
+type unfocus_artifact  channel art_cmd -> channel art_signal -> o.
+unfocus_artifact Art Sub :- Art ! art_unfocus Sub.
+
+type read_prop  channel art_cmd -> string -> string -> o.
+read_prop Art Key Val :-
+    new_channel R,
+    Art ! art_read Key R,
+    R ? Val.
+
+type set_prop  channel art_cmd -> string -> string -> o.
+set_prop Art Key Val :-
+    new_channel Ack,
+    Art ! art_set Key Val Ack,
+    Ack ? _.
+
+type emit_signal  channel art_cmd -> string -> string -> o.
+emit_signal Art SigName SigVal :-
+    Art ! art_emit SigName SigVal.
+
+type stop_artifact  channel art_cmd -> o.
+stop_artifact Art :- Art ! art_stop.
+
+-- ---------------------------------------------------------------------------
+-- Workspace registry process
+
+type ws_lookup_entry  string -> list (pair string (channel art_cmd)) -> channel art_cmd -> o.
+ws_lookup_entry Name [pr Name Ch | _] Ch.
+ws_lookup_entry Name [_ | Rest] Ch :- ws_lookup_entry Name Rest Ch.
+
+type ws_loop  channel ws_cmd -> list (pair string (channel art_cmd)) -> o.
+ws_loop Ws Entries :-
+    Ws ? Cmd,
+    ( Cmd = ws_register Name Ch,
+      ws_loop Ws [pr Name Ch | Entries]
+    ; Cmd = ws_lookup Name Reply,
+      ( ws_lookup_entry Name Entries Ch -> Reply ! [Ch] ; Reply ! [] ),
+      ws_loop Ws Entries
+    ; Cmd = ws_list ReplyList,
+      map (P\ N\ sigma C\ P = pr N C) Entries Names,
+      ReplyList ! Names,
+      ws_loop Ws Entries
+    ; Cmd = ws_stop ).
+
+type start_workspace  channel ws_cmd -> o.
+start_workspace Ws :-
+    new_channel Ws,
+    spawn(ws_loop Ws []).
+
+type register_artifact  channel ws_cmd -> string -> channel art_cmd -> o.
+register_artifact Ws Name Ch :- Ws ! ws_register Name Ch.
+
+type lookup_artifact  channel ws_cmd -> string -> channel art_cmd -> o.
+lookup_artifact Ws Name Ch :-
+    new_channel R,
+    Ws ! ws_lookup Name R,
+    R ? [Ch].
+
+type list_artifacts  channel ws_cmd -> list string -> o.
+list_artifacts Ws Names :-
+    new_channel R,
+    Ws ! ws_list R,
+    R ? Names.
+
+type stop_workspace  channel ws_cmd -> o.
+stop_workspace Ws :- Ws ! ws_stop.

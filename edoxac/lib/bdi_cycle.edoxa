@@ -1,0 +1,119 @@
+-- bdi_cycle: a reactive AgentSpeak(L)-style BDI reasoning cycle for Edoxa.
+--
+-- Features:
+--   - Annotated belief base (belief + source, e.g. "percept", "self", "alice")
+--   - Events: +bel, -bel, +!goal, -!goal (automatic failure recovery)
+--   - Plan library: bdi_plan Event Context Body (context checked against beliefs)
+--   - Round-robin intention stack scheduler with traceable action log
+module bdi_cycle.
+accumulate lists.
+
+kind bel_entry B ::= bel_entry B string.  -- belief, source
+
+kind bdi_event B G ::= ev_add_bel B
+                     | ev_del_bel B
+                     | ev_achieve G
+                     | ev_fail G.
+
+kind bdi_step B G ::= step_add_bel B string  -- belief, source
+                    | step_del_bel B
+                    | step_achieve G
+                    | step_act string.
+
+kind bdi_plan B G ::= bdi_plan (bdi_event B G) (list B) (list (bdi_step B G)).
+
+kind intention B G ::= intention (bdi_event B G) (list (bdi_step B G)).
+
+-- bdi_state Beliefs Events Intentions ActionLog
+kind bdi_state B G ::= bdi_state (list (bel_entry B))
+                                 (list (bdi_event B G))
+                                 (list (intention B G))
+                                 (list string).
+
+-- Belief base queries and updates
+type has_bel  B -> list (bel_entry B) -> o.
+has_bel B Bs :- once(member(bel_entry B _, Bs)).
+
+type bel_source  B -> list (bel_entry B) -> string -> o.
+bel_source B Bs Src :- once(member(bel_entry B Src, Bs)).
+
+type add_bel  B -> string -> list (bel_entry B) -> list (bel_entry B) -> o.
+add_bel B Src Bs Out :-
+    ( has_bel B Bs -> Out = Bs ; Out = [bel_entry B Src | Bs] ).
+
+type del_bel  B -> list (bel_entry B) -> list (bel_entry B) -> o.
+del_bel _ [] [].
+del_bel B [bel_entry B _ | Rest] Out :- del_bel B Rest Out.
+del_bel B [E | Rest] [E | Out] :- E = bel_entry B2 _, not(B = B2), del_bel B Rest Out.
+
+type context_holds  list B -> list (bel_entry B) -> o.
+context_holds [] _.
+context_holds [C | Cs] Bs :- has_bel C Bs, context_holds Cs Bs.
+
+-- Find the first applicable plan for an event given current beliefs
+type select_plan  bdi_event B G -> list (bel_entry B) -> list (bdi_plan B G) -> list (bdi_step B G) -> o.
+select_plan Ev Bs [bdi_plan Ev Ctx Body | _] Body :-
+    context_holds Ctx Bs.
+select_plan Ev Bs [_ | Rest] Body :-
+    select_plan Ev Bs Rest Body.
+
+-- Step one event: push an intention if a plan applies; if ev_achieve has no
+-- applicable plan, raise ev_fail automatically for failure recovery.
+type handle_event  bdi_event B G -> list (bdi_plan B G) -> bdi_state B G -> bdi_state B G -> o.
+handle_event Ev Plans (bdi_state Bs Evs Ints Log) (bdi_state Bs Evs1 Ints1 Log) :-
+    ( select_plan Ev Bs Plans Body ->
+        Evs1 = Evs,
+        append Ints [intention Ev Body] Ints1
+    ; ( Ev = ev_achieve G ->
+          append Evs [ev_fail G] Evs1,
+          Ints1 = Ints
+      ; Evs1 = Evs, Ints1 = Ints ) ).
+
+-- Execute one step of an intention (round-robin: remaining steps go to back).
+-- ActExec(Action, Beliefs, NewBeliefs) succeeds if the action executes cleanly.
+type step_intention
+    (string -> list (bel_entry B) -> list (bel_entry B) -> o) ->
+    list (bdi_plan B G) ->
+    intention B G ->
+    bdi_state B G ->
+    bdi_state B G -> o.
+step_intention _ _ (intention _ []) St St.
+step_intention ActExec _ (intention Ev [step_add_bel B Src | Rest]) (bdi_state Bs Evs Ints Log) (bdi_state Bs1 Evs1 Ints1 Log) :-
+    add_bel B Src Bs Bs1,
+    append Evs [ev_add_bel B] Evs1,
+    ( Rest = [] -> Ints1 = Ints ; append Ints [intention Ev Rest] Ints1 ).
+step_intention _ _ (intention Ev [step_del_bel B | Rest]) (bdi_state Bs Evs Ints Log) (bdi_state Bs1 Evs1 Ints1 Log) :-
+    del_bel B Bs Bs1,
+    append Evs [ev_del_bel B] Evs1,
+    ( Rest = [] -> Ints1 = Ints ; append Ints [intention Ev Rest] Ints1 ).
+step_intention _ _ (intention Ev [step_achieve G | Rest]) (bdi_state Bs Evs Ints Log) (bdi_state Bs Evs1 Ints1 Log) :-
+    append Evs [ev_achieve G] Evs1,
+    ( Rest = [] -> Ints1 = Ints ; append Ints [intention Ev Rest] Ints1 ).
+step_intention ActExec _ (intention Ev [step_act Act | Rest]) (bdi_state Bs Evs Ints Log) (bdi_state Bs1 Evs1 Ints1 Log1) :-
+    ( ActExec Act Bs Bs1 ->
+        append Log [Act] Log1,
+        Evs1 = Evs,
+        ( Rest = [] -> Ints1 = Ints ; append Ints [intention Ev Rest] Ints1 )
+    ; Bs1 = Bs,
+      Log1 = Log,
+      Ints1 = Ints,
+      ( Ev = ev_achieve G -> append Evs [ev_fail G] Evs1 ; Evs1 = Evs ) ).
+
+-- bdi_run MaxSteps ActExec Plans InitState FinalState:
+--   Runs the reactive BDI cycle until no events/intentions remain or MaxSteps hits 0.
+type bdi_run
+    int ->
+    (string -> list (bel_entry B) -> list (bel_entry B) -> o) ->
+    list (bdi_plan B G) ->
+    bdi_state B G ->
+    bdi_state B G -> o.
+bdi_run 0 _ _ St St.
+bdi_run _ _ _ (bdi_state Bs [] [] Log) (bdi_state Bs [] [] Log).
+bdi_run N ActExec Plans (bdi_state Bs [Ev | Evs] Ints Log) Final :-
+    N > 0, N1 is N - 1,
+    handle_event Ev Plans (bdi_state Bs Evs Ints Log) St1,
+    bdi_run N1 ActExec Plans St1 Final.
+bdi_run N ActExec Plans (bdi_state Bs [] [Int | Ints] Log) Final :-
+    N > 0, N1 is N - 1,
+    step_intention ActExec Plans Int (bdi_state Bs [] Ints Log) St1,
+    bdi_run N1 ActExec Plans St1 Final.

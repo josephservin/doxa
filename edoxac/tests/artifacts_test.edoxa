@@ -1,0 +1,20 @@
+-- Test artifacts: workspace registry, focus/signal broadcast, read/set properties.
+module artifacts_test.
+accumulate artifacts, processes.
+
+type main o.
+main :-
+    start_workspace Ws,
+    make_artifact "counter" [obs_prop "count" "0"] Art,
+    register_artifact Ws "counter" Art,
+    lookup_artifact Ws "counter" Found,
+    buffered 16 Sub,
+    focus_artifact Found Sub,
+    set_prop Found "count" "42",
+    Sub ? Sig,
+    read_prop Found "count" Val,
+    stop_artifact Found,
+    stop_workspace Ws,
+    ( Sig = art_signal "counter" "count" "42", Val = "42" ->
+        print "ok    artifacts_test (workspace + focus + signal)\n"
+    ; print "FAIL  artifacts_test\n", halt(1) ).

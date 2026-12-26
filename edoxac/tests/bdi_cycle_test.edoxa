@@ -1,0 +1,22 @@
+-- Test bdi_cycle: reactive events, context guards, failure recovery (-!goal).
+module bdi_cycle_test.
+accumulate bdi_cycle.
+
+type exec_act  string -> list (bel_entry string) -> list (bel_entry string) -> o.
+exec_act "open_door" Bs Bs1 :- has_bel "has_key" Bs, add_bel "door_open" "self" Bs Bs1.
+exec_act "pick_key"  Bs Bs1 :- add_bel "has_key" "percept" Bs Bs1.
+exec_act "enter"     Bs Bs1 :- has_bel "door_open" Bs, add_bel "inside" "self" Bs Bs1.
+
+type main o.
+main :-
+    Plans = [
+        bdi_plan (ev_achieve "get_in") ["has_key"] [step_act "open_door", step_act "enter"],
+        bdi_plan (ev_fail "get_in")    []          [step_act "pick_key", step_achieve "get_in"]
+    ],
+    Init = bdi_state [] [ev_achieve "get_in"] [] [],
+    bdi_run 20 exec_act Plans Init (bdi_state FinalBs _ _ Log),
+    ( has_bel "inside" FinalBs,
+      bel_source "has_key" FinalBs "percept",
+      Log = ["pick_key", "open_door", "enter"] ->
+        print "ok    bdi_cycle_test (plan failure recovery)\n"
+    ; print "FAIL  bdi_cycle_test\n", halt(1) ).

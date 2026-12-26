@@ -1,0 +1,24 @@
+-- Test moise: structural roles/cardinality/compatibility, functional goal trees,
+-- and compilation of Moise norms to kelsen.lorder with role inheritance.
+module moise_test.
+accumulate moise.
+
+type main o.
+main :-
+    Group = group_spec "rescue"
+        [role_spec "coordinator" 1 1, role_spec "medic" 1 2, role_spec "leader" 1 1]
+        [role_sub "leader" "coordinator"]
+        [role_compat "coordinator" "medic"],
+    Assigns = [role_assign "alice" "leader", role_assign "bob" "medic"],
+    ( can_adopt_role Group Assigns "bob" "coordinator" -> print "adopt coord ok\n" ; print "adopt coord fail\n" ),
+    ( can_adopt_role Group Assigns "carol" "leader" -> print "card fail\n" ; print "card ok\n" ),
+    Tree = goal_seq [goal_leaf "assess", goal_par [goal_leaf "treat", goal_choice [goal_leaf "evac_air", goal_leaf "evac_road"]]],
+    Scheme = scheme_spec "response" Tree [mission_spec "m1" ["assess", "treat"]],
+    ( scheme_done Scheme ["assess", "treat", "evac_road"] -> print "scheme ok\n" ; print "scheme fail\n" ),
+    ( scheme_done Scheme ["assess", "treat"] -> print "scheme neg fail\n" ; print "scheme neg ok\n" ),
+    MNorms = [moise_norm "n1" "coordinator" obliged "m1" 10],
+    moise_to_kelsen "rescue_sys" Group Assigns MNorms Order,
+    norms_of Order KNorms,
+    ( KNorms = [norm "n1" "rescue_sys" ["alice"] obliged (to_do "m1") (all_of []) 10] ->
+        print "kelsen bridge ok\n"
+    ; print "kelsen bridge fail\n", halt(1) ).

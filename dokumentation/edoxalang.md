@@ -66,6 +66,7 @@ Appendix
 - [A. A suggested alternative syntax](#appendix-a-a-suggested-alternative-syntax)
 - [B. Semantic similarity between concepts (Wu-Palmer)](#appendix-b-semantic-similarity-between-concepts-wu-palmer)
 - [C. Edoxa compared with OCaml](#appendix-c-edoxa-compared-with-ocaml)
+- [D. Multi-agent stack, ecosystem, and comparison with existing systems](#appendix-d-multi-agent-stack-ecosystem-and-comparison-with-existing-systems)
 
 Ideas still under consideration are kept in [dizzyideas.md](dizzyideas.md).
 
@@ -3310,3 +3311,64 @@ Edoxa suits programs about agents: what they believe and intend, what they
 are obliged to do, and what they tell each other. There it provides
 inference, agents as processes and their messages in one typed language,
 instead of a logic engine joined to a library for concurrency.
+
+---
+
+## Appendix D. Multi-agent stack, ecosystem, and comparison with existing systems
+
+This appendix documents the multi-agent, compiler, ecosystem, and tooling
+extensions added to Edoxa and compares them directly with existing languages
+and frameworks.
+
+### D.1. Overview of added modules and tooling
+
+| Layer | Module / Tool | Capabilities |
+|---|---|---|
+| Reactive BDI | `edoxac/lib/bdi_cycle.edoxa` | Annotated beliefs (`bel_entry`), AgentSpeak-style events (`+bel`, `-bel`, `+!goal`, `-!goal`), context-guarded plans, round-robin intention stacks, automatic failure recovery |
+| Shared environments | `edoxac/lib/artifacts.edoxa` | Concurrent π-calculus artifact servers, observable properties, `focus`/`unfocus` signal broadcasting (via buffered subscriber channels), workspace registry |
+| Organizations | `edoxac/lib/moise.edoxa` | Moise Structural (`role_spec`, transitive `role_sub`, compatibility/cardinality), Functional (`goal_tree`: leaf/seq/par/choice, missions, schemes), and Normative bridge (`moise_to_kelsen` → `kelsen.lorder`) |
+| FIPA interop | `edoxac/lib/fipa.edoxa` | Declared `ont_map` translations, `ont_total`/`ont_injective`/`ont_strongly_translatable` checks, `translate_msg` on receipt, `acl_to_heard` bridge to `conversation`, FIPA-ACL `inform`/`request`/`agree`/`refuse` preconditions |
+| ASP bridge | `edoxac/lib/asp.edoxa` | Optional `clingo` integration (`asp_solve`, `asp_solve_one`) returning answer sets as `list (list string)` |
+| Networking & web | `edoxac/lib/http_server.edoxa` | Pure-Edoxa concurrent HTTP/1.1 server on `net.serve_socket` (one π-calculus process per request) |
+| Data & text | `edoxac/lib/regex.edoxa`, `crypto.edoxa`, `zlib.edoxa`, `sqlite.edoxa` | ECMAScript regex (`std::regex`), SHA-256 / HMAC-SHA256 / hex / CSPRNG / constant-time equality, zlib compression (C FFI), SQLite 3 with prepared statements, bound parameters, and multi-row queries (C FFI) |
+| C FFI & CPU tuning | `edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h` | `-L`, `-l`, `--link` (with `-x c` and automatic `-I` for `edoxart.h`), `edoxa_string_value`, `-march=native`, `-mcpu=<cpu>` |
+| Determinism & modes | `edoxac/src/check/infer.cpp`, `codegen.cpp` | `mode` checks for `det`, `semidet`, `multi`, and `nondet`; sound least-fixpoint `ALO` with exhaustive DU constructor coverage; compound `sameInput`, nested body test expansion, negated guard exclusion; non-last clause tail-call fix |
+| Package manager | `edoxac/tools/edoxa_cli.edoxa` | Self-hosted `edoxa`: SemVer 2.0.0 prereleases, lazy git tag checkouts, non-destructive `add`/`remove`, actionable conflict errors, `[assumes]`/`paradox` checking on composition, sparse HTTP registry (`$EDOXA_REGISTRY`), `fmt`, `lint`, `doc`, and interactive `repl` |
+| Debugging & IDE | `edoxac/runtime/tools.cpp`, `vscode-edoxa/` | `--trace-loc`, `--debug-json` (dedicated pipe FDs), file:line breakpoints (`b file.edoxa:15`), zero-dependency DAP adapter (`dap.js`), baseline LSP server (`lsp.js`) |
+
+### D.2. Comparison with Jason and JaCaMo + Moise
+
+JaCaMo combines three separate technologies: **Jason** (AgentSpeak on the JVM),
+**CArtAgO** (Java artifact environments), and **Moise** (XML organizational
+specifications).
+
+| Dimension | Jason / JaCaMo + Moise | Edoxa |
+|---|---|---|
+| Languages & stack | AgentSpeak + Java + XML (3 DSLs on JVM) | Single statically typed language compiled via LLVM |
+| Reactive BDI | Mature event-driven plan library with annotations | `bdi_cycle.edoxa` provides the same event/context/intention/`-!goal` loop, alongside `agents.edoxa`, `karo`, `bratman`, and `cl` |
+| Shared artifacts | CArtAgO workspaces, observable properties, Java operations | `artifacts.edoxa` models every artifact and workspace directly as a typed π-calculus server process |
+| Organization & norms | Moise SS/FS/NS in XML | `moise.edoxa` checks SS/FS and compiles NS straight into `kelsen.lorder`, inheriting precedence preorders, conflict resolution, deadlines, sanctions, and weighted costs |
+| Startup & runtime | JVM startup and heap overhead | Native ARM64/x86-64 binary (`-O2`, optional `-march=native`) |
+| Determinism & replay | Thread-scheduled JVM execution | Deterministic single-worker scheduling, `--trace-loc`, DAP, and Lean-verified runtime core |
+
+**When to choose which:** JaCaMo remains richer for teams with existing Java
+codebases or decades of AgentSpeak teaching material. Edoxa wins when you want
+formal semantics, static types, native speed, unified normative/epistemic logic,
+and deterministic replay in a single toolchain.
+
+### D.3. Comparison with logic programming and ASP systems
+
+| System | Strengths | Edoxa's position |
+|---|---|---|
+| **Mercury** | Industrial-strength determinism (`cc_multi`, uniqueness, strong mode system) | Edoxa adopts `mode` declarations (`det`/`semidet`/`multi`/`nondet`) with exhaustive DU coverage and compound/guard exclusion, while keeping mode inference as the default and adding π-calculus concurrency + agent logics |
+| **SWI-Prolog** | Huge ecosystem, mature interactive REPL, dynamic metaprogramming | Edoxa trades dynamic untyped flexibility for static Hindley–Milner kinds/types, LLVM native codegen, and built-in multi-agent/modal libraries (`edoxa repl` provides a lightweight `?-` loop) |
+| **Elpi** | Clean embedded λProlog engine for proof assistants | Edoxa compiles standalone native binaries with concurrency, networking, C FFI, and agent libraries |
+| **clingo (ASP)** | State-of-the-art combinatorial search and optimization | Edoxa treats ASP as a complement: `asp.edoxa` delegates heavy combinatorial search to `clingo` while keeping explanation, norms, and agency in Edoxa |
+
+### D.4. Comparison with actor, systems, and LLM agent frameworks
+
+| Tradition / System | Strengths | Edoxa's position |
+|---|---|---|
+| **Erlang / Elixir / Akka** | Battle-tested distributed fault-tolerant actors, hot code upgrades | Edoxa shares lightweight channel-based concurrency and supervision primitives (`processes`), but adds logical inference, unification, backtracking, and deontic/epistemic reasoning inside each agent |
+| **Rust / Cargo** | Systems performance, borrow checker, crates.io ecosystem | Edoxa's self-hosted `edoxa` manager mirrors Cargo (`edoxa.toml`, `edoxa.lock`, SHA-256 checksums, SemVer 2.0.0, sparse HTTP registry, `fmt`/`lint`/`doc`) and extends it with `[assumes]`/`paradox` composition checks |
+| **LangGraph / CrewAI / AutoGen** | Rapid Python orchestration of LLM calls and tool APIs | Edoxa serves as a verifiable **neuro-symbolic backbone**: LLMs handle perception and language, while Edoxa enforces typed contracts, formal norms (`kelsen`), belief consistency (`doxalogos`), and auditable deterministic proofs |
