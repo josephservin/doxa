@@ -1,0 +1,41 @@
+drinkers ["ann", "bob"]                   explain_more_test.edoxa:16
+  every <<closure>> ["ann", "bob"]        explain_more_test.edoxa:13
+    likes "ann" "tea"                     explain_more_test.edoxa:6  (fact)
+    every <<closure>> ["bob"]             explain_more_test.edoxa:13
+      likes "bob" "tea"                   explain_more_test.edoxa:7  (fact)
+      every <<closure>> []                explain_more_test.edoxa:12  (fact)
+fond "bob"                                explain_more_test.edoxa:24
+  both <<closure>> <<closure>> "tea"      explain_more_test.edoxa:20
+    likes "bob" "tea"                     explain_more_test.edoxa:7  (fact)
+    try <<closure>>                       explain_more_test.edoxa:22
+      likes "ann" "tea"                   explain_more_test.edoxa:6  (fact)
+lib [1, 2]                                explain_more_test.edoxa:32
+  every <<closure>> [[1, 2]]              explain_more_test.edoxa:13
+    memb 1 [1, 2]                         (not looked into)
+    every <<closure>> []                  explain_more_test.edoxa:12  (fact)
+  passes (rule "r" <<closure>>) "jam"     explain_more_test.edoxa:30
+    call <<closure>> "jam"                (not looked into)
+  map <<closure>> [1, 2] [2, 3]           lists.edoxa:61
+named ["ann", "bob"]                      explain_more_test.edoxa:34
+  map <<closure>> ["ann", "bob"] ["tea", "tea"]  lists.edoxa:61
+    likes "ann" "tea"                     explain_more_test.edoxa:6  (fact)
+    likes "bob" "tea"                     explain_more_test.edoxa:7  (fact)
+  some <<closure>> ["pie", "jam"]         lists.edoxa:72
+    likes "bob" "jam"                     explain_more_test.edoxa:8  (fact)
+trial "eve"                               explain_more_test.edoxa:41
+  guilty "eve"                            explain_more_test.edoxa:39
+    seen "eve"                            explain_more_test.edoxa:41  (assumed)
+rules "bob"                               explain_more_test.edoxa:43
+  guilty "bob"                            explain_more_test.edoxa:39
+    seen "bob"                            explain_more_test.edoxa:43  (assumed)
+      near "bob"                          explain_more_test.edoxa:38  (fact)
+loose "tea"                               explain_more_test.edoxa:47
+  holds <<closure>> "tea"                 explain_more_test.edoxa:47  (assumed)
+    likes "bob" "tea"                     explain_more_test.edoxa:7  (fact)
+guilty "eve"                              explain_more_test.edoxa:39
+  seen "eve"                              explain_more_test.edoxa:51  (assumed)
+[assumed (seen "eve") "explain_more_test.edoxa:51" []]
+every <<closure>> ["jam"]                 explain_more_test.edoxa:13
+  likes "bob" "jam"                       explain_more_test.edoxa:8  (fact)
+  every <<closure>> []                    explain_more_test.edoxa:12  (fact)
+not guilty

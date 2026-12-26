@@ -54,6 +54,9 @@ select X (Y :: L) (Y :: R) :- select X L R.
 delete _ nil nil.
 delete X (Y :: L) R :- if (X = Y) then delete X L R else (delete X L R1, R = Y :: R1).
 
+-- An explanation of these shows the proofs of P
+explain map, filter, foldl, some.
+
 map _ nil nil.
 map P (X :: Xs) (Y :: Ys) :- P X Y, map P Xs Ys.
 

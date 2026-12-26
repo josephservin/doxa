@@ -31,8 +31,8 @@ anc 0 2                                   explain_test.edoxa:31
     anc 2 2                               explain_test.edoxa:30  (fact)
 step (anc 0 2) "explain_test.edoxa:31" [step (next 0 1) "explain_test.edoxa:32" [], step (anc 1 2) "explain_test.edoxa:31" [step (next 1 2) "explain_test.edoxa:32" [], fact (anc 2 2) "explain_test.edoxa:30"]]
 every [2, 4]                              explain_test.edoxa:35
-  not ((member _275 [2, 4]) , (not (even _275)))  no proof was found
-  map <<closure>> [2, 4] [3, 5]           (not looked into)
+  not ((member _282 [2, 4]) , (not (even _282)))  no proof was found
+  map <<closure>> [2, 4] [3, 5]           lists.edoxa:61
 [absent (minor "ann"), fact (damaged "ann" "fence") "explain_test.edoxa:8"]
 ok
 the same proof

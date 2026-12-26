@@ -15,8 +15,9 @@ kind piece  type.
 -- step Goal Place Proofs: proved by the clause at Place ("file:line"), whose body
 --                         has these proofs
 -- fact Goal Place:        the same, for a clause without a body
--- given Goal:             proved, but not looked into: the library, C, closures,
---                         processes, D => G
+-- given Goal:             proved, but not looked into: the library, C, processes,
+--                         closures out of a term, pi
+-- assumed Goal Place Proofs: proved by a clause of D, in D => G at Place
 -- absent Goal:            the search found no proof of Goal. This is what not (Goal)
 --                         says, not that Goal is false
 -- reason Pieces Proof:    a step or a fact of a clause that ends in
@@ -24,6 +25,7 @@ kind piece  type.
 kind proof ::= step call string (list proof)
              | fact call string
              | given call
+             | assumed call string (list proof)
              | absent call
              | reason (list piece) proof.
 
@@ -41,6 +43,13 @@ extern runtime {
 type append_proofs  list proof -> list proof -> list proof -> o.
 append_proofs [] L L.
 append_proofs [P | Ps] L [P | Qs] :- append_proofs Ps L Qs.
+
+-- parts P Ps: the proofs in the step P (the compiler uses it for map and the like)
+type parts  proof -> list proof -> o.
+parts (step _ _ Ps) Ps.
+parts (fact _ _) [].
+parts (assumed _ _ Ps) Ps.
+parts (reason _ P) Ps :- parts P Ps.
 
 -- reason_text Pieces: the text of 'because', with its arguments
 func reason_text  list piece -> string.
@@ -61,6 +70,8 @@ proof_to_string P = concat Ls :- proof_lines P "" Ls [].
 type proof_lines  proof -> string -> list string -> list string -> o.
 proof_lines (step C Pl Ps) In Ls Rest :- step_lines (term_to_string C) (step C Pl Ps) In Ls Rest.
 proof_lines (fact C Pl) In Ls Rest :- step_lines (term_to_string C) (fact C Pl) In Ls Rest.
+proof_lines (assumed C Pl Ps) In [L | Ls] Rest :-
+    L = proof_line (In ^ term_to_string C) (Pl ^ "  (assumed)"), all_lines Ps (In ^ "  ") Ls Rest.
 proof_lines (reason Ts P) In Ls Rest :- step_lines (reason_text Ts) P In Ls Rest.
 proof_lines (given C) In [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) "(not looked into)".
 proof_lines (absent C) In [L | Rest] Rest :-
@@ -77,13 +88,14 @@ all_lines [P | Ps] In Ls Rest :- proof_lines P In Ls Ls1, all_lines Ps In Ls1 Re
 func proof_line  string -> string -> string.
 proof_line Goal Note = pad_right Goal 40 ^ "  " ^ Note ^ "\n".
 
--- proof_leaves P Ls: what P rests on: its facts, and the goals that are given or
+-- proof_leaves P Ls: what P rests on: its facts, assumptions, and the goals that are given or
 -- absent, in order. A step whose clause only compares or computes is one too
 type proof_leaves  proof -> list proof -> o.
 proof_leaves P Ls :- leaves P Ls [].
 
 type leaves  proof -> list proof -> list proof -> o.
 leaves (step C Pl Ps) Ls Rest :- if Ps = [] then Ls = [step C Pl [] | Rest] else all_leaves Ps Ls Rest.
+leaves (assumed C Pl Ps) Ls Rest :- if Ps = [] then Ls = [assumed C Pl [] | Rest] else all_leaves Ps Ls Rest.
 leaves (reason Ts P) Ls Rest :- leaves P Ls1 Rest, (if P = step _ _ [_ | _] then Ls = Ls1 else Ls = [reason Ts P | Rest]).
 leaves (fact C Pl) [fact C Pl | Rest] Rest.
 leaves (given C) [given C | Rest] Rest.
@@ -96,6 +108,7 @@ all_leaves [P | Ps] Ls Rest :- leaves P Ls Ls1, all_leaves Ps Ls1 Rest.
 -- proof_uses P Name: the predicate Name proves something in P (once, however often)
 type proof_uses  proof -> string -> o.
 proof_uses (step C _ Ps) N :- if call_name C = N then true else proofs_use Ps N.
+proof_uses (assumed C _ Ps) N :- if call_name C = N then true else proofs_use Ps N.
 proof_uses (fact C _) N :- call_name C = N.
 proof_uses (reason _ P) N :- proof_uses P N.
 proof_uses (given C) N :- call_name C = N.

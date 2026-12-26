@@ -247,6 +247,9 @@ struct Module {
     int Line = 0;
   };
   std::vector<ModeDecl> ModeDecls;
+  // explain p, q.  (in a module of the library) An explanation looks into the
+  // clauses of these predicates. With their lines
+  std::vector<std::pair<std::string, int>> Explained;
   // extern c "sqlite3.h" link "sqlite3" { ... }  (see extern/extern.h)
   struct ExternBlock {
     bool C = true; // extern c; false: extern cpp

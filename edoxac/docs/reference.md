@@ -1803,6 +1803,7 @@ liable "ann"                              tort.edoxa:9
 kind proof ::= step call string (list proof)   -- goal, "file:line" of the clause, its proofs
              | fact call string                -- a clause without a body
              | given call                      -- not looked into
+             | assumed call string (list proof) -- by a clause of D, in D => G at that line
              | absent call                     -- not G: no proof of G was found
              | reason (list piece) proof.      -- a clause with because
 ```
@@ -1833,16 +1834,38 @@ kind proof ::= step call string (list proof)   -- goal, "file:line" of the claus
   clause, costs nothing without `explain`, and is an ordinary name elsewhere. A
   function has no reasons.
 - Equations, functions, and what `builtin` declares (comparisons, `print`) are left out.
-- `given` stands for goals whose clauses are not looked into: the other modules of the
-  library, `extern`, closures (`map p L` is `given` as a whole), `solutions`, processes and
-  messages, `pi`, `D => G`, and predicates to which some `=>` may add clauses.
+- A predicate that calls a **closure** shows the proof of what it called: in
+  `every (X\ likes X "tea") L` that of each `likes`. This holds for abstractions, for
+  predicates with some arguments given (`every (likes "bob") L`) and for closures passed on
+  as arguments, but not for one taken out of a term. `map`, `filter`, `foldl` and `some` of
+  `lists` give the proofs for all elements below one step.
+- In **`D => G`** a goal proved by a clause of `D` is `assumed`, with the proofs of the
+  body of that clause. The proof of `D => G` is that of `G`.
+- **`kelsen` and `agents`** are looked into where a question is answered (`valid`,
+  `prevailing`, `is_forbidden`, `complies`, `stands_against`, `true_in`, `plan`, ...). Their
+  steps are sentences, and only name what matters; their helpers are left out:
+
+  ```
+  the norm occupancy prevails for court: no norm above it defeats it
+    the norm occupancy applies to court
+      the norm occupancy is valid
+        occupancy derives its validity from a basic norm: ["constitution", "reception", "occupancy"]
+      lit possession (-1.0) is known to hold
+        possession has the certainty -1.0, and -1.0 is asked for
+  ```
+
+  A module of the library names these predicates with `explain valid, prevailing.`;
+  the modules of a program are always looked into, and need no such line.
+- `given` stands for goals whose clauses are not looked into: the rest of the
+  library, `extern`, `solutions` and `findall`, processes and messages, `pi`, and closures
+  out of a term.
 - `absent` is a statement about the search and the clauses of the program. It does not
   say that the goal is false in the world.
 
 | Predicate | |
 |---|---|
 | `print_proof P`, `proof_to_string P` | the proof as an indented text |
-| `proof_leaves P Ls` | what it rests on: its `fact`, `given` and `absent` parts, in order |
+| `proof_leaves P Ls` | what it rests on: its `fact`, `assumed`, `given` and `absent` parts, in order |
 | `reason_text Pieces` | the text of a `reason` |
 | `proof_uses P Name` | the predicate `Name` proves a part of it |
 

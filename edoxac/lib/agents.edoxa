@@ -47,6 +47,10 @@ type values      agent P -> list vlink -> o.
 type audience    agent P -> list (list string) -> o.
 type intentions  agent P -> list intention -> o.
 
+-- What explain G P (module proofs) shows of this module, in the words of because
+explain has_action, has_desire, has_belief, known, assumable, sat_s, sat_a, true_in, possible_in, realises, brings_about.
+explain achieved, intends, plan.
+
 agent_name(agent(N, _, _, _, _, _, _), N).
 world(agent(_, W, _, _, _, _, _), W).
 actions(agent(_, _, A, _, _, _, _), A).
@@ -60,9 +64,12 @@ type has_desire  agent P -> string -> desire P -> o.   -- an active desire by na
 type has_belief  agent P -> P -> o.                    -- some opinion on p
 type prom        agent P -> string -> string -> real -> o.  -- prom(K, Value, Desire, Degree)
 
-has_action(K, N, A) :- actions(K, As), memb(action(N, Pre, Post), As), A = action(N, Pre, Post).
-has_desire(K, N, D) :- desires(K, Ds), memb(desire(N, C, active, V), Ds), D = desire(N, C, active, V).
-has_belief(K, P) :- world(K, W), memb(belief(P, _), W).
+has_action(K, N, A) :- actions(K, As), memb(action(N, Pre, Post), As), A = action(N, Pre, Post)
+    because "%s is an action of the agent" [N].
+has_desire(K, N, D) :- desires(K, Ds), memb(desire(N, C, active, V), Ds), D = desire(N, C, active, V)
+    because "%s is an active desire of the agent" [N].
+has_belief(K, P) :- world(K, W), memb(belief(P, _), W)
+    because "the agent has an opinion on %s" [P].
 prom(K, V, D, X) :- values(K, Vs), memb(vlink(V, D, X), Vs).
 
 -- ---------------------------------------------------------------------------
@@ -74,8 +81,10 @@ cert(W, P, C) :- if (memb(belief(P, C0), W)) then C = C0 else C = 0.0.
 
 -- known: the condition is believed to hold; assumable: it may be assumed
 type known, assumable  list (belief P) -> cond P -> o.
-known(W, cond(P, T)) :- certainty(W, P, X), (if (T > 0.0) then X >= T else X =< T).
-assumable(W, cond(P, T)) :- certainty(W, P, X), (if (T > 0.0) then X >= 0.0 else X =< 0.0).
+known(W, cond(P, T)) :- certainty(W, P, X), (if (T > 0.0) then X >= T else X =< T)
+    because "%s has the certainty %s, and %s is asked for" [P, X, T].
+assumable(W, cond(P, T)) :- certainty(W, P, X), (if (T > 0.0) then X >= 0.0 else X =< 0.0)
+    because "%s has the certainty %s: %s may be assumed" [P, X, T].
 
 -- certainty(W, P, C): as cert, but for a proposition with variables (as in
 -- some X\ at(X)) it tries every belief that matches
@@ -86,22 +95,34 @@ certainty(W, P, 0.0) :- not(memb(belief(P, _), W)).
 -- sat_s(W, C): the conditions C are known to hold; sat_a(W, C): they can
 -- be assumed (C is a list of conditions: a conjunction)
 type sat_s, sat_a  list (belief P) -> list (cond P) -> o.
-sat_s(W, Cs) :- all(known(W), Cs).
-sat_a(W, Cs) :- all(assumable(W), Cs).
+sat_s(W, Cs) :- all(known(W), Cs)
+    because "known to hold: %s" [Cs].
+sat_a(W, Cs) :- all(assumable(W), Cs)
+    because "may be assumed: %s" [Cs].
 
 -- true_in(W, F): the goal formula F is known to hold;
 -- possible_in(W, F): it can be assumed
 type true_in, possible_in  list (belief P) -> formula P -> o.
-true_in(W, lit(P, T)) :- known(W, cond(P, T)).
-true_in(W, all_of(Fs)) :- all(F\ true_in(W, F), Fs).
-true_in(W, any_of(Fs)) :- some(F\ true_in(W, F), Fs).
-true_in(W, neg(F)) :- true_in(W, dual(F)).
-true_in(W, check(G)) :- G(W).
-possible_in(W, lit(P, T)) :- assumable(W, cond(P, T)).
-possible_in(W, all_of(Fs)) :- all(F\ possible_in(W, F), Fs).
-possible_in(W, any_of(Fs)) :- some(F\ possible_in(W, F), Fs).
-possible_in(W, neg(F)) :- possible_in(W, dual(F)).
-possible_in(W, check(G)) :- G(W).
+true_in(W, lit(P, T)) :- known(W, cond(P, T))
+    because "%s is known to hold" [lit(P, T)].
+true_in(W, all_of(Fs)) :- all(F\ true_in(W, F), Fs)
+    because "%s is known to hold" [all_of(Fs)].
+true_in(W, any_of(Fs)) :- some(F\ true_in(W, F), Fs)
+    because "%s is known to hold" [any_of(Fs)].
+true_in(W, neg(F)) :- true_in(W, dual(F))
+    because "%s is known to hold" [neg(F)].
+true_in(W, check(G)) :- G(W)
+    because "the check succeeds".
+possible_in(W, lit(P, T)) :- assumable(W, cond(P, T))
+    because "%s may hold" [lit(P, T)].
+possible_in(W, all_of(Fs)) :- all(F\ possible_in(W, F), Fs)
+    because "%s may hold" [all_of(Fs)].
+possible_in(W, any_of(Fs)) :- some(F\ possible_in(W, F), Fs)
+    because "%s may hold" [any_of(Fs)].
+possible_in(W, neg(F)) :- possible_in(W, dual(F))
+    because "%s may hold" [neg(F)].
+possible_in(W, check(G)) :- G(W)
+    because "the check succeeds".
 
 -- dual(F): the negation of F, pushed down to the literals (not p >= t is
 -- p =< -t; De Morgan for all_of and any_of; a check is negated as failure)
@@ -127,10 +148,12 @@ after(W, action(_, _, Post), Wa) :- foldl(apply_effect, Post, W, Wa).
 
 -- realises(W, A, C): C holds after A and does not hold before
 type realises  list (belief P) -> action P -> list (cond P) -> o.
-realises(W, A, C) :- after(W, A, Wa), sat_s(Wa, C), not(sat_s(W, C)).
+realises(W, A, C) :- after(W, A, Wa), sat_s(Wa, C), not(sat_s(W, C))
+    because "the action makes these hold, which did not before: %s" [C].
 -- brings_about(W, A, F): the goal F holds after A and does not hold before
 type brings_about  list (belief P) -> action P -> formula P -> o.
-brings_about(W, A, F) :- after(W, A, Wa), true_in(Wa, F), not(true_in(W, F)).
+brings_about(W, A, F) :- after(W, A, Wa), true_in(Wa, F), not(true_in(W, F))
+    because "the action brings about %s, which did not hold before" [F].
 
 -- perform(N, K, K1): K1 believes the consequences of the action N
 type perform  string -> agent P -> agent P -> o.
@@ -162,10 +185,12 @@ worth_of(K, D, V) :- desires(K, Ds), (if (memb(desire(D, _, _, V0), Ds)) then V 
 
 -- achieved(K, D): the goal of the desire D is known to hold
 type achieved  agent P -> string -> o.
-achieved(K, D) :- goal_of(K, D, F), world(K, W), true_in(W, F).
+achieved(K, D) :- goal_of(K, D, F), world(K, W), true_in(W, F)
+    because "the goal of the desire %s is reached" [D].
 
 type intends  agent P -> string -> o.
-intends(K, D) :- intentions(K, Is), memb(intention(D, _), Is).
+intends(K, D) :- intentions(K, Is), memb(intention(D, _), Is)
+    because "the agent intends %s" [D].
 
 type set_intentions  list intention -> agent P -> agent P -> o.
 set_intentions(I, agent(N, W, A, D, V, O, _), agent(N, W, A, D, V, O, I)).
@@ -191,7 +216,8 @@ type plan  agent P -> formula P -> list string -> o.
 type plan_n  agent P -> list (belief P) -> formula P -> int -> list string -> o.
 plan(K, F, Plan) :-
     world(K, W),
-    once((member(N, [0, 1, 2, 3, 4, 5, 6]), plan_n(K, W, F, N, Plan))).
+    once((member(N, [0, 1, 2, 3, 4, 5, 6]), plan_n(K, W, F, N, Plan)))
+    because "the actions %s lead to %s, and no shorter plan does" [Plan, F].
 plan_n(_, W, F, 0, []) :- true_in(W, F).
 plan_n(K, W, F, N, [A | Plan]) :-
     N > 0,

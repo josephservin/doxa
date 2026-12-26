@@ -56,7 +56,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
 | Planning in `kelsen` and `schedules`: `choose`, `choose_after`; actions that take time, several teams, planning again, breaking off an action (`choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`) | done 2026-12-23 (`edoxac/tests/planner_test.edoxa`, `schedules_test.edoxa`: compared with all plans on random problems) |
-| `explain G P`: the proof of a goal as a term, with reasons in words (`because`) | steps 1 and 2 done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
+| `explain G P`: the proof of a goal as a term, with reasons in words (`because`) | steps 1 to 3 done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
 | Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
@@ -270,8 +270,8 @@ is due while the version is 0.1; code made from strings, where Edoxa has λ-term
 
 ### Explanations: the proof of a goal as a term
 
-*Status: steps 1 and 2 are done (2026-12-26): `edoxac/src/check/explain.cpp`,
-`edoxac/lib/proofs.edoxa`, reference §14.7. Steps 3 to 5 are a design.*
+*Status: steps 1 to 3 are done (2026-12-26): `edoxac/src/check/explain.cpp`,
+`edoxac/lib/proofs.edoxa`, reference §14.7. Steps 4 and 5 are a design.*
 
 A program can say *that* a goal holds, but not *why*. Where a reason is given today,
 it is written by hand for one theory (`explain` in `atkinson`, `stands_against` and
@@ -299,7 +299,7 @@ kind proof ::=
       step call place (list proof)   -- a clause, and the proofs of its body
     | fact call place                -- a clause without a body
     | given call                     -- C, library or opaque: not looked into
-    | assumed call                   -- a clause added by => (step 3)
+    | assumed call place (list proof) -- by a clause added by =>
     | absent call.                   -- not G: G has no proof
 ```
 
@@ -340,7 +340,7 @@ pays nothing. The alternatives:
 | `D => G` | the proof of `G`, in which uses of `D` are `assumed` |
 | `=`, `is`, comparisons | left out; an option shows them |
 | predicates of the library and of C | `given`, unless the module asks for more |
-| a call of a closure (`map P L`) | `given` at first |
+| a call of a closure (`map P L`) | the proofs of what `P` proves; `given` for a closure out of a term |
 | `!`, `?`, `\|`, `+`, `spawn` | `given`: a proof ends at the border of a process |
 
 **Tried by hand (2026-12-26):**
@@ -376,9 +376,14 @@ larger stack, so the hole for the last call was not needed.
    ```
 
    Not yet: a reason on the rules that blocks generate (norms, actions, beliefs).
-3. `=>`, closures written at the call, and library modules that opt in
-   (`kelsen` and `agents` first). Compare the result with what `atkinson` and
-   `kelsen` explain by hand.
+3. *Done.* `=>`, closures, and library modules that opt in (`explain p, q.` in the
+   module; `kelsen`, `agents`, and the loops of `lists`). A closure is passed twice, as
+   it is and as one that also gives proofs; for `D => G` each clause of `D` is assumed
+   twice in the same way. In the library only what opts in is shown, with a reason, since
+   a call holds the whole legal order. The chain of validity and the norms that stand
+   against an action are those that `validity_chain` and `stands_against` give
+   (`edoxac/tests/explain_norms_test.edoxa`). Not yet: `findall` and `solutions` (so a
+   prohibition names its norms, but not their proofs), `forall`, `pi`, and `atkinson`.
 4. **Why not.** `explain_not G R`: for each clause of `G`, the first goal of its body
    that failed, and why, down to a given depth. Harder than a proof: a goal that
    fails has no single reason, and the search may not end.

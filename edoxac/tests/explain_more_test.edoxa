@@ -1,0 +1,66 @@
+-- Explanations through closures and =>
+module explain_more_test.
+accumulate lists, proofs.
+
+type likes  string -> string -> o.
+likes "ann" "tea".
+likes "bob" "tea".
+likes "bob" "jam".
+
+-- a predicate of the program that calls a closure
+type every  (A -> o) -> list A -> o.
+every _ [].
+every P [X | L] :- P X, every P L.
+
+type drinkers  list string -> o.
+drinkers L :- every (X\ (likes X "tea", not (X = "cat"))) L.
+
+-- a closure with an argument already given, one passed on, and one that is a goal
+type both  (A -> o) -> (A -> o) -> A -> o.
+both P Q X :- P X, Q X.
+type try  o -> o.
+try G :- G.
+type fond  string -> o.
+fond X :- both (likes X) (Y\ try (likes "ann" Y)) "tea".
+
+-- closures of the library, of C, and out of a term
+kind rule  type.
+type rule  string -> (string -> o) -> rule.
+type passes  rule -> string -> o.
+passes (rule _ P) X :- P X.
+type lib  list int -> o.
+lib L :- every (memb 1) [L], passes (rule "r" (likes "bob")) "jam", map (X\ Y\ Y is X + 1) L _.
+type named  list string -> o.
+named L :- map (X\ Y\ likes X Y) L _, some (likes "bob") ["pie", "jam"].
+
+-- assumptions: a fact, a clause with a body, one with a closure
+type guilty, seen, near  string -> o.
+near "bob".
+guilty X :- seen X.
+type trial  string -> o.
+trial X :- seen X => guilty X.
+type rules  string -> o.
+rules X :- (pi Y\ (seen Y :- near Y)) => guilty X.
+type holds  (string -> o) -> string -> o.
+holds P X :- P X, near X.
+type loose  string -> o.
+loose X :- (pi P\ (pi Y\ (holds P Y :- P Y))) => holds (likes "bob") X.
+
+-- assumed outside, explained inside
+type outer  o.
+outer :- (seen "eve" => (explain (guilty "eve") P, print_proof P, proof_leaves P Ls, print Ls, nl)).
+
+type show  proof -> o.
+show P :- print_proof P.
+
+main :-
+    explain (drinkers ["ann", "bob"]) P1, show P1,
+    explain (fond "bob") P2, show P2,
+    explain (lib [1, 2]) P3, show P3,
+    explain (named ["ann", "bob"]) P4, show P4,
+    explain (trial "eve") P5, show P5,
+    explain (rules "bob") P6, show P6,
+    ( explain (loose "tea") P7, show P7, fail ; true ),
+    outer,
+    explain (every (likes "bob") ["jam"]) P8, show P8,
+    ( explain (guilty "eve") _ -> print "wrong" ; print "not guilty" ), nl.

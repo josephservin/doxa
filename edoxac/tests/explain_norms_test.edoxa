@@ -1,0 +1,57 @@
+-- Explanations that look into kelsen and agents, against what these explain by
+-- themselves (validity_chain, stands_against)
+module explain_norms_test.
+accumulate kelsen, proofs.
+
+kind fact ::= possession | ownership | malice | paid.
+
+agent court : fact {
+    believe malice, not possession.
+    unknown ownership, paid.
+    action find_for_plaintiff post ownership.
+    action find_for_defendant post not ownership.
+}
+
+func order  lorder fact.
+order = lorder(
+    [ norm("reception", "state", ["court"], permitted, to_do("decide"), all_of([]), 0),
+      norm("occupancy", "roman", [], obliged, to_be(lit(ownership, -1.0)), lit(possession, -1.0), 0),
+      norm("custom", "custom", [], obliged, to_be(lit(ownership, 1.0)), lit(malice, 1.0), 0),
+      norm("no_interference", "common_law", ["pierson"], forbidden, to_do("interfere"), lit(malice, 1.0), 0) ],
+    [pr("occupancy", "custom")],
+    [pr("constitution", "reception"), pr("reception", "occupancy"), pr("reception", "custom"),
+     pr("reception", "no_interference")],
+    [pr("constitution", "state")]).
+
+type lawful  string -> o.
+lawful A :- court K, complies order K A.
+type unlawful  string -> string -> o.
+unlawful A N :- court K, world K W, has_action K A Act, stands_against order N "court" W A Act.
+type must  target fact -> o.
+must T :- court K, world K W, is_obliged order "court" W T.
+
+type show  proof -> o.
+show P :- tree "" P, nl.
+-- without the places, which change with the library
+type tree  string -> proof -> o.
+tree In (reason Ts P) :- print (In ^ reason_text Ts), nl, parts P Ps, forall (member Q Ps) (tree (In ^ "  ") Q).
+tree In (step C _ Ps) :- print (In ^ call_name C), nl, forall (member Q Ps) (tree (In ^ "  ") Q).
+tree In (fact C _) :- print (In ^ call_name C ^ " (fact)"), nl.
+tree In (given C) :- print (In ^ call_name C ^ " (given)"), nl.
+
+main :-
+    court K, world K W,
+    explain (valid order "occupancy") P1, show P1,
+    explain (prevailing order "court" W (norm "occupancy" S T M G C I)) P2, show P2,
+    explain (strictly_precedes order "occupancy" "custom") P3, show P3,
+    explain (lawful "find_for_defendant") P4, show P4,
+    explain (unlawful "find_for_plaintiff" N) P5, show P5,
+    explain (must (to_be (lit ownership (-1.0)))) P6, show P6,
+    explain (is_forbidden order "pierson" W (to_do "interfere")) P7, show P7,
+    explain (is_permitted order "court" W (to_do "interfere")) P8, show P8,
+    explain (plan K (lit ownership 1.0) As) P9, show P9,
+    explain (true_in W (all_of [lit malice 1.0, any_of [lit paid 1.0, neg (lit possession 1.0)]])) P10, show P10,
+    explain (true_in W (any_of [lit paid 1.0, neg (lit possession 1.0)])) P11, show P11,
+    -- the same as by hand
+    validity_chain order "occupancy" Ch, stands_against order N "court" W "find_for_plaintiff" (action "find_for_plaintiff" [] [effect ownership 1.0]),
+    ( proof_uses P1 "validity_chain", proof_uses P5 "stands_against" -> print Ch, print " ", print N, nl ; print "wrong" ).

@@ -2433,6 +2433,15 @@ public:
         modeDecl(Line);
         return;
       }
+      // explain p, q.   (explain(X) :- ... stays a clause)
+      if (K == "explain" && M->IsLibrary && R.peek(1).Kind == tok_name) {
+        R.advance();
+        for (auto &N : names()) {
+          M->Explained.push_back({N, Line});
+        }
+        end();
+        return;
+      }
       if (K == "agent" || K == "template") {
         R.advance();
         agentBlock(K == "template", Line);

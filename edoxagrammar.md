@@ -118,6 +118,7 @@ item        ::= 'module' name '.'
             |   'typeabbrev' name { tyvar } typeexpr '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'      (* deprecated *)
             |   'mode' name '(' modes ')' det '.'
+            |   'explain' name { ',' name } '.'      (* only in the library: explanations look into them *)
             |   externblock
             |   agentblock
             |   systemblock

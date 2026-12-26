@@ -14,10 +14,21 @@
 // This happens after flattening, where goals have no function calls inside, and
 // before the analysis of modes, for which p$why is a predicate like any other.
 //
+// A predicate with closures among its arguments, such as every P L, gets for each
+// a second one in front, which also gives the list of proofs of what it calls:
+//
+//   every P (X :: L) :- P X, every P L.
+//   every$why P2 P (X :: L) W :- P2 X Ps, every$why P2 P L W1, ...
+//
+// D => G assumes for each clause of p in D one of p$why too, so that the proof of
+// G says where D was used.
+//
 // A goal is given (not looked into) if its clauses are not those of the program: a
-// predicate of the library or of C, a closure, a process, D => G, pi, and a
-// predicate to which some => may add clauses. What builtin declares, and
-// equations and functions, are left out.
+// predicate of the library or of C, a closure out of a term, a process, and pi.
+// What builtin declares, and equations and functions, are left out. A module of
+// the library names the predicates that are looked into (explain p, q.). In their
+// clauses only the goals of such predicates and the closures of the program are
+// shown; 'because' says the rest.
 //
 // The goals in a proof (kind call) are structures with the name and the
 // arguments of the predicate. No constructor of the program has the type call,
@@ -27,7 +38,9 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
 #include <map>
+#include <set>
 
 namespace {
 
@@ -35,12 +48,21 @@ struct Explainer {
   Program &Prog;
   Module *Lib;                 // proofs
   PredDecl *Explain = nullptr; // the predicate that is replaced
-  PredDecl *Append = nullptr;
+  PredDecl *Append = nullptr, *Parts = nullptr;
   Ctor *Step = nullptr, *Fact = nullptr, *Given = nullptr, *Absent = nullptr, *Reason = nullptr,
-       *Nil = nullptr, *Cons = nullptr;
+       *Assumed = nullptr, *Nil = nullptr, *Cons = nullptr;
   TypeDef *CallKind = nullptr;
   std::map<PredDecl *, PredDecl *> Why; // p -> p$why
   std::map<PredDecl *, PredDecl *> Of;  // and back
+  std::map<PredDecl *, PredDecl *> WhyAssumed; // the same for a clause of D => G
+  std::map<std::string, PredDecl *> Wrappers;  // closures that give proofs
+  // The closure parameters of a clause -> the variables with those that give proofs
+  using Scope = std::map<std::string, std::string>;
+  Scope Params;
+  bool Quiet = false;          // in a clause of the library
+  PredDecl *Current = nullptr; // whose clause it is
+  std::map<const Clause *, std::pair<Scope, bool>> Made;
+  std::set<PredDecl *> Opened; // of the library, by its own declaration
   std::deque<PredDecl *> Work;
   std::map<std::pair<std::string, size_t>, std::unique_ptr<Ctor>> &Names;
   std::map<PredDecl *, bool> InLibrary;
@@ -149,6 +171,7 @@ struct Explainer {
       if (G->K == Goal::Call && It != Of.end()) { // explain G P
         TermP P = As.back();
         As.pop_back();
+        As.erase(As.begin(), As.begin() + (std::ptrdiff_t)closureArgs(It->second).size());
         return named("explain", {named(It->second->Name, As, L), P}, L);
       }
       return named(G->K == Goal::Call ? G->Pred->Name : "call", As, L);
@@ -230,7 +253,7 @@ struct Explainer {
 
   // Does an explanation look into the clauses of P?
   bool open(PredDecl *P) {
-    return P->Foreign.empty() && !P->Dynamic && !P->IsFunc && !P->IsLambda && !Of.count(P) && !InLibrary[P];
+    return P->Foreign.empty() && !P->IsFunc && !P->IsLambda && !Of.count(P) && (!InLibrary[P] || Opened.count(P));
   }
 
   // Goals that say nothing: equations, functions, comparisons, output. Those of
@@ -256,31 +279,276 @@ struct Explainer {
     return G->Sub.empty() && !silent(G);
   }
 
-  PredDecl *whyOf(PredDecl *P) {
-    PredDecl *&W = Why[P];
-    if (!W) {
-      auto Q = std::make_unique<PredDecl>();
-      Q->Name = P->Name + "$why";
-      Q->Module = P->Module;
-      Q->ArgTypes = P->ArgTypes;
-      Q->ArgTypes.push_back(Type::con("proofs.proof"));
-      Q->File = P->File;
-      Q->Line = P->Line;
-      W = Q.get();
-      Of[W] = P;
-      Prog.find(P->Module)->Preds.push_back(std::move(Q));
-      Work.push_back(P);
-    }
-    return W;
-  }
-
-  // ---- goals with their proofs -----------------------------------------------
-
   // A part of the list of proofs: a proof, or (Many) a variable for some
   struct Item {
     TermP T;
     bool Many = false;
   };
+
+  // ---- closures --------------------------------------------------------------
+
+  static TypeP proofType() { return Type::con("proofs.proof"); }
+  static TypeP proofsType() { return Type::con(typeDefByName("list")->qualified(), {proofType()}); }
+
+  // Those of the first N arguments of P that are predicates
+  static std::vector<size_t> closureArgs(const PredDecl *P, size_t N = SIZE_MAX) {
+    std::vector<size_t> Is;
+    for (size_t I = 0; I < P->ArgTypes.size() && I < N; ++I) {
+      if (P->ArgTypes[I]->K == Type::Pred) {
+        Is.push_back(I);
+      }
+    }
+    return Is;
+  }
+
+  static TypeP proving(const TypeP &T) {
+    std::vector<TypeP> As = T->Args;
+    As.push_back(proofsType());
+    return Type::pred(As);
+  }
+
+  PredDecl *newPred(const PredDecl *From, const std::string &Name, std::vector<TypeP> Types) {
+    auto Q = std::make_unique<PredDecl>();
+    Q->Name = Name;
+    Q->Module = From->Module;
+    Q->ArgTypes = std::move(Types);
+    Q->File = From->File;
+    Q->Line = From->Line;
+    PredDecl *R = Q.get();
+    Prog.find(From->Module)->Preds.push_back(std::move(Q));
+    return R;
+  }
+
+  static TermP closure(PredDecl *P, std::vector<TermP> Args, int Line) {
+    TermP T = Term::app(P->Name, std::move(Args), Line);
+    T->R = Term::RClosure;
+    T->Fn = P;
+    T->ProcIx = 0;
+    return T;
+  }
+
+  // p$why. For an abstraction the last argument is the list of the proofs of its
+  // body, for a predicate its own proof
+  PredDecl *whyOf(PredDecl *P) {
+    auto It = Why.find(P);
+    if (It != Why.end()) {
+      return It->second;
+    }
+    std::vector<TypeP> Ts;
+    for (size_t I : closureArgs(P)) {
+      Ts.push_back(proving(P->ArgTypes[I]));
+    }
+    Ts.insert(Ts.end(), P->ArgTypes.begin(), P->ArgTypes.end());
+    Ts.push_back(P->IsLambda ? proofsType() : proofType());
+    PredDecl *W = newPred(P, P->Name + "$why", std::move(Ts));
+    W->IsLambda = P->IsLambda;
+    W->Dynamic = P->Dynamic;
+    Why[P] = W;
+    Of[W] = P;
+    Work.push_back(P);
+    return W;
+  }
+
+  // The closures among Args, which P takes as its first arguments, as closures
+  // that give proofs
+  std::vector<TermP> provingArgs(const PredDecl *P, const std::vector<TermP> &Args) {
+    std::vector<TermP> Out;
+    for (size_t I : closureArgs(P, Args.size())) {
+      Out.push_back(provingClosure(Args[I], P->ArgTypes[I]->Args.size()));
+    }
+    return Out;
+  }
+
+  // The closure T, which takes N arguments, with one more: the proofs
+  TermP provingClosure(const TermP &T, size_t N) {
+    if (T->K == Term::Var) {
+      auto It = Params.find(T->Name);
+      if (It != Params.end()) {
+        return Term::var(It->second, T->Line);
+      }
+    }
+    PredDecl *Fn = T->K == Term::Functor && T->R == Term::RClosure ? T->Fn : nullptr;
+    std::vector<TermP> Args = Fn ? provingArgs(Fn, T->Args) : std::vector<TermP>{};
+    if (Fn) {
+      Args.insert(Args.end(), T->Args.begin(), T->Args.end());
+    } else {
+      Args.push_back(T);
+    }
+    return closure(Fn && Fn->IsLambda ? whyOf(Fn) : wrapper(Fn, Fn ? T->Args.size() : N), Args, T->Line);
+  }
+
+  // A predicate that calls Fn, whose first K arguments a closure holds, and gives
+  // the list of its proofs; or one that calls a closure with K arguments
+  PredDecl *wrapper(PredDecl *Fn, size_t K) {
+    std::string Id = (Fn ? Fn->id() : "") + "$proofs" + std::to_string(K) + (Quiet ? "q" : "");
+    auto It = Wrappers.find(Id);
+    if (It != Wrappers.end()) {
+      return It->second;
+    }
+    const PredDecl *From = Fn ? Fn : Explain;
+    size_t N = Fn ? Fn->arity() : K + 1;
+    std::vector<TypeP> Ts;
+    std::vector<size_t> Cs = Fn ? closureArgs(Fn, K) : std::vector<size_t>{};
+    for (size_t I : Cs) {
+      Ts.push_back(proving(Fn->ArgTypes[I]));
+    }
+    for (size_t I = 0; I < N; ++I) {
+      Ts.push_back(Fn ? Fn->ArgTypes[I] : Type::var(0));
+    }
+    Ts.push_back(proofsType());
+    // other modules may have closures of Fn too: the name tells the wrappers apart
+    PredDecl *W = newPred(From, (Fn ? Fn->Name : "call") + Id.substr(Fn ? Fn->id().size() : 0), Ts);
+    Wrappers[Id] = W;
+
+    auto C = std::make_unique<Clause>();
+    C->File = From->File;
+    C->Line = From->Line;
+    GoalP G = Goal::make(Fn ? Goal::Call : Goal::HOCall, C->Line);
+    G->Name = Fn ? Fn->Name : "call";
+    G->Pred = Fn;
+    for (size_t I = 0; I < N; ++I) {
+      G->Args.push_back(Term::var("A__" + std::to_string(I), C->Line));
+    }
+    Scope Outer = std::move(Params);
+    Params.clear();
+    C->Head = enter(G->Args, Cs);
+    C->Head.insert(C->Head.end(), G->Args.begin(), G->Args.end());
+    finish(*C, [&](std::vector<Item> &Items) { return goal(G, Items); }, nullptr);
+    Params = std::move(Outer);
+    W->Clauses.push_back(std::move(C));
+    return W;
+  }
+
+  // New variables for the closures Is of a head, which go in front of it
+  std::vector<TermP> enter(const std::vector<TermP> &Head, const std::vector<size_t> &Is) {
+    std::vector<TermP> Out;
+    for (size_t I : Is) {
+      TermP V = fresh(Head[I]->Line);
+      if (Head[I]->K == Term::Var) {
+        Params[Head[I]->Name] = V->Name;
+      }
+      Out.push_back(V);
+    }
+    return Out;
+  }
+
+  // The body of C, which ends with its last argument = what Whole makes of the
+  // list of proofs (or that list)
+  void finish(Clause &C, const std::function<GoalP(std::vector<Item> &)> &Body,
+              const std::function<void(const TermP &, const TermP &, std::vector<GoalP> &)> &Whole) {
+    std::vector<Item> Items;
+    std::vector<GoalP> Gs{Body(Items)};
+    TermP Ps = list(Items, Gs, C.Line);
+    TermP V = Term::var("Why__", C.Line);
+    if (Whole) {
+      Whole(V, Ps, Gs);
+    } else {
+      Gs.push_back(unify(V, Ps, C.Line));
+    }
+    C.Head.push_back(V);
+    C.Body = conj(std::move(Gs), C.Line);
+    Made[&C] = {Params, Quiet};
+  }
+
+  // ---- D => G ----------------------------------------------------------------
+
+  // For the clause A of p, assumed in a clause whose scope is Params, that of p$why
+  AssumedClause whyAssumed(const AssumedClause &A) {
+    PredDecl *L = A.Closure->Fn;
+    std::vector<TermP> Held = provingArgs(L, A.Closure->Args);
+    Held.insert(Held.end(), A.Closure->Args.begin(), A.Closure->Args.end());
+    PredDecl *&W = WhyAssumed[L];
+    size_t K = A.Closure->Args.size();
+    std::vector<size_t> Of = closureArgs(A.Pred);
+    if (!W) {
+      const Clause &From = *L->Clauses[0];
+      std::vector<TermP> Own(From.Head.begin() + (std::ptrdiff_t)K, From.Head.end());
+      std::vector<TypeP> Ts;
+      auto C = std::make_unique<Clause>();
+      C->File = From.File;
+      C->Line = From.Line;
+      C->VarTypes = From.VarTypes;
+      Scope Outer = std::move(Params);
+      bool OuterQuiet = Quiet;
+      Params.clear();
+      Quiet = InLibrary[L];
+      C->Head = enter(From.Head, closureArgs(L));
+      C->Head.insert(C->Head.end(), From.Head.begin(), From.Head.begin() + (std::ptrdiff_t)K);
+      std::vector<TermP> Mine = enter(Own, Of);
+      for (size_t I = 0; I < Of.size(); ++I) { // p P ... :- ... P X ...
+        const TermP &H = A.Head->Args[Of[I]];
+        if (H->K == Term::Var) {
+          Params[H->Name] = Mine[I]->Name;
+        }
+      }
+      C->Head.insert(C->Head.end(), Mine.begin(), Mine.end());
+      C->Head.insert(C->Head.end(), Own.begin(), Own.end());
+      TermP Head = named(A.Pred->Name, Own, C->Line);
+      TermP Place = place(*C);
+      finish(*C, [&](std::vector<Item> &Items) { return goal(From.Body, Items); },
+             [&](const TermP &V, const TermP &Ps, std::vector<GoalP> &Gs) {
+               Gs.push_back(unify(V, make(Assumed, {Head, Place, Ps}, C->Line), C->Line));
+             });
+      Params = std::move(Outer);
+      Quiet = OuterQuiet;
+      for (size_t I = 0; I < C->Head.size(); ++I) {
+        Ts.push_back(Type::var(0));
+      }
+      W = newPred(L, L->Name + "$assumed", Ts);
+      W->IsLambda = true;
+      W->Clauses.push_back(std::move(C));
+    }
+    AssumedClause B = A;
+    B.Pred = Why[A.Pred];
+    B.Closure = closure(W, Held, A.Closure->Line);
+    B.Keys.assign(Of.size(), nullptr);
+    B.Keys.insert(B.Keys.end(), A.Keys.begin(), A.Keys.end());
+    B.Keys.push_back(nullptr);
+    return B;
+  }
+
+  void assumptions(const GoalP &G) {
+    if (G->K == Goal::Assume) {
+      std::vector<AssumedClause> All;
+      for (auto &A : G->Assumed) {
+        if (Of.count(A.Pred)) {
+          continue; // made here before
+        }
+        All.push_back(A);
+        if (Why.count(A.Pred)) {
+          All.push_back(whyAssumed(A));
+        }
+      }
+      G->Assumed = std::move(All);
+    }
+    for (auto &S : G->Sub) {
+      assumptions(S);
+    }
+    for (auto &B : G->Branches) {
+      assumptions(B.Body);
+    }
+  }
+
+  // Wherever a clause of p is assumed and there is a p$why. The clauses made for
+  // them may call for more
+  void allAssumptions() {
+    for (auto &M : Prog.Modules) {
+      for (size_t I = 0; I < M->Preds.size(); ++I) {
+        PredDecl *P = M->Preds[I].get();
+        for (size_t J = 0; J < P->Clauses.size(); ++J) {
+          Clause *C = P->Clauses[J].get();
+          auto It = Made.find(C);
+          Params = It == Made.end() ? Scope{} : It->second.first;
+          Quiet = It != Made.end() && It->second.second;
+          assumptions(C->Body);
+        }
+      }
+    }
+    Params.clear();
+    Quiet = false;
+  }
+
+  // ---- goals with their proofs -----------------------------------------------
 
   // The list Items as a term. Appending what a condition gives to what follows
   // needs goals, which go to Gs
@@ -313,6 +581,9 @@ struct Explainer {
   }
 
   void given(const GoalP &G, std::vector<Item> &Out) {
+    if (Quiet) {
+      return;
+    }
     Out.push_back({make(Given, {orTrue(reflect(G), G->Line)}, G->Line)});
   }
 
@@ -329,8 +600,31 @@ struct Explainer {
         return G;
       }
       TermP P = fresh(L);
+      GoalP C = whyCall(G, P);
+      if (Quiet && G->Pred == Current && !closureArgs(Current).empty()) {
+        // map P (X :: L): the proofs of P for all elements, not a step in a step
+        TermP Ps = fresh(L);
+        GoalP Q = Goal::make(Goal::Call, L);
+        Q->Name = Parts->Name;
+        Q->Pred = Parts;
+        Q->Args = {P, Ps};
+        Out.push_back({Ps, true});
+        return conj({C, Q}, L);
+      }
       Out.push_back({P});
-      return whyCall(G, P);
+      return C;
+    }
+    case Goal::HOCall: {
+      const TermP &F = G->Args[0];
+      if (F->K == Term::Var ? !Params.count(F->Name) : F->R != Term::RClosure) {
+        given(G, Out);
+        return G;
+      }
+      auto N = std::make_shared<Goal>(*G);
+      N->Args[0] = provingClosure(F, G->Args.size() - 1);
+      N->Args.push_back(fresh(L));
+      Out.push_back({N->Args.back(), true});
+      return N;
     }
     case Goal::Conj: {
       auto N = Goal::make(Goal::Conj, L);
@@ -339,12 +633,16 @@ struct Explainer {
       }
       return N;
     }
+    case Goal::Assume: // the clauses for p$why come later: allAssumptions
     case Goal::Some: {
       auto N = std::make_shared<Goal>(*G);
       N->Sub[0] = goal(G->Sub[0], Out);
       return N;
     }
     case Goal::Not: {
+      if (Quiet) {
+        return G;
+      }
       TermP T = orTrue(reflect(G->Sub[0]), L);
       Out.push_back({make(Absent, {T}, L)});
       return G;
@@ -370,7 +668,7 @@ struct Explainer {
       TermP V = fresh(L);
       GoalP C = goal(G->Sub[0], Then);
       GoalP T = goal(G->Sub[1], Then);
-      if (telling(G->Sub[0])) { // else holds because the condition does not
+      if (!Quiet && telling(G->Sub[0])) { // else holds because the condition does not
         Else.push_back({make(Absent, {orTrue(reflect(G->Sub[0]), L)}, L)});
       }
       GoalP E = goal(G->Sub[2], Else);
@@ -382,7 +680,10 @@ struct Explainer {
       auto N = std::make_shared<Goal>(*G);
       TermP V = fresh(L);
       for (auto &B : N->Branches) {
-        std::vector<Item> Items{{make(Given, {guard(B, {}, L)}, L)}};
+        std::vector<Item> Items;
+        if (!Quiet) {
+          Items.push_back({make(Given, {guard(B, {}, L)}, L)});
+        }
         GoalP X = goal(B.Body, Items);
         B.Body = branch(X, Items, V, L);
       }
@@ -399,6 +700,8 @@ struct Explainer {
     auto N = std::make_shared<Goal>(*G);
     N->Pred = whyOf(G->Pred);
     N->Name = N->Pred->Name;
+    N->Args = provingArgs(G->Pred, G->Args);
+    N->Args.insert(N->Args.end(), G->Args.begin(), G->Args.end());
     N->Args.push_back(Proof);
     return N;
   }
@@ -406,6 +709,10 @@ struct Explainer {
   static std::string baseName(const std::string &File) {
     size_t S = File.rfind('/');
     return S == std::string::npos ? File : File.substr(S + 1);
+  }
+
+  static TermP place(const Clause &C) {
+    return Term::string(baseName(C.File) + ":" + std::to_string(C.Line), C.Line);
   }
 
   // V = Proof, or V = reason Pieces Proof for a clause with 'because'
@@ -432,29 +739,35 @@ struct Explainer {
 
   void clauses(PredDecl *P) {
     PredDecl *W = Why[P];
+    Current = P;
+    Quiet = InLibrary[P];
     for (auto &C : P->Clauses) {
       auto N = std::make_unique<Clause>();
       N->File = C->File;
       N->Line = C->Line;
       N->VarTypes = C->VarTypes;
-      N->Head = C->Head;
-      TermP V = Term::var("Why__", C->Line);
-      N->Head.push_back(V);
-      TermP Head = named(P->Name, C->Head, C->Line);
-      TermP Place = Term::string(baseName(C->File) + ":" + std::to_string(C->Line), C->Line);
-      if (C->Body->K == Goal::True) {
-        std::vector<GoalP> Gs;
-        prove(V, make(Fact, {Head, Place}, C->Line), *C, Gs);
-        N->Body = conj(std::move(Gs), C->Line);
+      Params.clear();
+      N->Head = enter(C->Head, closureArgs(P));
+      N->Head.insert(N->Head.end(), C->Head.begin(), C->Head.end());
+      auto Body = [&](std::vector<Item> &Items) { return goal(C->Body, Items); };
+      if (P->IsLambda) {
+        finish(*N, Body, nullptr);
       } else {
-        std::vector<Item> Items;
-        std::vector<GoalP> Gs{goal(C->Body, Items)};
-        TermP Ps = list(Items, Gs, C->Line);
-        prove(V, make(Step, {Head, Place, Ps}, C->Line), *C, Gs);
-        N->Body = conj(std::move(Gs), C->Line);
+        finish(*N, Body, [&](const TermP &V, const TermP &Ps, std::vector<GoalP> &Gs) {
+          TermP Head = named(P->Name, C->Head, C->Line);
+          if (C->Body->K == Goal::True) {
+            Gs.clear();
+            prove(V, make(Fact, {Head, place(*C)}, C->Line), *C, Gs);
+          } else {
+            prove(V, make(Step, {Head, place(*C), Ps}, C->Line), *C, Gs);
+          }
+        });
       }
       W->Clauses.push_back(std::move(N));
     }
+    Params.clear();
+    Quiet = false;
+    Current = nullptr;
   }
 
   // ---- explain G P -----------------------------------------------------------
@@ -541,9 +854,10 @@ struct Explainer {
     auto Pred = [&](const char *N, size_t Arity) { return Lib->findPred(N, Arity, false); };
     Explain = Pred("explain", 2);
     Append = Pred("append_proofs", 3);
+    Parts = Pred("parts", 2);
     CallKind = Lib->findType("call", 0);
     for (auto &C : Lib->findType("proof", 0)->Ctors) {
-      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : Absent) = C.get();
+      (C->Name == "step" ? Step : C->Name == "fact" ? Fact : C->Name == "given" ? Given : C->Name == "reason" ? Reason : C->Name == "assumed" ? Assumed : Absent) = C.get();
     }
     for (auto &C : typeDefByName("list")->Ctors) {
       (C->Name == "nil" ? Nil : Cons) = C.get();
@@ -553,6 +867,19 @@ struct Explainer {
       for (auto &P : M->Preds) {
         All.push_back({M.get(), P.get()});
         InLibrary[P.get()] = M->IsLibrary && (OfMain != 2 || M.get() == Lib);
+      }
+    }
+    for (auto &M : Prog.Modules) {
+      for (auto &N : M->Explained) {
+        size_t Before = Opened.size();
+        for (auto &P : M->Preds) {
+          if (P->Name == N.first && !P->IsFunc && P->Foreign.empty()) {
+            Opened.insert(P.get());
+          }
+        }
+        if (Opened.size() == Before) {
+          LogErrorAt(M->File, N.second, "explain " + N.first + ": there is no such predicate in this module");
+        }
       }
     }
     for (auto &P : All) {
@@ -565,9 +892,12 @@ struct Explainer {
       whyOf(Main);
     }
     while (!Work.empty() && !ErrorCount) {
-      PredDecl *P = Work.front();
-      Work.pop_front();
-      clauses(P);
+      while (!Work.empty()) {
+        PredDecl *P = Work.front();
+        Work.pop_front();
+        clauses(P);
+      }
+      allAssumptions();
     }
     if (Main && !Main->Clauses.empty()) { // main :- main$why P.
       Clause &C = *Main->Clauses[0];
