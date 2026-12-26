@@ -14,6 +14,12 @@ extern runtime {
     type json_to_string (in, out) det  json -> string -> o = "edoxa_json_write".
     -- json_to_text: indented
     type json_to_text (in, out) det  json -> string -> o = "edoxa_json_pretty".
+
+    -- to_json X J: a value of any type made of int, real, string and kinds with
+    -- constructors. from_json J X: back, for the type that is expected of X; fails if J
+    -- has another form; io_error tells where. The forms: reference, 14.3
+    type to_json (in, out, in) det  A -> json -> typerep A -> o = "edoxa_to_json".
+    type from_json (in, out, in)    json -> A -> typerep A -> o = "edoxa_from_json".
 }
 
 -- member_json Name Object V

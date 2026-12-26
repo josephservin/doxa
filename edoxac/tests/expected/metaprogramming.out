@@ -1,0 +1,23 @@
+The program itself:       dan
+
+Its rules, as data:
+may_vote A :- age A B, B >= 18, not (convicted A).
+age "ann" 30.
+age "bob" 17.
+age "cat" 16.
+age "dan" 45.
+convicted "ann".
+
+may_vote depends on:      >=, age, convicted
+
+If the voting age were 16:
+- may_vote A :- age A B, B >= 18, not (convicted A).
++ may_vote A :- age A B, B >= 16, not (convicted A).
+voters by the old rules:  dan
+voters by the new rules:  bob, cat, dan
+
+Why may bob vote by the new rules?
+may_vote "bob"                            metaprogramming.edoxa:19
+  age "bob" 17                            metaprogramming.edoxa:11
+  not (convicted "bob")                   no proof was found
+rules used: 2

@@ -570,6 +570,278 @@ extern "C" int32_t edoxa_json_read(edoxaTerm **a) {
 }
 
 // ---------------------------------------------------------------------------
+// Values of any type as JSON (to_json, from_json), by the description of the type:
+//   int, real, string       a number, a number, a string
+//   list                    an array; a list of pr <string> <value>, an object
+//   pr A B                  an array of two
+//   json                    itself
+//   c   (no arguments)      "c"
+//   c A                     {"c": A}
+//   c A B ...               {"c": [A, B, ...]}
+namespace {
+bool hasCtors(const TypeDesc &T, std::initializer_list<const char *> names) {
+  return T.ctors.size() == names.size() &&
+         std::equal(names.begin(), names.end(), T.ctors.begin(), [](const char *n, const CtorDesc &C) { return C.name == n; });
+}
+bool isListType(const TypeDesc &T) { return hasCtors(T, {"nil", "::"}); }
+bool isPairType(const TypeDesc &T) { return hasCtors(T, {"pr"}) && T.ctors[0].args.size() == 2; }
+bool isRowType(const TypeDesc &T) { return isPairType(T) || hasCtors(T, {"{}"}); }
+bool isJsonType(const TypeDesc &T) {
+  return hasCtors(T, {"jnull", "jtrue", "jfalse", "jint", "jreal", "jstr", "jarr", "jobj"});
+}
+// the elements of a list of that type are the members of an object
+bool isMembers(const Schema &S, size_t elem) {
+  return isPairType(S[elem]) && S[S[elem].ctors[0].args[0]].kind == 's';
+}
+
+edoxaTerm *json1(const char *name, int32_t tag, edoxaTerm *x) { return edoxa_struct(name, tag, 1, &x); }
+edoxaTerm *jsonMember(edoxaTerm *key, edoxaTerm *value) {
+  edoxaTerm *a[2] = {key, value};
+  return structOf(EDOXA_CTOR("pr", 0), 2, a);
+}
+
+edoxaTerm *toJson(const Schema &S, size_t type, edoxaTerm *t, int depth) {
+  const TypeDesc &T = S[type];
+  t = deref(t);
+  if (depth > MaxDepth) {
+    edoxa_fatal("to_json: the value is nested too deeply");
+  }
+  if (t->tag != (T.kind == 'i' ? T_INT : T.kind == 'r' ? T_FLOAT : T.kind == 's' ? T_STR : T_STRUCT)) {
+    edoxa_fatal("to_json: the value must be ground data, found " + showTerm(t));
+  }
+  switch (T.kind) {
+  case 'i': return json1("jint", J_INT, t);
+  case 'r': return json1("jreal", J_REAL, t);
+  case 's': return json1("jstr", J_STR, t);
+  }
+  if (isJsonType(T)) {
+    if (!isGround(t)) {
+      edoxa_fatal("to_json: the value must be ground data, found " + showTerm(t));
+    }
+    return t;
+  }
+  edoxaVec xs;
+  if (isListType(T)) {
+    size_t elem = T.ctors[1].args[0];
+    bool obj = isMembers(S, elem);
+    if (!listToVector(t, xs)) {
+      edoxa_fatal("to_json: the value must be ground data, found a list without an end");
+    }
+    for (auto &x : xs) {
+      if (!obj) {
+        x = toJson(S, elem, x, depth + 1);
+        continue;
+      }
+      const std::vector<size_t> &A = S[elem].ctors[0].args;
+      edoxaTerm *m = deref(x);
+      if (m->tag != T_STRUCT || deref(m->args()[0])->tag != T_STR) {
+        edoxa_fatal("to_json: the value must be ground data, found " + showTerm(m));
+      }
+      x = jsonMember(m->args()[0], toJson(S, A[1], m->args()[1], depth + 1));
+    }
+    return obj ? json1("jobj", J_OBJ, edoxa_list(xs)) : json1("jarr", J_ARR, edoxa_list(xs));
+  }
+  const CtorDesc *C = nullptr;
+  for (auto &D : T.ctors) {
+    if (D.id == t->cid && D.args.size() == (size_t)t->arity) {
+      C = &D;
+    }
+  }
+  if (!C) {
+    edoxa_fatal("to_json: the value must be ground data, found " + showTerm(t));
+  }
+  for (size_t i = 0; i < C->args.size(); ++i) {
+    xs.push_back(toJson(S, C->args[i], t->args()[i], depth + 1));
+  }
+  if (isRowType(T)) {
+    return json1("jarr", J_ARR, edoxa_list(xs));
+  }
+  edoxaTerm *name = stringTerm(C->name);
+  if (xs.empty()) {
+    return json1("jstr", J_STR, name);
+  }
+  edoxaTerm *v = xs.size() == 1 ? xs[0] : json1("jarr", J_ARR, edoxa_list(xs));
+  xs.assign(1, jsonMember(name, v));
+  return json1("jobj", J_OBJ, edoxa_list(xs));
+}
+
+struct FromJson {
+  const Schema &S;
+  std::string error;             // what is wrong
+  std::vector<std::string> path; // where, from the inside out
+
+  edoxaTerm *bad(const std::string &what) {
+    error = what;
+    return nullptr;
+  }
+  static std::string found(edoxaTerm *j) {
+    static const char *Names[] = {"null", "true", "false", "an integer", "a number", "a string", "an array", "an object"};
+    if (j->ctor() == J_STR) {
+      std::string s;
+      std::string_view v = strView(jsonArg(j, 0, T_STR));
+      jsonString(v.substr(0, 40), s);
+      return v.size() > 40 ? "a long string" : "the string " + s;
+    }
+    return Names[j->ctor()];
+  }
+  edoxaTerm *at(const std::string &step, size_t type, edoxaTerm *j, int depth) {
+    edoxaTerm *x = value(type, j, depth);
+    if (!x) {
+      path.push_back(step);
+    }
+    return x;
+  }
+  static std::string key(const std::string &k) {
+    std::string s;
+    jsonString(k, s);
+    return "[" + s + "]";
+  }
+  static std::string index(size_t i) { return "[" + std::to_string(i) + "]"; }
+
+  // The elements of j, an array or object
+  static void items(edoxaTerm *j, edoxaVec &xs) {
+    if (!listToVector(jsonArg(j, 0, -1), xs)) {
+      edoxa_fatal("from_json: the JSON value is not ground");
+    }
+  }
+  edoxaTerm *row(const CtorDesc &C, edoxaTerm *j, int depth) {
+    size_t n = C.args.size();
+    if (j->ctor() != J_ARR) {
+      return bad("expected an array of " + std::to_string(n) + ", found " + found(j));
+    }
+    edoxaVec xs;
+    items(j, xs);
+    if (xs.size() != n) {
+      return bad("expected an array of " + std::to_string(n) + ", found one of " + std::to_string(xs.size()));
+    }
+    for (size_t i = 0; i < n; ++i) {
+      xs[i] = at(index(i), C.args[i], xs[i], depth + 1);
+      if (!xs[i]) {
+        return nullptr;
+      }
+    }
+    return structOf(C.id, (int32_t)n, xs.data());
+  }
+
+  edoxaTerm *value(size_t type, edoxaTerm *j, int depth) {
+    const TypeDesc &T = S[type];
+    j = deref(j);
+    if (j->tag != T_STRUCT) {
+      edoxa_fatal("from_json: the JSON value is not ground");
+    }
+    if (depth > MaxDepth) {
+      return bad("nested too deeply");
+    }
+    int32_t c = j->ctor();
+    switch (T.kind) {
+    case 'i': return c == J_INT ? jsonArg(j, 0, T_INT) : bad("expected an integer, found " + found(j));
+    case 'r':
+      return c == J_REAL ? jsonArg(j, 0, T_FLOAT) : c == J_INT ? edoxa_float((double)jsonArg(j, 0, T_INT)->i)
+                                                            : bad("expected a number, found " + found(j));
+    case 's': return c == J_STR ? jsonArg(j, 0, T_STR) : bad("expected a string, found " + found(j));
+    }
+    if (isJsonType(T)) {
+      return j;
+    }
+    edoxaVec xs;
+    if (isListType(T)) {
+      size_t elem = T.ctors[1].args[0];
+      bool obj = isMembers(S, elem);
+      if (c != (obj ? J_OBJ : J_ARR)) {
+        return bad(std::string("expected an ") + (obj ? "object" : "array") + ", found " + found(j));
+      }
+      items(j, xs);
+      for (size_t i = 0; i < xs.size(); ++i) {
+        if (!obj) {
+          xs[i] = at(index(i), elem, xs[i], depth + 1);
+        } else {
+          edoxaTerm *k = jsonArg(xs[i], 0, T_STR);
+          edoxaTerm *v = at(key(std::string(strView(k))), S[elem].ctors[0].args[1], jsonArg(xs[i], 1, -1), depth + 1);
+          xs[i] = v ? jsonMember(k, v) : nullptr;
+        }
+        if (!xs[i]) {
+          return nullptr;
+        }
+      }
+      return edoxa_list(xs);
+    }
+    if (isRowType(T)) {
+      return row(T.ctors[0], j, depth);
+    }
+    // the name of a constructor, or an object with it as the only member
+    edoxaTerm *k = nullptr, *v = nullptr;
+    if (c == J_STR) {
+      k = jsonArg(j, 0, T_STR);
+    } else if (c == J_OBJ) {
+      items(j, xs);
+      if (xs.size() == 1) {
+        k = jsonArg(xs[0], 0, T_STR);
+        v = jsonArg(xs[0], 1, -1);
+      }
+    }
+    std::string names;
+    for (size_t i = 0; i < T.ctors.size(); ++i) {
+      const CtorDesc &C = T.ctors[i];
+      if (k && strView(k) == C.name && C.args.empty() == !v) {
+        if (!v) {
+          return atomOf(C.id);
+        }
+        if (C.args.size() > 1) {
+          edoxaTerm *x = row(C, v, depth + 1);
+          if (!x) {
+            path.push_back(key(C.name));
+          }
+          return x;
+        }
+        edoxaTerm *x = at(key(C.name), C.args[0], v, depth + 1);
+        return x ? structOf(C.id, 1, &x) : nullptr;
+      }
+      if (i < 8) {
+        std::string s;
+        jsonString(C.name, s);
+        names += (i ? ", " : "") + (C.args.empty() ? s : "{" + s + ": ...}");
+      } else if (i == 8) {
+        names += ", ...";
+      }
+    }
+    std::string what = found(j);
+    if (c == J_OBJ) {
+      std::string s;
+      if (k) {
+        jsonString(strView(k).substr(0, 40), s);
+      }
+      what = k ? "{" + s + ": ...}" : "an object with " + std::to_string(xs.size()) + " members";
+    }
+    return bad((T.ctors.size() > 1 ? "expected one of " : "expected ") + names + ", found " + what);
+  }
+};
+
+const Schema &schemaArg(edoxaTerm *t) { return schemaOf(std::string(strView(deref(t))).c_str()); }
+} // namespace
+
+extern "C" int32_t edoxa_to_json(edoxaTerm **a) {
+  return edoxa_unify(a[1], toJson(schemaArg(a[2]), 0, a[0], 0));
+}
+
+extern "C" int32_t edoxa_from_json(edoxaTerm **a) {
+  FromJson R{schemaArg(a[2]), "", {}};
+  edoxaTerm *x = R.value(0, a[0], 0);
+  if (!x) {
+    std::string where;
+    for (size_t i = R.path.size(); i--;) {
+      if (R.path.size() > 20 && i == R.path.size() - 11) { // the first 10 steps and the last 10
+        where += "...";
+        i = 10;
+        continue;
+      }
+      where += R.path[i];
+    }
+    return ioFail("JSON, " + (where.empty() ? "" : "at " + where + ": ") + R.error);
+  }
+  return edoxa_unify(a[1], x);
+}
+
+// ---------------------------------------------------------------------------
 // Terms as data (lib/meta.edoxa). The order of the constructors of kind tm:
 enum { TM_NUM, TM_DEC, TM_TXT, TM_APP, TM_PRED, TM_OPAQUE, TM_VAR };
 

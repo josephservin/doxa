@@ -1,0 +1,85 @@
+-- Metaprogramming: a program that reads, changes and runs its own rules.
+--   edoxac examples/metaprogramming.edoxa --run
+module metaprogramming.
+accumulate lists, meta.
+
+-- ---------------------------------------------------------------------------
+-- 1. An ordinary program: who may vote?
+
+type age       string -> int -> o.
+age "ann" 30.
+age "bob" 17.
+age "cat" 16.
+age "dan" 45.
+
+type convicted  string -> o.
+convicted "ann".
+
+type may_vote  string -> o.
+may_vote X :- age X A, A >= 18, not (convicted X).
+
+-- The compiler turns these rules into machine code. The program can call may_vote,
+-- but it cannot look inside it. theory_of gives the same rules as data:
+--
+--   theory_of (may_vote _) Rs     Rs : list clause
+--
+-- The rule above is then this term, a value like any other:
+--
+--   rule "may_vote" [X]
+--        (both [atom "age" [X, A], atom ">=" [A, num 18], neg (atom "convicted" [X])])
+--        "metaprogramming.edoxa:19" []
+
+-- ---------------------------------------------------------------------------
+-- 2. A program that changes rules: the voting age becomes New.
+-- It is ordinary pattern matching on the term.
+
+type voting_age  int -> clause -> clause -> o.
+voting_age New R S :-
+    if R = rule "may_vote" Xs (both Bs) Place Why
+    then (map (new_limit New) Bs Cs, S = rule "may_vote" Xs (both Cs) Place Why)
+    else S = R.                                     -- other rules stay as they are
+
+type new_limit  int -> body -> body -> o.
+new_limit New B C :- if B = atom ">=" [A, num _] then C = atom ">=" [A, num New] else C = B.
+
+-- ---------------------------------------------------------------------------
+-- 3. A program that runs rules: an interpreter. 'prove' in the module meta is a
+-- complete one. This one shows the idea, and counts the rules that a proof uses.
+
+type steps  list clause -> body -> int -> o.
+steps _ (both []) 0.                                -- true
+steps Rs (both [B | Bs]) N :-                       -- B, Bs: prove both
+    steps Rs B N1, steps Rs (both Bs) N2, N = N1 + N2.
+steps Rs (neg B) 0 :- not (steps Rs B _).           -- not B: B has no proof
+steps _ (atom ">=" [num A, num B]) 0 :- A >= B.     -- a comparison: compute it
+steps Rs (atom P Xs) N :-                           -- a call: find a rule for it,
+    member R Rs,
+    new_rule R (rule P Xs Body _ _),                --   match its head,
+    steps Rs Body M, N = M + 1.                     --   and prove its body
+
+-- ---------------------------------------------------------------------------
+
+type voters  string -> list clause -> o.
+voters Title Rs :-
+    findall (N\ prove Rs (atom "may_vote" [txt N])) Ns,
+    print Title, print (join ", " Ns), nl.
+
+main :-
+    print "The program itself:       ", findall may_vote Vs, print (join ", " Vs), nl, nl,
+
+    print "Its rules, as data:\n",
+    theory_of (may_vote _) Rs, print_rules Rs, nl,
+
+    print "may_vote depends on:      ",
+    rules_of (may_vote _) Ms, forall (member (rule _ _ B _ _) Ms) (calls_in B Cs, print (join ", " Cs)), nl, nl,
+
+    print "If the voting age were 16:\n",
+    map (voting_age 16) Rs New,
+    compare_rules Rs New Gone Added,
+    print "- ", print_rules Gone, print "+ ", print_rules Added,
+    voters "voters by the old rules:  " Rs,
+    voters "voters by the new rules:  " New, nl,
+
+    print "Why may bob vote by the new rules?\n",
+    derive New (atom "may_vote" [txt "bob"]) D, print_derivation D,
+    steps New (atom "may_vote" [txt "bob"]) K, print "rules used: ", print K, nl.

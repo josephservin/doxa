@@ -1332,11 +1332,11 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `term_to_text` (the same on several indented lines, if one of 80 characters is too short), `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
-| `json`, `dates` | JSON texts, the clock and the calendar (§14.3) |
+| `json`, `dates` | JSON texts, values of any kind as JSON, the clock and the calendar (§14.3) |
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
 | `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
@@ -1625,9 +1625,41 @@ kind json ::= jnull | jtrue | jfalse | jint int | jreal real | jstr string
 | `json_to_string J T`, `json_to_text J T` | writes it on one line; indented |
 | `member_json N J V` | the member `N` of an object |
 | `at_json Path J V` | follows member names: `at_json ["user", "name"] J V` |
+| `to_json X J` | `J` is the value `X`, of any type made of numbers, strings and kinds with constructors |
+| `from_json J X` | back, by the type that is expected of `X`; fails if `J` has another form, and `io_error` tells where |
 
 The members of an object keep the order of the text. An integer that does not
 fit in 64 bits is read as a `jreal`.
+
+`to_json` and `from_json` need no code for a kind; the compiler describes the type to them:
+
+| Value | JSON |
+|---|---|
+| `int`, `real`, `string` | a number, a number, a string |
+| a list | an array |
+| a list of `pr K V` where `K` is a `string` | an object, whose members are the pairs in their order |
+| `pr A B` | an array of two |
+| a value of kind `json` | itself: for parts whose form is not known |
+| a constructor without arguments, `dot` | its name, `"dot"` |
+| with one argument, `circle 1.5` | `{"circle": 1.5}` |
+| with several, `at 1 2` | `{"at": [1, 2]}` |
+
+```prolog
+kind shape ::= circle real | box int int | group string (list shape) | dot.
+
+type read_shape  string -> shape -> o.
+read_shape T S :- string_to_json T J, from_json J S.
+
+to_json (group "g" [dot, box 2 3]) J, json_to_string J T    -- {"group":["g",["dot",{"box":[2,3]}]]}
+read_shape "{\"group\": [\"g\", [{\"circle\": \"big\"}]]}" S
+     -- fails; io_error: JSON, at ["group"][1][0]["circle"]: expected a number, found the string "big"
+```
+
+- An integer is accepted where a `real` is expected, not the other way round.
+- The value must be ground. Types without constructors, such as `map`, have no JSON form, which is an
+  error when compiling: use `map_to_list` and `list_to_map`.
+- A predicate for values of any type passes the description on, as with `send_term` (§14.4):
+  `type save  string -> A -> typerep A -> o.`
 
 A *time* in the module `dates` is a number of milliseconds since 1970-01-01
 00:00 UTC. The calendar is the Gregorian one.
@@ -1997,6 +2029,9 @@ such as `adults__lambda1`.
 | `same_rule R S` | the same but for the names of variables and the place |
 | `rule_name R`, `rule_place R`, `calls_in B Ns` | parts of a rule |
 | `rule_to_string R`, `print_rules Rs`, `body_to_string B` | as text |
+
+`examples/metaprogramming.edoxa` is a short tour: it reads a rule, changes it, runs both versions
+and has a small interpreter of its own.
 
 Rules can be changed before they are used, for instance to ask what a reform would do:
 

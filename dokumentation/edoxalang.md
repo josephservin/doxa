@@ -451,7 +451,7 @@ Modules a program gets without writing `accumulate`:
 | `cl` | only when written: `accumulate cl.` (Cohen and Levesque's intention, chapter 10; it accumulates `bratman`) |
 | `ihl` | automatically in a module with a `model` block; otherwise `accumulate ihl.` (intuitionistic hybrid logic, chapter 11; it accumulates `lists`) |
 | `conversation` | only when written: `accumulate conversation.` (a model of what agents know, from the messages they received; chapter 11; it accumulates `agents`, `ihl` and `lists`) |
-| `meta` | only when written (the rules of a program as data; reference §14.8) |
+| `meta` | only when written (the rules of a program as data; reference §14.8, `examples/metaprogramming.edoxa`) |
 | `proofs`, `why` | only when written (why a goal holds or fails, and an agent that answers *why?*; reference §14.7) |
 | `processes` | only when written: `accumulate processes.` (watching and cancelling processes, time limits, buffered channels; chapter 12) |
 | `net` | only when written: `accumulate net.` (TCP connections; chapter 13) |
@@ -2186,6 +2186,37 @@ no such date
 A JSON text becomes a term of the kind `json`, whose constructors (`jstr`,
 `jint`, `jobj`, ...) can be matched like any others. `at_json` follows member
 names to a value inside objects.
+
+A value of a kind of your own needs no code to become JSON and to come back. `to_json` and
+`from_json` go by its type:
+
+```prolog
+module orders.
+accumulate json.
+
+kind payment ::= cash | card string int.
+kind order   ::= order string (list (pair string int)) payment.
+
+type read_order  string -> order -> o.
+read_order T O :- string_to_json T J, from_json J O.
+
+main :-
+    to_json (order "Ann" [pr "tea" 2, pr "cups" 6] (card "visa" 1234)) J, json_to_string J T, print T, nl,
+    (read_order T (order Name _ _) -> print Name, nl ; true),
+    (read_order "{\"order\": [\"Bob\", {\"tea\": \"two\"}, \"cash\"]}" _ -> true ; io_error E, print E, nl).
+```
+
+It prints:
+
+```
+{"order":["Ann",{"tea":2,"cups":6},{"card":["visa",1234]}]}
+Ann
+JSON, at ["order"][1]["tea"]: expected an integer, found the string "two"
+```
+
+The kind of `O` in `read_order` says what the text must hold, so a wrong text fails, and
+`io_error` tells where. The reference has the table of forms (§14.3). To look at a large value,
+print `term_to_text X`, which puts it on several indented lines.
 
 A date is `date Y M D`. `string_to_date` and `date_to_days` fail for a day that
 does not exist. Weekdays are numbered from Monday, 1, to Sunday, 7. A time is a

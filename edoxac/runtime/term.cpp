@@ -1748,3 +1748,116 @@ static std::string showArg(edoxaTerm *t) {
   std::string s = showTerm(t);
   return compound ? "(" + s + ")" : s;
 }
+
+// ---- on several lines (term_to_text) ----
+namespace {
+struct Doc {
+  std::string open, close; // all of a leaf is in open
+  std::vector<Doc> parts;
+  bool list = false; // [a, b] and {a, b}; otherwise f a b
+  size_t len = 0;    // on one line, in characters
+};
+const size_t TextWidth = 80, TextIndent = 60; // no indentation beyond: a deep term would be all spaces
+
+size_t characters(const std::string &s) {
+  size_t n = 0;
+  for (char c : s) {
+    n += ((unsigned char)c & 0xC0) != 0x80;
+  }
+  return n;
+}
+
+Doc docOf(edoxaTerm *t, bool arg) {
+  t = deref(t);
+  Doc D;
+  edoxaVec xs;
+  bool st = t->tag == T_STRUCT && t->arity > 0;
+  bool cons = st && t->arity == 2 && !strcmp(t->name(), "::");
+  if (cons && listToVector(t, xs)) {
+    D.open = "[", D.close = "]", D.list = true;
+  } else if (st && !strcmp(t->name(), "{}")) {
+    D.open = "{", D.close = "}", D.list = true;
+    xs.assign(t->args(), t->args() + t->arity);
+  } else if (st && !cons && !isMap(t) && !isArray(t) && !(t->arity == 2 && isOpName(t->name()))) {
+    D.open = (arg ? "(" : "") + quoteName(t->name()), D.close = arg ? ")" : "";
+    xs.assign(t->args(), t->args() + t->arity);
+  } else if ((isMap(t) || isArray(t)) && !(t->tag == T_STRUCT && t->arity == 0)) {
+    bool map = isMap(t);
+    map ? mapItems(t, xs) : arrayItems(t, xs);
+    D.open = std::string(arg ? "(" : "") + (map ? "map [" : "array ["), D.close = arg ? "])" : "]", D.list = true;
+    if (map) {
+      for (size_t i = 0; i + 1 < xs.size(); i += 2) {
+        Doc P;
+        P.open = "pr";
+        P.parts.push_back(docOf(xs[i], true));
+        P.parts.push_back(docOf(xs[i + 1], true));
+        P.len = 4 + P.parts[0].len + P.parts[1].len;
+        D.parts.push_back(std::move(P));
+      }
+      xs.clear();
+    }
+  } else {
+    D.open = arg ? showArg(t) : showTerm(t);
+  }
+  for (edoxaTerm *x : xs) {
+    D.parts.push_back(docOf(x, !D.list));
+  }
+  D.len = characters(D.open) + D.close.size();
+  for (size_t i = 0; i < D.parts.size(); ++i) {
+    D.len += D.parts[i].len + (D.list ? (i ? 2 : 0) : 1);
+  }
+  return D;
+}
+
+void flat(const Doc &D, std::string &out) {
+  out += D.open;
+  for (size_t i = 0; i < D.parts.size(); ++i) {
+    out += D.list ? (i ? ", " : "") : " ";
+    flat(D.parts[i], out);
+  }
+  out += D.close;
+}
+
+// From the column col on; after: how many characters must follow on the last line
+void layOut(const Doc &D, size_t col, size_t after, std::string &out) {
+  if (D.parts.empty() || col + D.len + after <= TextWidth) {
+    flat(D, out);
+    return;
+  }
+  out += D.open;
+  size_t in = std::min(TextIndent, D.list ? col + D.open.size() : col + 4);
+  std::string line = "\n" + std::string(in, ' ');
+  bool fill = D.list; // elements without parts share lines
+  for (auto &P : D.parts) {
+    fill = fill && P.parts.empty();
+  }
+  size_t at = D.list ? in : col + characters(D.open);
+  bool head = !D.list; // the first arguments, if they have no parts, stay on the line of f
+  for (size_t i = 0; i < D.parts.size(); ++i) {
+    const Doc &P = D.parts[i];
+    size_t more = i + 1 < D.parts.size() ? D.list : after + D.close.size();
+    head = head && P.parts.empty() && at + 1 + P.len + more <= TextWidth;
+    if (((i && fill) || head) && at + 1 + P.len + more <= TextWidth) {
+      out += " ";
+      ++at;
+    } else if (i || !D.list) {
+      out += line;
+      at = in;
+    }
+    layOut(P, at, more, out);
+    at += P.len;
+    if (D.list && i + 1 < D.parts.size()) {
+      out += ",";
+      ++at;
+    }
+  }
+  out += D.close;
+}
+} // namespace
+
+// term_to_text X: as term_to_string, on several lines if one is too short
+extern "C" int32_t edoxa_term_to_text(edoxaTerm **a) {
+  std::string out;
+  layOut(docOf(a[0], false), 0, 0, out);
+  return edoxa_unify(a[1], stringTerm(out));
+}

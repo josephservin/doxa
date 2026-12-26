@@ -1,0 +1,64 @@
+7
+2.0
+"a \"quote\"\n"
+[1,2,3]
+[[1],[],[2,3]]
+[1,"one"]
+[[1,2.5]]
+{"a":1,"b":2,"a":3}
+["dot",{"circle":1.5},{"box":[{"at":[0,1]},{"at":[-2,3]}]},{"group":["g",["dot",{"group":["",[]]}]]}]
+{"node":[{"node":["leaf",1,"leaf"]},2,"leaf"]}
+{"order":["ann",{"tea":2},{"paid":true,"note":null}]}
+{"block":[{"set":["x",{"lit":1}]},{"set":["y",{"block":["done"]}]}]}
+{"two words":5}
+null
+
+circle 2.0
+dot
+JSON, at ["circle"]: expected a number, found the string "big"
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found the string "circle"
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found {"dot": ...}
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found the string "cube"
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found {"cube": ...}
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found an integer
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found an object with 0 members
+JSON, expected one of {"circle": ...}, {"box": ...}, {"group": ...}, "dot", found an object with 2 members
+JSON, at ["group"][1][1]["box"][1]["at"][1]: expected an integer, found a number
+JSON, at ["box"]: expected an array of 2, found one of 1
+JSON, at ["group"][1]: expected an array, found an object
+JSON, line 1: expected , or ]
+order "bob" [pr "tea" 1, pr "milk" 2] (jarr [jnull, jobj [pr "x" (jint 1)]])
+JSON, at ["order"][1]["milk"]: expected an integer, found a number
+node leaf (pr 1 2.0) leaf
+JSON, at ["node"][1]: expected an array of 2, found one of 1
+pr 1 "a"
+JSON, at [1]: expected a string, found null
+
+deep ok
+long ok, 588891 bytes
+
+[dot, circle 1.5]
+"text"
+group "a group with a long name"
+    [box (at 1 2) (at 3 4),
+     group "inside"
+         [circle 0.5,
+          circle 1.5,
+          circle 2.5,
+          circle 3.5,
+          box (at (-10) 20) (at 30 40)],
+     dot]
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
+pr "numbers"
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+     21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
+map [pr "the first key of the map" [1, 2, 3],
+     pr "the second key of the map" [4, 5, 6],
+     pr "third" []]
+pr 1
+    (map [pr "the first key of the map" [1, 2, 3],
+          pr "the second key of the map" [4, 5, 6],
+          pr "third" []])
+3349579
+3349579

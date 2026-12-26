@@ -141,6 +141,7 @@ const grammar = {
                 match: `(::=|\\|)\\s*(${NAME}|${SYM}+)?`,
                 captures: caps(['keyword.operator.definition.edoxa', 'entity.name.function.constructor.edoxa'])
               },
+              ...inc('quoted-names'),
               { comment: 'a constructor on the line after its bar', match: `(?<=\\|)\\s+(${NAME})`, captures: caps(['entity.name.function.constructor.edoxa']) },
               ...inc('type-expression')
             ]),

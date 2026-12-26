@@ -1,0 +1,79 @@
+-- Values of any kind as JSON and back, and as text on several lines
+module values_test.
+accumulate lists, maps, json.
+
+kind point ::= at int int.
+kind shape ::= circle real | box point point | group string (list shape) | dot.
+kind tree A ::= leaf | node (tree A) A (tree A).
+kind nat ::= z | next nat.
+kind order ::= order string (list (pair string int)) json.
+-- types that refer to each other, and one constructor with a name to be quoted
+kind expr ::= lit int | block (list stmt).
+kind stmt ::= set string expr | done.
+kind odd ::= 'two words' int.
+
+-- there and back, by way of the text; the typerep is passed on
+type there_and_back  A -> typerep A -> o.
+there_and_back X R :-
+    to_json X J R, json_to_string J T, print T, nl,
+    string_to_json T J2, from_json J2 Y R,
+    ( X = Y -> true ; print "another value: ", print (term_to_string Y), nl ).
+
+type read_shape   string -> shape -> o.
+read_shape T S :- string_to_json T J, from_json J S.
+type read_order   string -> order -> o.
+read_order T S :- string_to_json T J, from_json J S.
+type read_tree    string -> tree (pair int real) -> o.
+read_tree T S :- string_to_json T J, from_json J S.
+type read_row     string -> pair int string -> o.
+read_row T S :- string_to_json T J, from_json J S.
+type try  (string -> A -> o) -> string -> o.
+try P T :- ( P T X -> print (term_to_string X) ; io_error E, print E ), nl.
+
+type nats  int -> nat -> nat -> o.
+nats N X Y :- ( N = 0 -> Y = X ; nats (N - 1) (next X) Y ).
+type upto  int -> int -> list int -> o.
+upto I N L :- ( I = N -> L = [] ; upto (I + 1) N L1, L = [I | L1] ).
+type same_nat   nat -> o.
+same_nat X :- to_json X J, from_json J Y, ( X = Y -> print "deep ok\n" ; print "deep wrong\n" ).
+type same_ints  list int -> o.
+same_ints X :- to_json X J, json_to_string J T, string_to_json T J2, from_json J2 Y,
+    ( X = Y -> printf "long ok, %d bytes\n" [i (size T)] ; print "long wrong\n" ).
+
+type in_process  nat -> channel int -> o.
+in_process X C :- to_json X J, from_json J Y, X = Y, Sz = size (term_to_text Y), C ! Sz.
+
+main :-
+    there_and_back 7, there_and_back 2.0, there_and_back "a \"quote\"\n",
+    there_and_back [1, 2, 3], there_and_back [[1], [], [2, 3]],
+    there_and_back (pr 1 "one"),
+    there_and_back [pr 1 2.5], there_and_back [pr "a" 1, pr "b" 2, pr "a" 3],
+    there_and_back [dot, circle 1.5, box (at 0 1) (at (~ 2) 3), group "g" [dot, group "" []]],
+    there_and_back (node (node leaf 1 leaf) 2 leaf),
+    there_and_back (order "ann" [pr "tea" 2] (jobj [pr "paid" jtrue, pr "note" jnull])),
+    there_and_back (block [set "x" (lit 1), set "y" (block [done])]),
+    there_and_back ('two words' 5), there_and_back jnull, nl,
+
+    -- a number without a point is a real where one is expected
+    try read_shape "{\"circle\": 2}", try read_shape "\"dot\"",
+    try read_shape "{\"circle\": \"big\"}", try read_shape "\"circle\"", try read_shape "{\"dot\": 1}",
+    try read_shape "\"cube\"", try read_shape "{\"cube\": 1}", try read_shape "3", try read_shape "{}",
+    try read_shape "{\"circle\": 1, \"dot\": 2}",
+    try read_shape "{\"group\": [\"g\", [\"dot\", {\"box\": [{\"at\": [1, 2]}, {\"at\": [1, 2.5]}]}]]}",
+    try read_shape "{\"box\": [{\"at\": [1, 2]}]}", try read_shape "{\"group\": [\"g\", {}]}",
+    try read_shape "[1",
+    try read_order "{\"order\": [\"bob\", {\"tea\": 1, \"milk\": 2}, [null, {\"x\": 1}]]}",
+    try read_order "{\"order\": [\"bob\", {\"tea\": 1, \"milk\": 99999999999999999999}, null]}",
+    try read_tree "{\"node\": [\"leaf\", [1, 2], \"leaf\"]}", try read_tree "{\"node\": [\"leaf\", [1], \"leaf\"]}",
+    try read_row "[1, \"a\"]", try read_row "[1, null]", nl,
+
+    nats 50000 z N, same_nat N, upto 0 100000 L, same_ints L, nl,
+
+    print (term_to_text [dot, circle 1.5]), nl, print (term_to_text "text"), nl,
+    print (term_to_text (group "a group with a long name" [box (at 1 2) (at 3 4), group "inside" [circle 0.5, circle 1.5, circle 2.5, circle 3.5, box (at (~ 10) 20) (at 30 40)], dot])), nl,
+    upto 0 40 L40, print (term_to_text L40), nl, print (term_to_text (pr "numbers" L40)), nl,
+    list_to_map [pr "the first key of the map" [1, 2, 3], pr "the second key of the map" [4, 5, 6], pr "third" []] M,
+    print (term_to_text M), nl, print (term_to_text (pr 1 M)), nl,
+    Sz = size (term_to_text N), print Sz, nl,
+    -- in a process, whose stack is another one
+    new_channel C, spawn (in_process N C), C ? Answer, print Answer, nl.

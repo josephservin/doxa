@@ -1,0 +1,6 @@
+-- a type without constructors has no JSON form, nor one that is not known
+module json_type.
+accumulate maps, json.
+type f  A -> json -> o.
+f X J :- to_json X J.
+main :- empty_map M, put_map "a" 1 M M1, to_json M1 _, to_json (x\ x + 1) _, f 1 _.

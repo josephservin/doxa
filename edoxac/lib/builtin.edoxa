@@ -73,6 +73,8 @@ extern runtime {
     func int_to_string             int -> string                   = "edoxa_int_to_string".
     func real_to_string            real -> string                  = "edoxa_float_to_string".
     func term_to_string            A -> string                     = "edoxa_term_to_string".
+    -- term_to_text X: the same, on several indented lines if it is longer than 80 characters
+    func term_to_text              A -> string                     = "edoxa_term_to_text".
     func join                      string -> list string -> string = "edoxa_str_join".
     func concat                    list string -> string           = "edoxa_str_append_list".
     func pad_right                 string -> int -> string         = "edoxa_str_pad_right".
