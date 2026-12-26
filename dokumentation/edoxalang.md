@@ -516,6 +516,87 @@ error (`undefined symbol door_opne/0`), not a new value.
 
 The context always decides which one is meant, so they never clash.
 
+### Your own structures and functions
+
+`kind` declares a structure, `func` a function and `type ... -> o` a predicate:
+
+```prolog
+module shapes.
+
+kind point ::= point real real.
+kind shape ::= circle point real | rect point point.
+
+func area  shape -> real.
+area (circle _ R) = 3.14159 * R * R.
+area (rect (point X1 Y1) (point X2 Y2)) = abs (X2 - X1) * abs (Y2 - Y1).
+
+func move  point -> real -> real -> point.
+move (point X Y) Dx Dy = point (X + Dx) (Y + Dy).
+
+type big  shape -> o.
+big S :- area S > 10.0.
+
+main :-
+    S = rect (point 0.0 0.0) (point 3.0 4.0),
+    print (area S), nl,                              -- 12.0
+    print (move (point 1.0 2.0) 0.5 0.5), nl,        -- point 1.5 2.5
+    ( big S -> print "big" ; print "small" ), nl.    -- big
+```
+
+- A structure is a kind with one constructor. `point 1.0 2.0` makes a value, and
+  the pattern `point X Y` reads its fields.
+- A kind with several constructors, such as `shape`, is what C writes as a `union`
+  with a tag. A function has an equation for each of them.
+- A value never changes: `move` gives a new point.
+
+### Structures and functions of C and C++
+
+Code that exists in C or C++ is called through an `extern` block. With this file,
+`vec.h`, beside the module:
+
+```c
+#include <math.h>
+typedef struct { double x, y; } vec;
+static inline vec vec_add(vec a, vec b) { vec r = {a.x + b.x, a.y + b.y}; return r; }
+static inline double vec_len(vec a) { return sqrt(a.x * a.x + a.y * a.y); }
+```
+
+the module declares what it uses of it:
+
+```prolog
+module usevec.
+
+extern c "vec.h" {
+    kind vec = "vec".
+    func vec      real -> real -> vec  = "vec{$1, $2}".    -- makes the structure
+    func vec_x    vec -> real          = "$1.x".           -- reads a field
+    func vec_add  vec -> vec -> vec.                       -- the same name as in C
+    func vec_len  vec -> real.
+}
+
+main :-
+    V = vec_add (vec 1.0 2.0) (vec 2.0 2.0),
+    print (vec_x V), nl,                             -- 3.0
+    print (vec_len V), nl.                           -- 5.0
+```
+
+The text after `=` is C code, in which `$1`, `$2`, ... stand for the arguments.
+`edoxac usevec.edoxa` needs no options. If the functions are in a file of their own,
+the block names it: `extern c "vec.h" source "vec.c" { ... }`; a library is
+`link "name"`. For classes of C++, write `extern cpp`.
+
+Which of the two to use:
+
+| | A kind of Edoxa | A structure of C |
+|---|---|---|
+| Its fields are read by | patterns | functions that you declare |
+| `print` and `=` | go by its contents | it is equal only to itself |
+| Good for | the data and rules of the program | existing libraries, long computations with numbers |
+
+The reference (§4, *C and C++: extern blocks*) has the rest: pointers that are freed by
+themselves, callbacks, exceptions, and C code that works with lists and other
+terms.
+
 ---
 
 ## 6. BDI logic: the module `karo`

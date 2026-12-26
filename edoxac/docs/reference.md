@@ -217,7 +217,8 @@ of:
 ### C and C++: extern blocks
 
 An `extern` block names a header and says which types its functions have in Edoxa.
-Nothing has to be written in C, and `edoxac` needs no options for it:
+Nothing has to be written in C, and `edoxac` needs no options for it. (Chapter 5 of
+the manual, `dokumentation/edoxalang.md`, has a first example, with its header.)
 
 ```prolog
 extern c "sqlite3.h" link "sqlite3" {
