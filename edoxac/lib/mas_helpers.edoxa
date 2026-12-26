@@ -1,0 +1,97 @@
+-- mas_helpers: multi-agent IHL & normative ergonomics built on agents, kelsen,
+-- ihl, and hybrid.
+--
+-- Provides:
+--   1. obs_from_beliefs: derive initial Obs (agent -> believed prop names)
+--   2. shared_timeline:  merge per-agent timed events into one ordered timeline
+--   3. tracked_conduct:  append performed actions to an agent's conduct record
+--   4. deliberate_with_norms: choose best option by (value - norm violation cost)
+--   5. targeted_sanction: sanction specifying organ, duty action, and recipient
+module mas_helpers.
+accumulate lists.
+
+-- ---------------------------------------------------------------------------
+-- 1. Deriving initial observations from agent beliefs
+
+-- Each entry is pr(AgentName, BelievedPropNames)
+type obs_from_beliefs  list (pair string (list string)) -> list (pair string (list string)) -> o.
+obs_from_beliefs [] [].
+obs_from_beliefs [pr Ag Props | Rest] [pr Ag Unique | Out] :-
+    sort_unique Props Unique,
+    obs_from_beliefs Rest Out.
+
+-- ---------------------------------------------------------------------------
+-- 2. Shared multi-agent timeline
+
+-- shared_event Timestamp Agent Action
+kind shared_event ::= shared_event int string string.
+
+type insert_shared_event  shared_event -> list shared_event -> list shared_event -> o.
+insert_shared_event E [] [E].
+insert_shared_event (shared_event T1 A1 Act1) [shared_event T2 A2 Act2 | Rest] Out :-
+    ( T1 =< T2 ->
+        Out = [shared_event T1 A1 Act1, shared_event T2 A2 Act2 | Rest]
+    ; insert_shared_event (shared_event T1 A1 Act1) Rest Rest1,
+      Out = [shared_event T2 A2 Act2 | Rest1] ).
+
+type sort_shared_events  list shared_event -> list shared_event -> o.
+sort_shared_events [] [].
+sort_shared_events [E | Es] Out :-
+    sort_shared_events Es Sorted,
+    insert_shared_event E Sorted Out.
+
+-- shared_timeline EventsPerAgent MergedOrderedTimeline
+type shared_timeline  list (list shared_event) -> list shared_event -> o.
+shared_timeline Lists Merged :-
+    flatten_events Lists Flat,
+    sort_shared_events Flat Merged.
+
+type flatten_events  list (list shared_event) -> list shared_event -> o.
+flatten_events [] [].
+flatten_events [L | Ls] Out :-
+    flatten_events Ls Rest,
+    append L Rest Out.
+
+-- ---------------------------------------------------------------------------
+-- 3. Self-tracked agent conduct
+
+-- conduct_log Agent Actions
+kind conduct_log ::= conduct_log string (list string).
+
+type record_action  string -> conduct_log -> conduct_log -> o.
+record_action Act (conduct_log Ag Acts) (conduct_log Ag Out) :-
+    append Acts [Act] Out.
+
+-- ---------------------------------------------------------------------------
+-- 4. Deliberating with norm violation costs
+
+-- scored_option PlanName Value NormCost NetUtility
+kind norm_option ::= norm_option string int int.   -- name, value, violation_cost
+
+type option_utility  norm_option -> int -> o.
+option_utility (norm_option _ Val Cost) Util :-
+    Util is Val - Cost.
+
+type best_norm_option  list norm_option -> norm_option -> int -> o.
+best_norm_option [Opt] Opt U :- option_utility Opt U.
+best_norm_option [Opt | Rest] Best BestU :-
+    not(Rest = []),
+    option_utility Opt U,
+    best_norm_option Rest RBest RBestU,
+    ( U >= RBestU -> Best = Opt, BestU = U ; Best = RBest, BestU = RBestU ).
+
+-- ---------------------------------------------------------------------------
+-- 5. Sanctions naming both the organ and the sanctioned recipient
+
+-- targeted_sanction NormId Organ Action Recipient Cost
+kind targeted_sanction ::= targeted_sanction string string string string int.
+
+type sanction_recipient  targeted_sanction -> string -> o.
+sanction_recipient (targeted_sanction _ _ _ Recip _) Recip.
+
+type sanctions_for  string -> list targeted_sanction -> list targeted_sanction -> o.
+sanctions_for _ [] [].
+sanctions_for Who [S | Rest] Out :-
+    sanction_recipient S R,
+    sanctions_for Who Rest Tail,
+    ( R = Who -> Out = [S | Tail] ; Out = Tail ).

@@ -1,0 +1,34 @@
+-- Test mas_helpers: obs_from_beliefs, shared_timeline, conduct_log,
+-- best_norm_option, and targeted_sanction.
+module mas_helpers_test.
+accumulate mas_helpers.
+
+type main o.
+main :-
+    obs_from_beliefs [pr "ann" ["p", "q", "p"]] [pr "ann" ["p", "q"]],
+    shared_timeline
+        [[shared_event 3 "bob" "reply", shared_event 1 "ann" "ask"],
+         [shared_event 2 "ann" "wait"]]
+        Timeline,
+    ( Timeline = [shared_event 1 "ann" "ask",
+                  shared_event 2 "ann" "wait",
+                  shared_event 3 "bob" "reply"] ->
+        print "timeline ok\n"
+    ; print "timeline fail\n", halt(1) ),
+    record_action "enter" (conduct_log "ann" []) C1,
+    record_action "speak" C1 C2,
+    ( C2 = conduct_log "ann" ["enter", "speak"] ->
+        print "conduct ok\n"
+    ; print "conduct fail\n", halt(1) ),
+    best_norm_option
+        [norm_option "shortcut" 10 8, norm_option "lawful" 7 0]
+        (norm_option Best _ _) U,
+    ( Best = "lawful", U = 7 ->
+        print "deliberate ok\n"
+    ; print "deliberate fail\n", halt(1) ),
+    Ss = [targeted_sanction "n1" "court" "fine" "bob" 5,
+          targeted_sanction "n2" "court" "warn" "ann" 1],
+    sanctions_for "bob" Ss BobSs,
+    ( BobSs = [targeted_sanction "n1" "court" "fine" "bob" 5] ->
+        print "sanction ok\n"
+    ; print "sanction fail\n", halt(1) ).

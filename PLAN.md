@@ -62,6 +62,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
+| Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -489,7 +490,7 @@ To look at in step 4:
 
 ### Becoming a practical general-purpose agent logic language
 
-*Status: items 1, 3, and 4 done (2026-12-24); item 2 has Linux CI (tagged release remaining).*
+*Status: items 1–4 done (2026-12-25; tagged `v0.1.0`).*
 
 Edoxa is already a **general-purpose agent logic language** at the core (LLVM
 compilation, static Hindley–Milner kinds/types, `func`, GC, tail calls,
@@ -552,7 +553,7 @@ general-purpose use, these gaps must be addressed:
    *Done (2026-12-24):* `det`/`multi` mode checks (`ALO` least fixpoint) and
    stronger head/body/guard exclusion (`det_excl_test.edoxa`).
 
-Highest-leverage order: **(1) clean C FFI** *(done)*, **(2) Linux CI** *(done; tagged release remaining)*, **(3) HTTP server/CLI/SQL/regex/zlib/crypto/registry** *(done)*, and **(4) LSP server + `fmt`/`lint`/`doc`** *(done)*.
+Highest-leverage order: **(1) clean C FFI** *(done)*, **(2) Linux CI + tagged release `v0.1.0`** *(done)*, **(3) HTTP server/CLI/SQL/regex/zlib/crypto/registry** *(done)*, and **(4) LSP server + `fmt`/`lint`/`doc`** *(done)*.
 
 ## Testing
 - *Pierson v. Post* (Atkinson & Bench-Capon 2005), with judges as agent blocks in the multi-agent model of Vidal-López et al. (2023), documented in [case_study/pierson/__pierson_post_case.md](case_study/pierson/__pierson_post_case.md) with sources in `case_study/pierson/`.

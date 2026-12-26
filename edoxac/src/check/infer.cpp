@@ -1474,9 +1474,11 @@ public:
           LogErrorAt(M->File, MD.Line, "mode " + Id + ": a foreign predicate states its modes in its foreign declaration");
           continue;
         }
-        if (MD.D != Det::Semidet && MD.D != Det::Nondet && MD.D != Det::Det && MD.D != Det::Multi) {
+        if (MD.D != Det::Semidet && MD.D != Det::Nondet && MD.D != Det::Det && MD.D != Det::Multi &&
+            MD.D != Det::CcMulti && MD.D != Det::CcNondet) {
           LogErrorAt(M->File, MD.Line,
-                     "mode " + Id + ": only det, semidet, multi, and nondet can be checked (got " + detName(MD.D) + ")");
+                     "mode " + Id + ": only det, semidet, multi, nondet, cc_multi, and cc_nondet can be checked (got " +
+                         detName(MD.D) + ")");
           continue;
         }
         Decls.push_back({&MD, M.get(), get(P, MD.In)});
@@ -1561,7 +1563,7 @@ public:
           Msg += "\n  hint: " + PM.Hint;
         }
         LogErrorAt(D.M->File, D.MD->Line, Msg);
-      } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi) && !D.P->ALO) {
+      } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi || D.MD->D == Det::CcMulti) && !D.P->ALO) {
         std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
                           ") it is not proven to always succeed (try semidet/nondet)";
         LogErrorAt(D.M->File, D.MD->Line, Msg);
