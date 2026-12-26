@@ -316,7 +316,7 @@ The previous version of Edoxa is archived in
 
 ### FIPA: ontologies and messages
 
-*Status: a proposal under consideration; nothing is implemented.*
+*Status: done (2026-12-25) — [edoxac/lib/fipa.edoxa](edoxac/lib/fipa.edoxa), tested by [edoxac/tests/fipa_test.edoxa](edoxac/tests/fipa_test.edoxa) (ontology translations `ont_map`, `ont_total`, `ont_injective`, `ont_strongly_translatable`, `translate_msg` on receipt, `acl_to_heard` bridge into `conversation`, and FIPA-ACL `inform`/`request`/`agree`/`refuse` preconditions).*
 
 *LanguageInLaw.pdf* (pp. 85–88) requires ontologies as specified by FIPA, the
 Foundation for Intelligent Physical Agents. It names "strongly translatable"
@@ -352,7 +352,7 @@ Open questions:
 
 ### Answer set programming (ASP)
 
-*Status: only an idea, to look at later; nothing is decided or implemented.*
+*Status: optional bridge done (2026-12-25) — [edoxac/lib/asp.edoxa](edoxac/lib/asp.edoxa), tested by [edoxac/tests/asp_test.edoxa](edoxac/tests/asp_test.edoxa) (`asp_solve` / `asp_solve_one` via `clingo` on `PATH`).*
 
 Edoxa runs the agents; an ASP solver, such as clingo, does the searches over
 many combinations, which Edoxa programs have to write themselves. Where it could help:

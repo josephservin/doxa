@@ -1,0 +1,29 @@
+-- Test fipa module: ontology translation checks, message translation, FIPA-ACL,
+-- and bridging into conversation.heard / comm_steps.
+module fipa_test.
+accumulate fipa.
+
+kind fr_fruit ::= pomme | citron | poire.
+kind en_fruit ::= apple | lemon | pear.
+
+func fr_to_en  ont_map fr_fruit en_fruit.
+fr_to_en = ont_map "french" "english" [pr pomme apple, pr citron lemon, pr poire pear].
+
+func bad_map  ont_map fr_fruit en_fruit.
+bad_map = ont_map "french" "english" [pr pomme apple, pr citron apple, pr poire pear].
+
+type main o.
+main :-
+    Domain = [pomme, citron, poire],
+    ( ont_strongly_translatable fr_to_en Domain -> print "strong ok\n" ; print "strong fail\n" ),
+    ( ont_injective bad_map -> print "bad_inj fail\n" ; print "bad_inj caught\n" ),
+    MsgFr = acl_msg acl_inform "pierre" "alice" "french" citron,
+    translate_msg fr_to_en MsgFr MsgEn,
+    acl_to_heard MsgEn H,
+    comm_steps [H] Steps,
+    ( H = heard "pierre" "alice" "lemon",
+      Steps = [comm_step "message 1" "pierre" "alice" "lemon"] ->
+        print "translate+bridge ok\n"
+    ; print "translate+bridge fail\n", halt(1) ),
+    ( acl_precondition acl_inform 1 0 -> print "inform pre ok\n" ; print "inform pre fail\n" ),
+    ( acl_precondition acl_inform 0 0 -> print "inform neg fail\n" ; print "inform neg ok\n" ).

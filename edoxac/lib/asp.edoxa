@@ -1,0 +1,36 @@
+-- asp: optional Answer Set Programming (ASP) bridge using clingo.
+-- Runs `clingo` via run_cmd on a temporary .lp file and parses answer sets
+-- (each as a list of atom strings).
+module asp.
+accumulate lists.
+
+type asp_starts_with  string -> string -> o.
+asp_starts_with Prefix S :-
+    PL = size Prefix, size S >= PL, substring S 0 PL = Prefix.
+
+-- Parse atoms from one `clingo --outf=0` answer line (space-separated tokens)
+type asp_extract_models  list string -> list (list string) -> list (list string) -> o.
+asp_extract_models [] Acc Out :- rev Acc Out.
+asp_extract_models [Line | Rest] Acc Out :-
+    T = trim Line,
+    ( asp_starts_with "Answer: " T, Rest = [AtomLine | More] ->
+        Raw = split " " (trim AtomLine),
+        filter (A\ not (A = "")) Raw Atoms,
+        asp_extract_models More [Atoms | Acc] Out
+    ; asp_extract_models Rest Acc Out ).
+
+-- asp_solve MaxModels Program Models:
+--   MaxModels = 0 finds all answer sets; > 0 caps the count.
+--   Fails if clingo is not available or the program is unsatisfiable (Code != 10/30).
+type asp_solve  int -> string -> list (list string) -> o.
+asp_solve MaxModels Program Models :-
+    Path = "/tmp/edoxa_asp_query.lp",
+    write_file Path Program,
+    run_cmd "clingo" [int_to_string MaxModels, "--outf=0", Path] Code Out,
+    ( Code = 10 ; Code = 30 ),
+    asp_extract_models (lines_of Out) [] Models.
+
+-- asp_solve_one Program Model: finds a single answer set
+type asp_solve_one  string -> list string -> o.
+asp_solve_one Program Model :-
+    asp_solve 1 Program [Model | _].

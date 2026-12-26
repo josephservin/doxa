@@ -1,0 +1,13 @@
+-- Test asp module (requires clingo on PATH).
+module asp_test.
+accumulate asp.
+
+type main o.
+main :-
+    Prog = "{ a; b } = 1.\n",
+    asp_solve 0 Prog Models,
+    length Models N,
+    printf("models=%d\n", [i(N)]),
+    ( once (member ["a"] Models), once (member ["b"] Models) ->
+        print "ok    asp_test\n"
+    ; print "FAIL  asp_test\n", halt(1) ).

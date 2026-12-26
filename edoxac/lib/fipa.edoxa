@@ -1,0 +1,78 @@
+-- fipa: FIPA ontology translations and FIPA-ACL messages for multi-agent Edoxa.
+--
+-- Supports:
+--   1. Declared ontology mappings between two kinds (e.g. citron |-> lemon)
+--   2. Totality, injectivity, and strong-translatability checks
+--   3. Message translation on receipt and bridging into conversation.heard
+--   4. Core FIPA-ACL performatives: inform, request, agree, refuse
+module fipa.
+accumulate lists, conversation.
+
+-- ---------------------------------------------------------------------------
+-- 1. Ontology translations
+
+-- ont_map FromOnt ToOnt Pairs
+kind ont_map A B ::= ont_map string string (list (pair A B)).
+
+-- translate Map Src Dst: translates Src using Map (fails if unmapped)
+type translate  ont_map A B -> A -> B -> o.
+translate (ont_map _ _ Pairs) Src Dst :-
+    once(member(pr Src Dst, Pairs)).
+
+-- translate_all Map Srcs Dsts: translates every element of a list
+type translate_all  ont_map A B -> list A -> list B -> o.
+translate_all _ [] [].
+translate_all M [X | Xs] [Y | Ys] :-
+    translate M X Y,
+    translate_all M Xs Ys.
+
+-- ont_total Map Domain: succeeds if every concept in Domain is mapped
+type ont_total  ont_map A B -> list A -> o.
+ont_total _ [].
+ont_total M [X | Xs] :-
+    translate M X _,
+    ont_total M Xs.
+
+-- ont_injective Map: succeeds if no two distinct source concepts share a target
+type ont_injective  ont_map A B -> o.
+ont_injective (ont_map _ _ Pairs) :- no_dup_targets Pairs [].
+
+type no_dup_targets  list (pair A B) -> list B -> o.
+no_dup_targets [] _.
+no_dup_targets [pr _ T | Rest] Seen :-
+    not(memb T Seen),
+    no_dup_targets Rest [T | Seen].
+
+-- ont_strongly_translatable Map Domain: total AND injective
+type ont_strongly_translatable  ont_map A B -> list A -> o.
+ont_strongly_translatable M Domain :-
+    ont_total M Domain,
+    ont_injective M.
+
+-- ---------------------------------------------------------------------------
+-- 2. FIPA-ACL messages
+
+kind acl_act ::= acl_inform | acl_request | acl_agree | acl_refuse.
+
+-- acl_msg Performative Sender Receiver Ontology Content
+kind acl_msg C ::= acl_msg acl_act string string string C.
+
+-- translate_msg Map MsgIn MsgOut: translates an ACL message's ontology & content
+type translate_msg  ont_map A B -> acl_msg A -> acl_msg B -> o.
+translate_msg (ont_map From To Pairs) (acl_msg Act Sender Recv From Content) (acl_msg Act Sender Recv To Out) :-
+    translate (ont_map From To Pairs) Content Out.
+
+-- acl_to_heard Msg Heard: converts an ACL inform into conversation.heard
+type acl_to_heard  acl_msg C -> heard -> o.
+acl_to_heard (acl_msg acl_inform Sender Recv _ Content) (heard Sender Recv (term_to_string Content)).
+
+-- acl_precondition Act SenderBelieves SenderIntends:
+--   inform  -> sender believes the content (SenderBelieves = 1)
+--   request -> sender intends the receiver to act (SenderIntends = 1)
+--   agree   -> sender intends to perform the action (SenderIntends = 1)
+--   refuse  -> sender does not intend to perform the action (SenderIntends = 0)
+type acl_precondition  acl_act -> int -> int -> o.
+acl_precondition acl_inform  1 _.
+acl_precondition acl_request _ 1.
+acl_precondition acl_agree   _ 1.
+acl_precondition acl_refuse  _ 0.
