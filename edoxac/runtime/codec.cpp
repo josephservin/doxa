@@ -568,3 +568,125 @@ extern "C" int32_t edoxa_json_read(edoxaTerm **a) {
   }
   return edoxa_unify(a[1], v);
 }
+
+// ---------------------------------------------------------------------------
+// Terms as data (lib/meta.edoxa). The order of the constructors of kind tm:
+enum { TM_NUM, TM_DEC, TM_TXT, TM_APP, TM_PRED, TM_OPAQUE, TM_VAR };
+
+static edoxaTerm *tm(const char *name, int32_t tag, edoxaTerm *a, edoxaTerm *b = nullptr) {
+  edoxaTerm *args[2] = {a, b};
+  return edoxa_struct(name, tag, b ? 2 : 1, args);
+}
+
+using TmVars = VarMap;
+
+static edoxaTerm *toTm(edoxaTerm *t, TmVars &vars) {
+  edoxaVec spine; // t, its last argument, the last argument of that, ...
+  edoxaTerm *r;
+  for (;;) {
+    t = deref(t);
+    if (t->tag != T_STRUCT || t->arity == 0) {
+      break;
+    }
+    spine.push_back(t);
+    t = t->args()[t->arity - 1];
+  }
+  switch (t->tag) {
+  case T_INT: r = tm("num", TM_NUM, t); break;
+  case T_FLOAT: r = tm("dec", TM_DEC, t); break;
+  case T_STR: r = tm("txt", TM_TXT, t); break;
+  case T_REF: {
+    r = nullptr;
+    for (size_t i = 0; i < vars.size() && !r; i += 2) {
+      r = vars[i] == t ? vars[i + 1] : nullptr;
+    }
+    if (!r) {
+      r = edoxa_var();
+      vars.push_back(t);
+      vars.push_back(r);
+    }
+    break;
+  }
+  case T_STRUCT:
+    r = isConst(t) ? tm("opaque", TM_OPAQUE, stringTerm(showTerm(t)))
+                   : tm("app", TM_APP, edoxa_string(t->name()), edoxa_list({}));
+    break;
+  default: r = tm("opaque", TM_OPAQUE, stringTerm(showTerm(t))); break;
+  }
+  for (size_t i = spine.size(); i--;) {
+    edoxaVec args;
+    for (int32_t k = 0; k + 1 < spine[i]->arity; ++k) {
+      args.push_back(toTm(spine[i]->args()[k], vars));
+    }
+    args.push_back(r);
+    r = tm("app", TM_APP, edoxa_string(spine[i]->name()), edoxa_list(args));
+  }
+  return r;
+}
+
+// to_tm X T: T is X as data, with a new variable for each variable of X
+extern "C" int32_t edoxa_to_tm(edoxaTerm **a) {
+  TmVars vars;
+  return edoxa_unify(a[1], toTm(a[0], vars));
+}
+
+// The encoding of the term that t stands for; false if it stands for none
+static bool encodeTm(edoxaTerm *t, std::string &out, int depth) {
+  for (;;) {
+    t = deref(t);
+    if (t->tag != T_STRUCT || depth > MaxDepth) {
+      return false;
+    }
+    edoxaTerm *x = t->arity ? deref(t->args()[0]) : t;
+    if (t->ctor() <= TM_TXT) {
+      if (x->tag == T_REF) {
+        return false;
+      }
+      encode(x, out, depth);
+      return true;
+    }
+    edoxaVec args;
+    if (t->ctor() != TM_APP || x->tag != T_STR || !listToVector(t->args()[1], args)) {
+      return false;
+    }
+    std::string name(strView(x));
+    out += "c" + std::to_string(name.size()) + ":" + name + std::to_string(args.size()) + ";";
+    if (args.empty()) {
+      return true;
+    }
+    for (size_t i = 0; i + 1 < args.size(); ++i) {
+      if (!encodeTm(args[i], out, depth + 1)) {
+        return false;
+      }
+    }
+    t = args.back();
+  }
+}
+
+// from_tm T X: X is the term of its type that T stands for
+extern "C" int32_t edoxa_from_tm(edoxaTerm **a) {
+  std::string text, error;
+  if (!encodeTm(a[0], text, 0)) {
+    return 0;
+  }
+  edoxaTerm *t = decodeTerm(text, std::string(strView(deref(a[2]))).c_str(), error);
+  return t && edoxa_unify(a[1], t);
+}
+
+// with_names X Y: Y is X, whose unbound variables all have the kind tm, with
+// var "A", var "B", ... for them, in the order in which they occur
+extern "C" int32_t edoxa_tm_names(edoxaTerm **a) {
+  VarMap vars;
+  edoxaTerm *t = copyTermWith(a[0], vars);
+  for (size_t i = 0; i < vars.size(); i += 2) {
+    size_t n = i / 2;
+    std::string name(1, (char)('A' + n % 26));
+    if (n >= 26) {
+      name += std::to_string(n / 26);
+    }
+    if (!edoxa_unify(vars[i + 1], tm("var", TM_VAR, stringTerm(name)))) {
+      return 0;
+    }
+  }
+  return edoxa_unify(a[1], t);
+}

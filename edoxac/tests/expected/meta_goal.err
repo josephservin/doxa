@@ -1,0 +1,4 @@
+meta_goal.edoxa:7: error: rules_of (p _) Rs: p must be a predicate, written out with its arguments
+meta_goal.edoxa:10: error: rules_of (p _) Rs: p must be a predicate, written out with its arguments
+meta_goal.edoxa:10: error: theory_of (p _) Rs: print is not written in Edoxa: it has no clauses
+meta_goal.edoxa:10: error: rules_of (p _) Rs: it must be called where it is written

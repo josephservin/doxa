@@ -58,6 +58,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Planning in `kelsen` and `schedules`: `choose`, `choose_after`; actions that take time, several teams, planning again, breaking off an action (`choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`) | done 2026-12-23 (`edoxac/tests/planner_test.edoxa`, `schedules_test.edoxa`: compared with all plans on random problems) |
 | `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`, `why.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
 | Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
+| Rules as data: `rules_of`, `theory_of`, `prove`, `derive`, `compare_rules` (module `meta`) | done 2026-12-26 (`edoxac/src/check/meta.cpp`, `edoxac/lib/meta.edoxa`; `edoxac/tests/meta_test.edoxa`; reference §14.8) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -416,8 +417,8 @@ stayed `explain`, since predicates are told apart by their number of arguments):
 
 ### Metaprogramming: programs that read, check and write programs
 
-*Status: an idea (2026-12-25); of its uses, explanations are being done, by the
-compiler (see above).*
+*Status: use 1 is done (2026-12-26), module `meta`, reference §14.8; explanations are done by
+the compiler (see above). Uses 3 to 5 are ideas.*
 
 A clause can be an ordinary term in λProlog: its variables are bound by `x\` and
 `pi`, so that a program can take it apart and build it without mixing up names. D
@@ -439,16 +440,19 @@ useful first:
 
 What each needs:
 
-- 1 needs the clauses of a predicate as terms, such as `clauses_of liable Cs`, and
-  an interpreter for them. The open question is their type: a clause holds
-  terms of any type, and Edoxa has no type for "a term of any type". The kind `call` of
-  `proofs` is such a type for goals that can only be printed and compared.
+- 1: *done.* `rules_of (liable _) Rs` gives the clauses as terms, and `prove` interprets them,
+  changed or not. The question of their type is answered by one kind, `tm`, for the terms of
+  all types: the types of rules are then not checked, but values go there and back
+  (`to_tm`, `from_tm`). The clauses are those after flattening, where functions and
+  abstractions are predicates, so that the interpreter is small. Not yet: rules read from
+  text, `pi` and processes in `prove`, and a call of the compiled program for what has
+  no rule.
 - 3 to 5 need the compiler to run Edoxa code: `CodegenSession` and the JIT, or a
   compiler that builds the macros of a module first and runs them as a program.
 
-Proposal: 1 first, for clauses that are only read; 4 next, since it saves the most
-writing; macros last, for a new notation costs every reader and every tool (`fmt`, the
-VS Code grammar) something.
+Next: 4, since it saves the most writing. `to_tm` turns a value of any kind into data already, so
+that printing or JSON for all kinds can be a library. Macros last, for a new notation costs
+every reader and every tool (`fmt`, the VS Code grammar) something.
 
 ### Optional determinism declarations, checked by the compiler
 

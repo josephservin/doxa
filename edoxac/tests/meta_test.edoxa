@@ -1,0 +1,79 @@
+-- Rules as data: read, compare, change them, and prove goals with them
+module meta_test.
+accumulate lists, meta.
+
+type damaged, excused  string -> string -> o.
+damaged "ann" "fence".
+damaged "bob" "car".
+excused "bob" "car".
+type liable  string -> o.
+liable X :- damaged X T, not (excused X T)
+    because "Art. 1910: %s damaged the %s" [X, T].
+
+type age, fine  string -> int -> o.
+age "ann" 30.
+age "cat" 12.
+func twice  int -> int.
+twice X = X * 2 :- X > 0.
+fine X F :- age X A, (if A < 18 then F = 0 else F = twice A + 1).
+
+kind shape ::= circle real | box int (list int) | nothing.
+
+type every  (A -> o) -> list A -> o.
+every _ [].
+every P [X | L] :- P X, every P L.
+type adults  list string -> o.
+adults L :- every (X\ (age X A, A >= 18)) L.
+type sorted_out  list int -> list int -> int -> o.
+sorted_out L M N :- map (X\ Y\ Y is X * X) L M, foldl (X\ A\ B\ B is A + X) M 0 N.
+type all_ages  list int -> o.
+all_ages L :- findall (A\ age _ A) L.
+
+type guilty, seen, near  string -> o.
+near "bob".
+seen "eve".
+guilty X :- seen X.
+type trial  string -> o.
+trial X :- (pi Y\ (seen Y :- near Y)) => guilty X.
+
+type solve  list clause -> string -> body -> tm -> o.
+solve Rs Q B V :- findall (X\ (X = V, prove Rs B)) L, print Q, print ": ", forall (member T L) (print (term_to_string T), print " "), nl.
+
+type ints  list int -> o.
+ints L :- print L.
+type shape_only  shape -> o.
+shape_only S :- print S.
+
+main :-
+    rules_of (liable _) Ls, print_rules Ls,
+    theory_of (fine _ _) Fs, print_rules Fs,
+    theory_of (adults _) As, print_rules As,
+    rules_of (trial _) Ts, print_rules Ts, nl,
+    -- as the program does
+    theory_of (liable _) Rs,
+    solve Rs "liable" (atom "liable" [X]) X,
+    solve Fs "fine ann" (atom "fine" [txt "ann", F]) F,
+    solve Fs "fine cat" (atom "fine" [txt "cat", F2]) F2,
+    ( prove As (atom "adults" [to_tm ["ann"]]) -> print "adults: yes\n" ; print "wrong\n" ),
+    ( prove As (atom "adults" [to_tm ["ann", "cat"]]) -> print "wrong\n" ; print "adults: no\n" ),
+    theory_of (sorted_out _ _ _) Ss,
+    prove Ss (atom "sorted_out" [to_tm [1, 2, 3], M, N]), from_tm M M1, ints M1, print " ", print N, nl,
+    theory_of (all_ages _) Gs, prove Gs (atom "all_ages" [G]), from_tm G G1, ints G1, nl,
+    theory_of (trial _) Us, solve Us "trial" (atom "trial" [Z]) Z,
+    derive Rs (atom "liable" [W]) D, print_derivation D,
+    derive Us (atom "trial" [txt "bob"]) D2, print_derivation D2, nl,
+    -- another version of the law: no excuses, and fines for vandals
+    map (without_excuse) Rs Rs1,
+    append Rs1 [rule "liable" [txt "eve"] (both []) "the new law" []] Rs2,
+    compare_rules Rs Rs2 Gone Added, print "gone:\n", print_rules Gone, print "added:\n", print_rules Added,
+    solve Rs2 "liable now" (atom "liable" [V]) V,
+    ( same_rule (rule "p" [P1, Q1] (atom "q" [Q1, P1]) "a" []) (rule "p" [P2, Q2] (atom "q" [Q2, P2]) "b" []),
+      not (same_rule (rule "p" [P1, Q1] (atom "q" [Q1, P1]) "a" []) (rule "p" [P2, Q2] (atom "q" [P2, Q2]) "a" []))
+      -> print "same_rule ok\n" ; print "wrong\n" ),
+    -- values, there and back
+    Sh = [circle 1.5, box 2 [3, 4], nothing], T = to_tm Sh, print T, nl,
+    ( from_tm T Sh1, Sh1 = Sh -> print "back ok\n" ; print "wrong\n" ),
+    ( from_tm (app "box" [txt "a", app "nil" []]) S2, shape_only S2 -> true ; print "another type\n" ).
+
+type without_excuse  clause -> clause -> o.
+without_excuse (rule N Xs B Pl Why) (rule N Xs C Pl Why) :- if B = both [G, neg _] then C = G else C = B.

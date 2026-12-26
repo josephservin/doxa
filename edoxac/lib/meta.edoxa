@@ -1,0 +1,301 @@
+-- meta: the rules of a program as data, which a program can read, compare, change
+-- and prove goals with.
+--
+--   rules_of (liable _) Rs      the clauses of liable
+--   theory_of (liable _) Rs     those and the clauses of all that they call
+--   prove Rs (atom "liable" [X])     a goal, by the rules Rs, changed or not
+--   derive Rs G D               the same, with the derivation D
+--   print_rules Rs
+module meta.
+accumulate lists, maps.
+
+-- A term. Terms of all types have this kind here, so that rules about any type can
+-- stand in one list. A variable of a rule is a variable of Edoxa
+kind tm ::= num int
+          | dec real
+          | txt string
+          | app string (list tm)        -- a constructor: app "::" [X, L] is [X | L]
+          | pred string (list tm)       -- a predicate as a value, with its first arguments
+          | opaque string               -- what has no form as data, such as a channel
+          | var string.                 -- a variable with a name, only for printing
+
+-- The body of a rule. A clause is taken as the compiler has it: functions are called
+-- before the goal that uses their value, and an abstraction is a predicate with a
+-- name of its own (p__lambda1)
+kind body ::= atom string (list tm)
+            | value tm string (list tm)            -- value V "twice" [X]: V = twice X
+            | apply tm (list tm)                   -- a call of a predicate that is a value
+            | same tm tm                           -- X = Y
+            | both (list body)                     -- G1, G2, ...; both []: true
+            | either (list body)                   -- G1 ; G2 ; ...; either []: fail
+            | cond body body body                  -- if ... then ... else
+            | neg body                             -- not G
+            | under (list assumption) body         -- D => G
+            | unread string.                       -- processes, pi: only their text
+-- a clause for a predicate; the value is a predicate of its arguments
+kind assumption ::= clause_of string tm.
+
+-- rule Name Arguments Body Place Reason: a clause, "file:line", and the pieces of its
+-- 'because' ([] if there is none, or if it calls functions)
+-- equation Name Arguments Value Body Place: an equation of a function
+kind clause ::= rule string (list tm) body string (list tm)
+              | equation string (list tm) tm body string.
+
+-- The compiler replaces these: p must be written out, as in rules_of (liable _) Rs
+type rules_of   o -> list clause -> o.
+type theory_of  o -> list clause -> o.
+type gathered   (clause -> o) -> list clause -> o.
+gathered P L :- findall P L.
+
+extern runtime {
+    -- to_tm X: X as data. from_tm T X: back, for the type that is expected of X;
+    -- fails if T is not a term of that type, or has variables
+    func to_tm  A -> tm = "edoxa_to_tm".
+    type from_tm (in, out, in)  tm -> A -> typerep A -> o = "edoxa_from_tm".
+    func with_names    clause -> clause = "edoxa_tm_names".
+    func body_names    body -> body = "edoxa_tm_names".
+}
+
+-- ---------------------------------------------------------------------------
+-- Reading and changing
+
+func rule_name  clause -> string.
+rule_name (rule N _ _ _ _) = N.
+rule_name (equation N _ _ _ _) = N.
+func rule_place  clause -> string.
+rule_place (rule _ _ _ Pl _) = Pl.
+rule_place (equation _ _ _ _ Pl) = Pl.
+
+-- same_rule R S: the same rule, whatever its variables are called and where it stands
+type same_rule  clause -> clause -> o.
+same_rule R S :- rule_to_string R = rule_to_string S.
+
+-- compare_rules Old New Gone Added: the rules of Old that New does not have, and back
+type compare_rules  list clause -> list clause -> list clause -> list clause -> o.
+compare_rules Old New Gone Added :- missing Old New Gone, missing New Old Added.
+type missing  list clause -> list clause -> list clause -> o.
+missing Rs Ss Ms :- filter (R\ not (has_rule Ss R)) Rs Ms.
+type has_rule  list clause -> clause -> o.
+has_rule Ss R :- once (member S Ss, same_rule R S).
+
+-- calls_in B Ns: the names of the predicates that a body calls, each once
+type calls_in  body -> list string -> o.
+type calls_of  body -> string -> o.
+calls_in B Ns :- solutions (N\ calls_of B N) Ns.
+calls_of (atom N _) N.
+calls_of (both Bs) N :- member B Bs, calls_of B N.
+calls_of (either Bs) N :- member B Bs, calls_of B N.
+calls_of (cond A B C) N :- member D [A, B, C], calls_of D N.
+calls_of (neg B) N :- calls_of B N.
+calls_of (under _ B) N :- calls_of B N.
+
+-- ---------------------------------------------------------------------------
+-- As text
+
+func rule_to_string  clause -> string.
+rule_to_string R = S :- said (with_names R) S.
+type said  clause -> string -> o.
+said (rule N Xs B _ Rs) S :- S = shown_app N Xs ^ shown_if B ^ shown_reason Rs ^ ".".
+said (equation N Xs V B _) S :- S = shown_app N Xs ^ " = " ^ shown_tm V ^ shown_if B ^ ".".
+func shown_if  body -> string.
+shown_if B = (if B = both [] then "" else " :- " ^ shown_body B).
+func shown_reason  list tm -> string.
+shown_reason Rs = (if Rs = [] then "" else " because " ^ join " " Ss) :- map (T\ S\ S = shown_arg T) Rs Ss.
+
+type print_rules  list clause -> o.
+print_rules Rs :- forall (member R Rs) (print (rule_to_string R), nl).
+
+func body_to_string  body -> string.
+body_to_string B = shown_body (body_names B).
+
+func shown_body  body -> string.
+shown_body (atom N Xs) = shown_app N Xs.
+shown_body (value V N Xs) = shown_tm V ^ " = " ^ shown_app N Xs.
+shown_body (apply F Xs) = shown_app (shown_arg F) Xs.
+shown_body (same X Y) = shown_tm X ^ " = " ^ shown_tm Y.
+shown_body (both Bs) = (if Bs = [] then "true" else join ", " Ss) :- map (B\ S\ S = shown_part B) Bs Ss.
+shown_body (either Bs) = (if Bs = [] then "fail" else "(" ^ join " ; " Ss ^ ")") :- map (B\ S\ S = shown_body B) Bs Ss.
+shown_body (cond A B C) = "(if " ^ shown_part A ^ " then " ^ shown_part B ^ " else " ^ shown_part C ^ ")".
+shown_body (neg B) = "not (" ^ shown_body B ^ ")".
+shown_body (under As B) = "(" ^ concat Ss ^ shown_body B ^ ")" :- map (A\ S\ S = shown_clause A) As Ss.
+shown_body (unread S) = "<" ^ S ^ ">".
+func shown_clause  assumption -> string.
+shown_clause (clause_of N T) = N ^ " by " ^ shown_tm T ^ " => ".
+func shown_part  body -> string.
+shown_part B = (if B = both [_ | _] then "(" ^ shown_body B ^ ")" else shown_body B).
+
+func shown_app  string -> list tm -> string.
+shown_app N Xs = S :-
+    if (infix N, Xs = [A, B]) then S = shown_arg A ^ " " ^ N ^ " " ^ shown_arg B
+    else (map (T\ U\ U = shown_arg T) Xs Ss, S = join " " [N | Ss]).
+type infix  string -> o.
+infix N :- memb N ["+", "-", "*", "/", "^", "<", ">", "=<", ">=", "div", "mod"].
+
+func shown_tm  tm -> string.
+shown_tm (num N) = int_to_string N.
+shown_tm (dec R) = real_to_string R.
+shown_tm (txt S) = quoted S.
+shown_tm (app N Xs) = S :- if (N = "::", Xs = [A, B]) then S = "[" ^ shown_tm A ^ shown_rest B else (if N = "nil" then S = "[]" else S = shown_app N Xs).
+shown_tm (pred N Xs) = shown_app N Xs.
+shown_tm (opaque S) = "<" ^ S ^ ">".
+shown_tm (var N) = N.
+func quoted  string -> string.
+quoted S = substring T 1 (size T - 2) :- T = term_to_string [S].
+func shown_rest  tm -> string.
+shown_rest T = S :-
+    if T = app "nil" [] then S = "]"
+    else (if T = app "::" [A, B] then S = ", " ^ shown_tm A ^ shown_rest B else S = " | " ^ shown_tm T ^ "]").
+func shown_arg  tm -> string.
+shown_arg T = (if simple T then shown_tm T else "(" ^ shown_tm T ^ ")").
+type simple  tm -> o.
+simple (num N) :- N >= 0.
+simple (dec R) :- R >= 0.0.
+simple (txt _).
+simple (app N Xs) :- once (Xs = [] ; N = "::").
+simple (pred _ []).
+simple (opaque _).
+simple (var _).
+
+-- ---------------------------------------------------------------------------
+-- Proving goals by rules
+
+-- by Name Arguments Place Reason Parts: proved by the rule at Place
+-- by_assumption: by a clause of D in D => G
+-- not_found Goal: for not (Goal)
+kind derivation ::= by string (list tm) string (list tm) (list derivation)
+                  | by_assumption string (list tm) (list derivation)
+                  | not_found body.
+
+-- prove Rs B: the solutions of B by the rules Rs, in the order of Edoxa. What Rs has no
+-- rule for must be a comparison, an operation on numbers or text, findall or
+-- output; any other name is an error
+type prove   list clause -> body -> o.
+type derive  list clause -> body -> list derivation -> o.
+prove Rs B :- index Rs T, run T [] B _.
+derive Rs B Ds :- index Rs T, run T [] B Ds.
+
+type index      list clause -> map string (list clause) -> o.
+type index_all  list clause -> map string (list clause) -> map string (list clause) -> o.
+index Rs T :- empty_map T0, rev Rs Ss, index_all Ss T0 T.
+index_all [] T T.
+index_all [R | Rs] T0 T :-
+    K = rule_key R, (if get_map K T0 Old then Ss = [R | Old] else Ss = [R]),
+    put_map K Ss T0 T1, index_all Rs T1 T.
+func rule_key  clause -> string.
+rule_key (rule N Xs _ _ _) = N ^ "/" ^ int_to_string L :- length Xs L.
+rule_key (equation N Xs _ _ _) = N ^ "=" ^ int_to_string L :- length Xs L.
+
+-- run Table Assumptions Body Derivations
+type run        map string (list clause) -> list assumption -> body -> list derivation -> o.
+type run_all    map string (list clause) -> list assumption -> list body -> list derivation -> o.
+type run_call   map string (list clause) -> list assumption -> string -> list tm -> list derivation -> o.
+type run_value  map string (list clause) -> list assumption -> tm -> string -> list tm -> o.
+run T As (atom N Xs) Ds :- run_call T As N Xs Ds.
+run T As (value V N Xs) [] :- run_value T As V N Xs.
+run T As (apply F Xs) Ds :- applied F Xs N Ys, run_call T As N Ys Ds.
+run _ _ (same X X) [].
+run T As (both Bs) Ds :- run_all T As Bs Ds.
+run T As (either Bs) Ds :- member B Bs, run T As B Ds.
+run T As (cond A B C) Ds :- if (run T As A D1) then (run T As B D2, append D1 D2 Ds) else run T As C Ds.
+run T As (neg B) [not_found B] :- not (run T As B _).
+run T As (under Bs B) Ds :- rev Bs Cs, append Cs As Es, run T Es B Ds.
+run _ _ (unread S) _ :- error ("meta: a rule has a part that cannot be proved here: " ^ S).
+run_all _ _ [] [].
+run_all T As [B | Bs] Ds :- run T As B D1, run_all T As Bs D2, append D1 D2 Ds.
+
+type applied  tm -> list tm -> string -> list tm -> o.
+applied F Xs N Zs :- if F = pred M Ys then (N = M, append Ys Xs Zs) else error "meta: a call of something that is not a predicate".
+
+-- a rule with new variables
+type new_rule  clause -> clause -> o.
+new_rule R S :- findall (X\ X = R) [S].
+
+run_call T As N Xs Ds :-
+    length Xs L, K = N ^ "/" ^ int_to_string L,
+    (if get_map K T Rs then
+        ( member (clause_of N F) As, applied F Xs M Ys, run_call T As M Ys D1, inside D1 D2, Ds = [by_assumption N Xs D2]
+        ; member R Rs, new_rule R (rule _ Xs B Pl Why), run T As B D1, Ds = [by N Xs Pl Why D1] )
+     else (if some_assumed N As then
+        (member (clause_of N F) As, applied F Xs M Ys, run_call T As M Ys D1, inside D1 D2, Ds = [by_assumption N Xs D2])
+     else (run_built_in T As N Xs, Ds = []))).
+type some_assumed  string -> list assumption -> o.
+some_assumed N As :- once (member (clause_of N _) As).
+-- the clause of an assumption is a predicate made by the compiler: its own step says nothing
+type inside  list derivation -> list derivation -> o.
+inside [by _ _ _ _ Ds] Ds.
+
+run_value T As V N Xs :-
+    length Xs L, K = N ^ "=" ^ int_to_string L,
+    (if get_map K T Rs then once ((member R Rs, new_rule R (equation _ Xs V1 B _), run T As B _, V = V1))
+     else (if N = "$apply" then run_function T As V Xs else V = computed N Xs)).
+type run_function  map string (list clause) -> list assumption -> tm -> list tm -> o.
+run_function T As V [F | Xs] :- append Xs [V] Ys, applied F Ys N Zs, run_call T As N Zs _.
+
+-- what is not written in Edoxa
+type run_built_in  map string (list clause) -> list assumption -> string -> list tm -> o.
+run_built_in _ _ "<" [X, Y] :- less X Y.
+run_built_in _ _ ">" [X, Y] :- less Y X.
+run_built_in _ _ "=<" [X, Y] :- not (less Y X).
+run_built_in _ _ ">=" [X, Y] :- not (less X Y).
+run_built_in T As "findall" [P, L] :- findall (X\ run T As (apply P [X]) _) Xs, L = list_tm Xs.
+run_built_in T As "solutions" [P, L] :- solutions (X\ run T As (apply P [X]) _) Xs, L = list_tm Xs.
+run_built_in _ _ "nl" [] :- nl.
+run_built_in _ _ "print" [X] :- if X = txt S then print S else print (shown_tm X).
+run_built_in _ _ N Xs :-
+    length Xs L, not (memb (pr N L) [pr "<" 2, pr ">" 2, pr "=<" 2, pr ">=" 2, pr "findall" 2, pr "solutions" 2, pr "nl" 0, pr "print" 1]),
+    error ("meta: there is no rule for " ^ N ^ "/" ^ int_to_string L).
+
+type less  tm -> tm -> o.
+less X Y :-
+    if (X = num A, Y = num B) then A < B
+    else (if (X = dec C, Y = dec D) then C < D
+    else (if (X = txt E, Y = txt F) then E < F
+    else error ("meta: cannot compare " ^ shown_tm X ^ " and " ^ shown_tm Y))).
+
+func list_tm  list tm -> tm.
+list_tm [] = app "nil" [].
+list_tm [X | Xs] = app "::" [X, list_tm Xs].
+
+func computed  string -> list tm -> tm.
+computed N Xs = V :-
+    if (Xs = [num A, num B], int_op N A B C) then V = num C
+    else (if (Xs = [dec P, dec Q], real_op N P Q R) then V = dec R
+    else (if (N = "^", Xs = [txt S1, txt S2]) then V = txt (S1 ^ S2)
+    else (if (N = "size", Xs = [txt S1]) then V = num (size S1)
+    else (if (N = "-", Xs = [num A]) then V = num (0 - A)
+    else (if (N = "-", Xs = [dec P]) then V = dec (0.0 - P)
+    else (if (N = "abs", Xs = [num A]) then V = num (abs A)
+    else (if (N = "int_to_string", Xs = [num A]) then V = txt (int_to_string A)
+    else (if (N = "int_to_real", Xs = [num A]) then V = dec (int_to_real A)
+    else (if (N = "term_to_string", Xs = [T]) then V = txt (shown_tm T)
+    else error ("meta: cannot compute " ^ shown_app N Xs)))))))))).
+type int_op  string -> int -> int -> int -> o.
+int_op "+" A B (A + B).
+int_op "-" A B (A - B).
+int_op "*" A B (A * B).
+int_op "div" A B (A div B).
+int_op "mod" A B (A mod B).
+int_op "min" A B (min A B).
+int_op "max" A B (max A B).
+type real_op  string -> real -> real -> real -> o.
+real_op "+" A B (A + B).
+real_op "-" A B (A - B).
+real_op "*" A B (A * B).
+real_op "/" A B (A / B).
+real_op "min" A B (min A B).
+real_op "max" A B (max A B).
+
+type print_derivation   list derivation -> o.
+type print_derivations  list derivation -> string -> o.
+print_derivation Ds :- print_derivations Ds "".
+print_derivations [] _.
+print_derivations [D | Ds] In :- print_step D In, print_derivations Ds In.
+type print_step  derivation -> string -> o.
+print_step (by N Xs Pl Why Ds) In :-
+    (if Why = [] then S = shown_app N Xs else (map (T\ U\ U = plain T) Why Ss, S = concat Ss)),
+    print (pad_right (In ^ S) 40 ^ "  " ^ Pl ^ "\n"), print_derivations Ds (In ^ "  ").
+print_step (by_assumption N Xs Ds) In :-
+    print (pad_right (In ^ shown_app N Xs) 40 ^ "  (assumed)\n"), print_derivations Ds (In ^ "  ").
+print_step (not_found B) In :- print (pad_right (In ^ "not (" ^ body_to_string B ^ ")") 40 ^ "  no proof was found\n").
+func plain  tm -> string.
+plain T = (if T = txt S then S else shown_tm T).

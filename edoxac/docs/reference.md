@@ -1342,6 +1342,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
 | `proofs` | the proof of a goal, or why it fails, as a term, to print or search (§14.7) |
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
+| `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
@@ -1954,6 +1955,69 @@ A program pays only for what it explains: the compiler makes a second version of
 predicates that an `explain` reaches, and the others stay as they are. A proof is as
 large as the computation. In the worst case, a recursion that only counts, making
 the proof took 2 to 4 times as long as the goal alone, and about 250 bytes a step.
+
+### 14.8 Rules as data
+
+The module `meta` gives a program its own clauses as terms:
+
+```prolog
+accumulate lists, meta.
+
+rules_of (liable _) Rs, print_rules Rs
+```
+
+```
+liable A :- damaged A B, not (excused A B) because "Art. 1910: " A " damaged the " B.
+```
+
+```prolog
+kind clause ::= rule string (list tm) body string (list tm)     -- name, arguments, body, "file:line", because
+              | equation string (list tm) tm body string.       -- of a function: name, arguments, value, body, place
+kind body ::= atom string (list tm) | value tm string (list tm) | apply tm (list tm) | same tm tm
+            | both (list body) | either (list body) | cond body body body | neg body
+            | under (list assumption) body | unread string.
+kind tm ::= num int | dec real | txt string | app string (list tm) | pred string (list tm)
+          | opaque string | var string.
+```
+
+A term of any type has the kind `tm`, so rules about different types can stand in one list; the
+types are not checked there. A variable of a rule is a variable of Edoxa, new in each use of
+`rules_of`. A clause is as the compiler has it after its first steps:
+`F is twice A + 1` is `D = twice A, F = D + 1`, and an abstraction is a predicate of its own,
+such as `adults__lambda1`.
+
+| Predicate | |
+|---|---|
+| `rules_of (p _) Rs` | the clauses of `p`, which is written out with its arguments; not their values, only which predicate it is, matters |
+| `theory_of (p _) Rs` | those and the clauses of all that they call, in the library too |
+| `prove Rs B` | the solutions of the body `B` by the rules `Rs`, in the order of Edoxa |
+| `derive Rs B Ds`, `print_derivation Ds` | the same, with how it was proved |
+| `to_tm X`, `from_tm T X` | a value as a `tm`, and back; `from_tm` fails if `T` is not of the type expected of `X`, or has variables |
+| `compare_rules Old New Gone Added` | the rules that only `Old` has, and those that only `New` has |
+| `same_rule R S` | the same but for the names of variables and the place |
+| `rule_name R`, `rule_place R`, `calls_in B Ns` | parts of a rule |
+| `rule_to_string R`, `print_rules Rs`, `body_to_string B` | as text |
+
+Rules can be changed before they are used, for instance to ask what a reform would do:
+
+```prolog
+type without_excuse  clause -> clause -> o.
+without_excuse (rule N Xs (both [G, neg _]) Pl Why) (rule N Xs G Pl Why).
+
+theory_of (liable _) Rs,
+filter (R\ rule_name R = "liable") Rs Old, exclude (R\ rule_name R = "liable") Rs Others,
+map without_excuse Old New, append New Others Reform,
+prove Reform (atom "liable" [txt "bob"])
+```
+
+- The program itself does not change: `prove` interprets the rules it is given. It is
+  slower than compiled code.
+- `prove` knows the comparisons, arithmetic, `^`, `size`, `abs`, `int_to_string`, `int_to_real`, `term_to_string`,
+  `findall`, `solutions`, `print` and `nl`. For any other name without a rule, and for processes and
+  `pi` (`unread`), the program stops with an error, so that a gap does not pass for a "no".
+- Two modules that declare the same name, with as many arguments, have it with the module in
+  front (`kelsen.step`). Clauses assumed with `=>` when `rules_of` runs are not in the list.
+- A reason that calls functions is left out.
 
 ## 15. Diagnostics
 

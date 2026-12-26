@@ -1,0 +1,39 @@
+liable A :- damaged A B, not (excused A B) because "Art. 1910: " A " damaged the " B.
+fine A B :- age A C, (if C < 18 then B = 0 else (D = twice C, B = D + 1)).
+age "ann" 30.
+age "cat" 12.
+twice A = B :- A > 0, B = A * 2.
+adults A :- every adults__lambda1 A.
+every A [].
+every A [B | C] :- A B, every A C.
+adults__lambda1 A :- age A B, B >= 18.
+age "ann" 30.
+age "cat" 12.
+trial A :- (seen by trial__lambda5 => guilty A).
+
+liable: txt "ann" 
+fine ann: num 61 
+fine cat: num 0 
+adults: yes
+adults: no
+[1, 4, 9] num 14
+[30, 12]
+trial: txt "bob" txt "eve" 
+Art. 1910: ann damaged the fence          meta_test.edoxa:10
+  damaged "ann" "fence"                   meta_test.edoxa:6
+  not (excused "ann" "fence")             no proof was found
+trial "bob"                               meta_test.edoxa:37
+  guilty "bob"                            meta_test.edoxa:35
+    seen "bob"                            (assumed)
+      near "bob"                          meta_test.edoxa:33
+
+gone:
+liable A :- damaged A B, not (excused A B) because "Art. 1910: " A " damaged the " B.
+added:
+liable A :- damaged A B because "Art. 1910: " A " damaged the " B.
+liable "eve".
+liable now: txt "ann" txt "bob" txt "eve" 
+same_rule ok
+app "::" [app "circle" [dec 1.5], app "::" [app "box" [num 2, app "::" [num 3, app "::" [num 4, app "nil" []]]], app "::" [app "nothing" [], app "nil" []]]]
+back ok
+another type

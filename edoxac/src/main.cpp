@@ -314,7 +314,7 @@ int main(int argc, char **argv) {
   }
   Program Prog;
   if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
-      !flattenProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || !inferProgram(Prog)) {
+      !flattenProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || !inferProgram(Prog)) {
     return 1;
   }
   ExternGlue Glue;

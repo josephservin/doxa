@@ -1,0 +1,10 @@
+-- the predicate of rules_of must be written out, and have clauses in Edoxa
+module meta_goal.
+accumulate meta.
+type p  int -> o.
+p 1.
+type via  o -> o.
+via G :- rules_of G _.
+type later  (o -> list clause -> o) -> o.
+later _.
+main :- rules_of (p _, p _) _, theory_of (print 1) _, via (p 1), later rules_of.
