@@ -3258,7 +3258,7 @@ processes come from the π-calculus.
 | Truth | `bool` is an ordinary value | `o` is the type of propositions; a name whose type ends in `-> o` is a predicate (§1) |
 | Abstractions | closures, which cannot be inspected | λ-terms are data: unification looks inside them (higher-order abstract syntax) |
 | Logical connectives | none | `pi`, `sigma`, `=>` (a local assumption) |
-| Modes and determinism | not applicable | inferred by the compiler; written by hand only in `foreign` declarations (`det`, `semidet`, …) |
+| Modes and determinism | not applicable | inferred by the compiler; written by hand only in `extern` blocks (`det`, `semidet`, …) |
 | Concurrency | a library: `Event` (synchronous channels in the style of Concurrent ML), domains, effects, Eio | part of the language: `C ! V`, `C ? X`, `P \| Q`, `(P) + (Q)`, `nu`, `bang`, `after N`, `spawn` (§2) |
 | Channels | typed | typed: a message of the wrong type is a compile-time error |
 | Scheduling | domains run in parallel, in an order that may change between runs | processes take turns and runs are repeatable; `--workers N` uses several cores, and the order of messages may then differ |
@@ -3330,7 +3330,7 @@ and frameworks.
 | FIPA interop | `edoxac/lib/fipa.edoxa` | Declared `ont_map` translations, `ont_total`/`ont_injective`/`ont_strongly_translatable` checks, `translate_msg` on receipt, `acl_to_heard` bridge to `conversation`, FIPA-ACL `inform`/`request`/`agree`/`refuse` preconditions |
 | ASP bridge | `edoxac/lib/asp.edoxa` | Optional `clingo` integration (`asp_solve`, `asp_solve_one`) returning answer sets as `list (list string)` |
 | Networking & web | `edoxac/lib/http_server.edoxa` | Pure-Edoxa concurrent HTTP/1.1 server on `net.serve_socket` (one π-calculus process per request) |
-| Data & text | `edoxac/lib/regex.edoxa`, `crypto.edoxa`, `zlib.edoxa`, `sqlite.edoxa` | ECMAScript regex (`std::regex`), SHA-256 / HMAC-SHA256 / hex / CSPRNG / constant-time equality, zlib compression (C FFI), SQLite 3 with prepared statements, bound parameters, and multi-row queries (C FFI) |
+| Data & text | `edoxac/lib/regex.edoxa`, `crypto.edoxa`, `zlib.edoxa`, `sqlite.edoxa` | ECMAScript regex (`std::regex`), SHA-256 / HMAC-SHA256 / hex / CSPRNG / constant-time equality, zlib compression (`extern` block), SQLite 3 with prepared statements, bound parameters, and multi-row queries (`extern` block) |
 | C FFI & CPU tuning | `edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h` | `-L`, `-l`, `--link` (with `-x c` and automatic `-I` for `edoxart.h`), `edoxa_string_value`, `extern` blocks that call C and C++ without a wrapper, `-march=native`, `-mcpu=<cpu>` |
 | Determinism & modes | `edoxac/src/check/infer.cpp`, `codegen.cpp` | `mode` checks for `det`, `semidet`, `multi`, and `nondet`; sound least-fixpoint `ALO` with exhaustive DU constructor coverage; compound `sameInput`, nested body test expansion, negated guard exclusion; non-last clause tail-call fix |
 | Package manager | `edoxac/tools/edoxa_cli.edoxa` | Self-hosted `edoxa`: SemVer 2.0.0 prereleases, lazy git tag checkouts, non-destructive `add`/`remove`, actionable conflict errors, `[assumes]`/`paradox` checking on composition, sparse HTTP registry (`$EDOXA_REGISTRY`), `fmt`, `lint`, `doc`, and interactive `repl` |

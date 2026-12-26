@@ -6,7 +6,7 @@ the π-calculus (see `../edoxagrammar.md` and `../dokumentation/`).
 ## Features
 
 - **Highlighting** of Edoxa's syntax:
-  - declarations (`module`, `kind ... ::=`, `type`, `func`, `foreign`, `mode`), with the names they declare;
+  - declarations (`module`, `kind ... ::=`, `type`, `func`, `extern`, `mode`), with the names they declare;
   - clause heads;
   - agent, system and model blocks, whose keywords are ordinary names elsewhere (`believe`, `action`, `desire`, `intend`, `pre`, `post`, `when`, `promotes`, `prefer`, `on`, ...);
   - quantifiers and control (`pi`, `sigma`, `nu`, `not`, `if`/`then`/`else`, `forall`, `once`);

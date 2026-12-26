@@ -86,7 +86,7 @@ install: all
 	install -m 644 "$(BUILD)/libedoxart.a" "$(PREFIX)/lib/libedoxart.a"
 	install -m 644 runtime/*.h "$(PREFIX)/include/edoxa/"
 	install -m 644 lib/*.edoxa "$(PREFIX)/share/edoxa/lib/"
-	install -m 644 lib/*.c "$(PREFIX)/share/edoxa/lib/"
+	install -m 644 lib/*.c lib/*.h "$(PREFIX)/share/edoxa/lib/"
 	@echo "Installed edoxac, edoxa, and edoxa-lldb in $(PREFIX)/bin, which should be in your PATH"
 
 # A package for other computers of the same system and processor:

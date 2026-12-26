@@ -7,6 +7,10 @@ kind process type.
 type p', q  list (pair A B) -> channel int -> o.   -- why
 func double  int -> int.
 foreign "edoxa_x" + (in, out) semidet : string -> o.
+extern runtime {
+    func +  int -> int -> int = "edoxa_int_add".
+    type stop_now (in) failure  string -> o = "edoxa_io_fail".
+}
 extern c "a.h", "b.h" link "m" source "a.c" {  -- a { comment
     kind file = "FILE *" free "fclose".
     type opened (in, out) string -> file -> o = "0 == f($1, \"}\", $2)".

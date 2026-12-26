@@ -40,7 +40,9 @@ function library() {
   const found = { functions: new Set(), constructors: new Set(), types: new Set() };
   for (const file of fs.readdirSync(LIB).filter(f => f.endsWith('.edoxa')).sort()) {
     const text = fs.readFileSync(path.join(LIB, file), 'utf8')
-      .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/\/\*[^]*?\*\//g, '').replace(/--+(?![-+*/\\^<>=~:.?@#&$]).*/g, '');
+      .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/\/\*[^]*?\*\//g, '').replace(/--+(?![-+*/\\^<>=~:.?@#&$]).*/g, '')
+      // the declarations of an extern block, as if they stood outside it
+      .replace(/^extern\b[^{]*\{([^]*?)^\}/gm, (_, items) => items.replace(/^ {4}/gm, '').replace(/\s*=\s*""/g, ''));
     const word = new RegExp(`^${NAME}$`);
     const add = (set, names) => names.split(',').map(n => n.trim()).filter(n => word.test(n)).forEach(n => set.add(n));
     const declaration = /^(kind|type|func|foreign)\s+([^]*?)\.(?=\s|$)/gm;
@@ -151,8 +153,8 @@ const grammar = {
         },
         {
           comment: 'extern c "header.h" link "library" { kind k = "T *". func f int -> int = "code". }',
-          begin: '^\\s*(extern)\\s+(cpp|c)(?=\\s*")',
-          beginCaptures: caps(['keyword.other.declaration.edoxa', 'storage.modifier.language.edoxa']),
+          begin: '^\\s*(extern)\\s+(?:(cpp|c)(?=\\s*")|(runtime)(?=\\s*\\{))',
+          beginCaptures: caps(['keyword.other.declaration.edoxa', 'storage.modifier.language.edoxa', 'storage.modifier.language.edoxa']),
           end: '(?<=\\})',
           patterns: [
             {
@@ -165,10 +167,10 @@ const grammar = {
                   captures: caps(['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'])
                 },
                 {
-                  match: `${BEFORE}(type|func)\\s+(${NAMES})`,
+                  match: `${BEFORE}(type|func)\\s+(${NAMES}|${SYM}+)`,
                   captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'])
                 },
-                { name: 'storage.modifier.mode.edoxa', match: words('in out free det semidet'.split(' ')) },
+                { name: 'storage.modifier.mode.edoxa', match: words('in out free det semidet multi nondet cc_multi cc_nondet erroneous failure'.split(' ')) },
                 { name: 'keyword.operator.definition.edoxa', match: '=' },
                 ...inc('type-expression', 'punctuation')
               ]

@@ -128,6 +128,16 @@ extern "C" edoxaTerm *edoxa_string_n(const char *s, size_t n) {
   return t;
 }
 
+extern "C" const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *terminated) {
+  t = deref(t);
+  if (t->tag != T_STR) {
+    return nullptr;
+  }
+  *len = strLen(t);
+  *terminated = t->str == (const char *)t + (t->arity < 0 ? 24 : 16); // bytes of its own (stringCell)
+  return t->str;
+}
+
 extern "C" edoxaTerm *edoxa_string(const char *s) { return edoxa_string_n(s, strlen(s)); }
 
 // n bytes of the string s from `from` on, sharing its bytes: no copy. A slice has

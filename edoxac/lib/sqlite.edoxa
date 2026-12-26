@@ -1,28 +1,54 @@
--- sqlite: SQLite 3 database bindings via system libsqlite3.
--- Compile with: edoxac --link edoxac/lib/sqlite_ext.c -lsqlite3 your_program.edoxa
+-- sqlite: SQLite 3 database bindings via the system's libsqlite3, which is linked
+-- by itself when a program uses this module.
 module sqlite.
 accumulate lists.
 
--- sqlite_open Path Handle: opens (or creates) a SQLite DB; ":memory:" for in-memory
-foreign "edoxa_sqlite_open"         sqlite_open         (in, out) semidet : string -> int -> o.
-foreign "edoxa_sqlite_close"        sqlite_close        (in) semidet : int -> o.
-foreign "edoxa_sqlite_exec"         sqlite_exec         (in, in) semidet : int -> string -> o.
--- sqlite_query_scalar Handle Sql Result: first column of first row as string
-foreign "edoxa_sqlite_query_scalar" sqlite_query_scalar (in, in, out) semidet : int -> string -> string -> o.
+-- A database and a prepared statement. Both are freed when nothing refers to
+-- them any more; sqlite_close and sqlite_finalize do it at once.
+extern c "sqlite3.h" link "sqlite3" {
+    kind sqlite_db   = "sqlite3 *" free "sqlite3_close".
+    kind sqlite_stmt = "sqlite3_stmt *" free "sqlite3_finalize".
 
--- Prepared statements (1-based parameter indexes, 0-based column indexes)
-foreign "edoxa_sqlite_prepare"      sqlite_prepare      (in, in, out) semidet : int -> string -> int -> o.
-foreign "edoxa_sqlite_bind_text"    sqlite_bind_text    (in, in, in) semidet : int -> int -> string -> o.
-foreign "edoxa_sqlite_bind_int"     sqlite_bind_int     (in, in, in) semidet : int -> int -> int -> o.
-foreign "edoxa_sqlite_step_row"     sqlite_step_row     (in) semidet : int -> o.
-foreign "edoxa_sqlite_step_done"    sqlite_step_done    (in) semidet : int -> o.
-foreign "edoxa_sqlite_column_count" sqlite_column_count (in, out) semidet : int -> int -> o.
-foreign "edoxa_sqlite_column_text"  sqlite_column_text  (in, in, out) semidet : int -> int -> string -> o.
-foreign "edoxa_sqlite_column_int"   sqlite_column_int   (in, in, out) semidet : int -> int -> int -> o.
-foreign "edoxa_sqlite_finalize"     sqlite_finalize     (in) semidet : int -> o.
+    -- sqlite_open Path Db: opens (or creates) a SQLite DB; ":memory:" for in-memory
+    type sqlite_open (in, out)  string -> sqlite_db -> o
+        = "[](const char *path, sqlite3 **db) { if (sqlite3_open(path, db) == SQLITE_OK) return true; sqlite3_close(*db); return false; }($1, $2)".
+    type sqlite_close         sqlite_db -> o            = "SQLITE_OK == sqlite3_close($1)".
+    type sqlite_exec          sqlite_db -> string -> o  = "SQLITE_OK == sqlite3_exec($1, $2, nullptr, nullptr, nullptr)".
+
+    -- Prepared statements (1-based parameter indexes, 0-based column indexes)
+    type sqlite_prepare (in, in, out)  sqlite_db -> string -> sqlite_stmt -> o
+        = "SQLITE_OK == sqlite3_prepare_v2($1, $2, -1, $3, nullptr)".
+    type sqlite_bind_text     sqlite_stmt -> int -> string -> o
+        = "SQLITE_OK == sqlite3_bind_text64($1, $2, $3.data(), $3.size(), SQLITE_TRANSIENT, SQLITE_UTF8)".
+    type sqlite_bind_int      sqlite_stmt -> int -> int -> o  = "SQLITE_OK == sqlite3_bind_int64".
+    type sqlite_step_row      sqlite_stmt -> o  = "SQLITE_ROW == sqlite3_step".
+    type sqlite_step_done     sqlite_stmt -> o
+        = "[](int rc) { return rc == SQLITE_DONE || rc == SQLITE_ROW; }(sqlite3_step($1))".
+    type sqlite_column_count (in, out) det  sqlite_stmt -> int -> o
+        = "[](sqlite3_stmt *s, int *n) { *n = sqlite3_column_count(s); }($1, $2)".
+    type sqlite_column_int (in, in, out) det  sqlite_stmt -> int -> int -> o
+        = "[](sqlite3_stmt *s, int i, sqlite3_int64 *n) { *n = sqlite3_column_int64(s, i); }($1, $2, $3)".
+    -- the text of a column, which may contain zero bytes; NULL is ""
+    func sqlite_text          sqlite_stmt -> int -> string
+        = "[](sqlite3_stmt *s, int i) { const char *p = (const char *)sqlite3_column_text(s, i); return p ? std::string(p, (size_t)sqlite3_column_bytes(s, i)) : std::string(); }($1, $2)".
+    type sqlite_finalize      sqlite_stmt -> o  = "SQLITE_OK == sqlite3_finalize($1)".
+}
+
+type sqlite_column_text  sqlite_stmt -> int -> string -> o.
+sqlite_column_text(Stmt, Col, T) :- T is sqlite_text(Stmt, Col).
+
+-- sqlite_query_scalar Db Sql Result: first column of first row as string
+type sqlite_query_scalar  sqlite_db -> string -> string -> o.
+sqlite_query_scalar(DB, Sql, V) :-
+    sqlite_prepare(DB, Sql, Stmt),
+    ( sqlite_step_row(Stmt) ->
+        V0 is sqlite_text(Stmt, 0),
+        sqlite_finalize(Stmt),
+        V = V0
+    ; sqlite_finalize(Stmt), fail ).
 
 -- Helper: bind a list of text parameters starting at index 1
-type sqlite_bind_texts  int -> int -> list string -> o.
+type sqlite_bind_texts  sqlite_stmt -> int -> list string -> o.
 sqlite_bind_texts(_, _, []).
 sqlite_bind_texts(Stmt, Idx, [P | Rest]) :-
     sqlite_bind_text(Stmt, Idx, P),
@@ -30,7 +56,7 @@ sqlite_bind_texts(Stmt, Idx, [P | Rest]) :-
     sqlite_bind_texts(Stmt, Idx1, Rest).
 
 -- sqlite_exec_params DB Sql Params: safe parameterized INSERT/UPDATE/DELETE
-type sqlite_exec_params  int -> string -> list string -> o.
+type sqlite_exec_params  sqlite_db -> string -> list string -> o.
 sqlite_exec_params(DB, Sql, Params) :-
     sqlite_prepare(DB, Sql, Stmt),
     ( sqlite_bind_texts(Stmt, 1, Params), sqlite_step_done(Stmt) ->
@@ -38,7 +64,7 @@ sqlite_exec_params(DB, Sql, Params) :-
     ; sqlite_finalize(Stmt), fail ).
 
 -- Collect one row as list string
-type sqlite_read_row  int -> int -> int -> list string -> o.
+type sqlite_read_row  sqlite_stmt -> int -> int -> list string -> o.
 sqlite_read_row(_, Col, N, []) :- Col >= N.
 sqlite_read_row(Stmt, Col, N, [V | Rest]) :-
     Col < N,
@@ -47,7 +73,7 @@ sqlite_read_row(Stmt, Col, N, [V | Rest]) :-
     sqlite_read_row(Stmt, Col1, N, Rest).
 
 -- Collect all rows as list (list string)
-type sqlite_collect_rows  int -> int -> list (list string) -> o.
+type sqlite_collect_rows  sqlite_stmt -> int -> list (list string) -> o.
 sqlite_collect_rows(Stmt, NCols, Rows) :-
     ( sqlite_step_row(Stmt) ->
         sqlite_read_row(Stmt, 0, NCols, Row),
@@ -56,7 +82,7 @@ sqlite_collect_rows(Stmt, NCols, Rows) :-
     ; Rows = [] ).
 
 -- sqlite_query_rows DB Sql Params Rows: safe parameterized multi-row SELECT
-type sqlite_query_rows  int -> string -> list string -> list (list string) -> o.
+type sqlite_query_rows  sqlite_db -> string -> list string -> list (list string) -> o.
 sqlite_query_rows(DB, Sql, Params, Rows) :-
     sqlite_prepare(DB, Sql, Stmt),
     ( sqlite_bind_texts(Stmt, 1, Params),

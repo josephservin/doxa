@@ -28,7 +28,7 @@ check() { # name actual expected
 for f in tests/*.k tests/*.edoxa examples/*.k examples/*.edoxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.edoxa}
-  [ "$n" = tls ] && continue # below
+  case $n in tls | ffi) continue ;; esac # below; ffi.sh
   if $EDOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in
     memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector

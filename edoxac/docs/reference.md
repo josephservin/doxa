@@ -189,8 +189,8 @@ that type-checks (§15).
 | `type p T1 -> … -> o.` | a predicate (or process) | `type append list A -> list A -> list A -> o.` |
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
-| `foreign "sym" f [(modes)] [det] : T.` | a primitive implemented in C | `foreign "edoxa_str_to_int" string_to_int (in, out) semidet : string -> int -> o.` |
 | `extern c "header.h" link "lib" { … }` | C or C++ code, called without a wrapper (below) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
+| `extern runtime { … }` | functions of Edoxa's own runtime (below) | `extern runtime { func size string -> int = "edoxa_str_length". }` |
 | `mode p (modes) det.` | a promise, checked by the compiler (§13.2) | `mode lookup (in, out) semidet.` |
 
 Several names may share one declaration: `type parent, child person -> person -> o.`
@@ -206,29 +206,13 @@ Type variables are variables (`A`, `T`). Every predicate, function and
 constructor is polymorphic in its type variables.
 
 **Modes and determinism are never declared for Edoxa code.** The compiler infers
-them (§13.2). Only `foreign` declarations state them, because the compiler
+them (§13.2). Only the declarations of `extern` blocks state them, because the compiler
 cannot see the C code. The modes are `in` and `out`. The determinism is one
 of:
 
 - `det`, `semidet`, `multi`, `nondet`;
 - `cc_multi`, `cc_nondet`;
 - `erroneous`, `failure`.
-
-**Native foreign functions.** `foreign native "sym" ...` says that the runtime
-has, besides `sym`, which takes an array of terms, a second entry `sym_n` that
-takes numbers as machine numbers:
-
-```c
-int32_t edoxa_str_byte_n(edoxaTerm *s, int64_t i, int64_t *b);   // byte_at: 1 = success
-```
-
-An argument in mode `in` of type `int` is an `int64_t`, of type `real` a
-`double`, of any other type a `edoxaTerm *`; an argument in mode `out` is a
-pointer to one of them. Where the compiler knows the numbers of a call as
-machine numbers it calls `sym_n`, so no term is made for them; elsewhere
-(higher-order calls, `-g`) it calls `sym`. `size`, `substring`, `string_index`,
-`string_index_from` and `byte_at` are native: a loop over the bytes of a string
-takes a few nanoseconds a byte.
 
 ### C and C++: extern blocks
 
@@ -259,7 +243,7 @@ the module. The items are:
 - `type p T1 -> … -> o.` A predicate. The C code must give `bool` or nothing. A
   status is compared (`"SQLITE_OK == f"`), a result that does not matter is ignored
   (`"(void)f"`). `(in, out)` marks results that C returns through a pointer.
-  A predicate is `semidet`, unless `det` follows the modes.
+  A predicate is `semidet`, unless `det` is written before its type.
 
 The text after `=` is the C or C++ code. Without it, the C name is the name in
 Edoxa. The code is applied to the arguments, or, if it contains `$1`, `$2`, …, is an
@@ -271,11 +255,17 @@ constructor `"new demo::Counter"`, a destructor `"delete"`, a field
 |---|---|
 | `int` | any integer or enum type; a value that does not fit is an error, never cut |
 | `real` | `float`, `double` |
-| `string` | `const char *`, `std::string`; `$1.data()` and `$1.size()` in an expression |
+| `string` | `const char *`, `std::string`; `$1.data()` and `$1.size()` in an expression; as a result also `std::optional<std::string>` |
 | a kind with a C type | that pointer, or a copy of that structure |
 | `A -> B -> o`, `A -> B -> T` | a pointer to a function |
+| any other: a list, a kind of Edoxa, a variable `A` | `edoxaTerm *` (below) |
 
-- `NULL`, as a string or a pointer, is failure.
+- `NULL`, as a string or a pointer, is failure, and so is an empty `std::optional`.
+- Numbers go to C and back as machine numbers, with no term made for them: a call
+  takes about a nanosecond more than the C function. (With `-g`, and through a
+  variable, as in `map f L`, it takes terms.) A string is not copied when the
+  code only passes it to functions of C or asks for its `size()` and `data()`,
+  unless it is a piece of another string.
 - An exception of C++ is an error of the program, with its message.
 - A string passed to C is valid only during the call: C code that keeps it must
   copy it.
@@ -351,7 +341,43 @@ types that is needed.
 - A callback that ends its process (an error, `stop`) leaves the C function in
   the middle.
 
-`foreign` remains for the runtime itself and for C code that works with terms.
+**Terms.** A value without a C type goes to C as an `edoxaTerm *`, and comes back as
+one; an argument in mode `out` is an `edoxaTerm **`. `edoxart.h` declares what can be
+done with them:
+
+```c
+/* longest.h */
+#include <edoxart.h>
+static inline edoxaTerm *pair_up(edoxaTerm *a, edoxaTerm *b) { … }
+```
+
+```prolog
+extern c "longest.h" {
+    func pair_up  A -> A -> list A.
+}
+```
+
+**The runtime.** `extern runtime` names functions that are linked into every
+program. It is how `builtin` declares `+`, `print` and `solutions`:
+
+```prolog
+extern runtime {
+    func +                        int -> int -> int     = "edoxa_int_add".
+    type string_to_int (in, out)  string -> int -> o    = "edoxa_str_to_int".
+    type print det                A -> o                = "edoxa_io_print".
+}
+```
+
+The text is the name of a function `int32_t f(edoxaTerm **args)`, which gets every
+argument as a term, unifies its results with the last ones and returns 1 for
+success. There is no header, so nothing checks these declarations, and no C++
+compiler runs. Any determinism can be stated. A program normally has no use
+for this form: with `extern c`, the declaration is checked and numbers are
+faster.
+
+**The older form.** `foreign "edoxa_int_add" + : int -> int -> int.` declares the same as
+an item of `extern runtime`; the modes and the determinism stand before the `:`,
+and the default is `det`. It still works, with a warning, and will be removed.
 
 ### Built-in types
 
@@ -1301,7 +1327,7 @@ profile: 33.08 s, 25026 samples, about one a millisecond (0.0% outside the predi
 
 The modules are in `edoxac/lib`, written in Edoxa. `builtin`, `processes`, `maps`,
 `arrays`, `json`, `dates`, `net`, `http` and `csv` rest on primitives of the
-runtime (`foreign`).
+runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|

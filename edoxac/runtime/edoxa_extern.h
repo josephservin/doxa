@@ -12,6 +12,7 @@
 #include <exception>
 #include <limits>
 #include <new>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -108,12 +109,68 @@ inline Str str(edoxaTerm *t, const char *fn) {
   return Str(std::string(p, n), fn);
 }
 
+// A string whose bytes C reads where they are. Only a piece of another string,
+// which has no zero byte at its end, is copied
+class View {
+  const char *p, *fn;
+  size_t n = 0;
+  edoxaTerm *t;
+  std::string copy;
+
+public:
+  View(edoxaTerm *t, const char *fn) : fn(fn), t(t) {
+    int32_t terminated = 0;
+    p = edoxa_string_bytes(t, &n, &terminated);
+    if (!p) {
+      fail(fn, "an argument that must be a string is not bound");
+    }
+    if (!terminated) {
+      copy.assign(p, n);
+      p = copy.c_str();
+    }
+  }
+  View(const View &) = delete;
+  // until here the collector sees the string on the stack
+  ~View() { __asm__ volatile("" : : "r"(t) : "memory"); }
+  const char *data() const { return p; }
+  size_t size() const { return n; }
+  operator const char *() const {
+    if (std::memchr(p, 0, n)) {
+      fail(fn, "a string with a zero byte cannot be passed as a C string");
+    }
+    return p;
+  }
+  operator std::string() const { return std::string(p, n); }
+};
+inline const char *vararg(const View &x) { return x; }
+
+// A value of any other type: C code that includes edoxart.h gets the term. A
+// class, so that it does not become a void * unnoticed
+struct Term {
+  edoxaTerm *t;
+  template <class U, std::enable_if_t<std::is_same_v<std::remove_cv_t<U>, edoxaTerm>, int> = 0> operator U *() const {
+    return t;
+  }
+};
+
 // ---- results ---------------------------------------------------------------
 
+// To the code that called: a number stays one, the rest are terms
+inline edoxaTerm *term(int64_t v) { return edoxa_int(v); }
+inline edoxaTerm *term(double v) { return edoxa_float(v); }
+inline edoxaTerm *term(edoxaTerm *t) { return t; }
+
 struct AsInt {
+  using Native = int64_t;
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+    int64_t v = 0;
+    bool ok = to(std::forward<R>(r), c, v);
+    t = edoxa_int(v);
+    return ok;
+  }
   static constexpr size_t Size = 16;
   static Int from(edoxaTerm *t, const Call &c) { return Int(edoxa_int_value(t), c.fn); }
-  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+  template <class R> static bool to(R &&r, const Call &c, int64_t &t) {
     using U = std::remove_cv_t<std::remove_reference_t<R>>;
     static_assert(IsInt<U>, "declared int in Edoxa, but the C code gives no integer");
     if constexpr (std::is_enum_v<U>) {
@@ -124,25 +181,34 @@ struct AsInt {
           fail(c.fn, "the result does not fit an int");
         }
       }
-      t = edoxa_int(static_cast<int64_t>(r));
+      t = static_cast<int64_t>(r);
       return true;
     }
   }
 };
 
 struct AsReal {
+  using Native = double;
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+    double v = 0;
+    bool ok = to(std::forward<R>(r), c, v);
+    t = edoxa_float(v);
+    return ok;
+  }
   static constexpr size_t Size = 16;
   static double from(edoxaTerm *t, const Call &) { return edoxa_float_value(t); }
-  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
+  template <class R> static bool to(R &&r, const Call &, double &t) {
     static_assert(std::is_floating_point_v<std::remove_cv_t<std::remove_reference_t<R>>>,
                   "declared real in Edoxa, but the C code gives no float or double");
-    t = edoxa_float(static_cast<double>(r));
+    t = static_cast<double>(r);
     return true;
   }
 };
 
-// char * (the bytes are copied; NULL is failure) or std::string
+// char * (the bytes are copied; NULL is failure), std::string, or a
+// std::optional<std::string>, which is failure without a value
 struct AsString {
+  using Native = edoxaTerm *;
   static constexpr size_t Size = 16;
   static Str from(edoxaTerm *t, const Call &c) { return str(t, c.fn); }
   template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
@@ -156,6 +222,11 @@ struct AsString {
         return false;
       }
       t = edoxa_string_n(p, std::strlen(p));
+    } else if constexpr (std::is_same_v<U, std::optional<std::string>>) {
+      if (!r) {
+        return false;
+      }
+      t = edoxa_string_n(r->data(), r->size());
     } else {
       static_assert(std::is_convertible_v<R, std::string>,
                     "declared string in Edoxa, but the C code gives no char * or std::string");
@@ -166,11 +237,26 @@ struct AsString {
   }
 };
 
+// NULL is failure
+struct AsTerm {
+  using Native = edoxaTerm *;
+  static constexpr size_t Size = 16;
+  static Term from(edoxaTerm *t, const Call &) { return {t}; }
+  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
+    static_assert(std::is_same_v<std::decay_t<R>, edoxaTerm *> || std::is_same_v<std::decay_t<R>, Term>,
+                  "a type without a C type: use int, real, string or a kind with one (kind k = \"type *\".), "
+                  "or give an edoxaTerm *");
+    t = r;
+    return t != nullptr;
+  }
+};
+
 // A value of a C type of its own, struct or not (see edoxa_value)
 template <class T> struct AsValue {
   static_assert(std::is_trivially_copyable_v<T>,
                 "a kind whose values are copied must be a plain struct: use a pointer to the class instead");
   static_assert(alignof(T) <= 16, "the C type of a kind needs an alignment of more than 16 bytes");
+  using Native = edoxaTerm *;
   static constexpr size_t Size = sizeof(T);
   template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
     static_assert(std::is_convertible_v<R, T>, "the C code gives another type than that of the kind");
@@ -183,6 +269,7 @@ template <class T> struct AsValue {
 
 // kind k = "T *".  NULL is failure
 template <class P> struct AsPointer {
+  using Native = edoxaTerm *;
   static constexpr size_t Size = 16;
   template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
     static_assert(std::is_convertible_v<R, P>, "the C code gives another type than that of the kind");
@@ -209,6 +296,7 @@ template <class P> Lent<P> lent(P p) { return {p}; }
 // kind k = "T *" free "f".  Free has the name of the kind and calls f
 template <class P, class Free> struct AsOwned {
   static_assert(std::is_pointer_v<P>, "only a kind that is a pointer can have a function that frees it");
+  using Native = edoxaTerm *;
   static constexpr size_t Size = 16;
   static void run(void *p) {
 #if defined(__cpp_exceptions)
@@ -259,7 +347,8 @@ template <class P, class Free> struct Lend<AsOwned<P, Free>> {
 template <class As> class Out {
   static constexpr size_t Room = As::Size > 16 ? As::Size : 16;
   alignas(16) mutable unsigned char place[Room];
-  mutable bool (*read)(const void *, const Call &, edoxaTerm *&) = nullptr;
+  using Native = typename As::Native;
+  mutable bool (*read)(const void *, const Call &, Native &) = nullptr;
 
 public:
   Out() { std::memset(place, 0, sizeof place); }
@@ -268,17 +357,16 @@ public:
   template <class U> operator U *() const {
     static_assert(!std::is_void_v<U> && !std::is_const_v<U> && std::is_trivially_copyable_v<U> && sizeof(U) <= Room,
                   "an argument in mode out must be a pointer to a number, a pointer or the struct of its kind");
-    read = [](const void *p, const Call &c, edoxaTerm *&t) {
+    read = [](const void *p, const Call &c, Native &t) {
       return As::to(static_cast<const U &>(*static_cast<const U *>(p)), c, t);
     };
     return reinterpret_cast<U *>(place);
   }
-  bool unify(edoxaTerm *a, const Call &c) const {
-    edoxaTerm *t = nullptr;
+  bool give(Native &t, const Call &c) const {
     if (!read) {
       fail(c.fn, "an argument in mode out was not used");
     }
-    return read(place, c, t) && edoxa_unify(a, t);
+    return read(place, c, t);
   }
 };
 

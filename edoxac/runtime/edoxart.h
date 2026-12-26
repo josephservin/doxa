@@ -166,6 +166,10 @@ void edoxa_det_failed(const char *proc);
 #endif
 void edoxa_extern_error(const char *msg);
 
+/* the bytes of a string, NULL if t is not one. terminated: a zero byte follows
+   them (not so in a piece of another string) */
+const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *terminated);
+
 /* extern blocks (extern.cpp). A pointer that free releases when no term refers
    to it; parents stay alive as long. free NULL: it belongs to C */
 edoxaTerm *edoxa_owned(void *p, void (*free)(void *), const char *kind, edoxaTerm **parents, int32_t n);

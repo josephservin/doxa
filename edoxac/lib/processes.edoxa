@@ -18,16 +18,18 @@ type finished   outcome.
 type failed     string -> outcome.    -- why
 type cancelled  outcome.
 
-foreign "edoxa_start"  start (in, out) : o -> process -> o.
-foreign "edoxa_watch"  watch (in, in) : process -> channel outcome -> o.
-foreign "edoxa_cancel" cancel (in) : process -> o.
+extern runtime {
+    type start (in, out) det  o -> process -> o               = "edoxa_start".
+    type watch (in, in) det   process -> channel outcome -> o = "edoxa_watch".
+    type cancel (in) det      process -> o                    = "edoxa_cancel".
 
--- buffered N C: a channel that holds up to N messages that nobody has received
--- yet: a sender waits only when it is full
-foreign "edoxa_new_buffered" buffered (in, out) : int -> channel A -> o.
--- close C: no more messages. Receiving fails once C is closed and empty;
--- sending on it is an error
-foreign "edoxa_close" close (in) : channel A -> o.
+    -- buffered N C: a channel that holds up to N messages that nobody has received
+    -- yet: a sender waits only when it is full
+    type buffered (in, out) det  int -> channel A -> o = "edoxa_new_buffered".
+    -- close C: no more messages. Receiving fails once C is closed and empty;
+    -- sending on it is an error
+    type close (in) det  channel A -> o = "edoxa_close".
+}
 
 type await  process -> outcome -> o.
 await P O :- new_channel C, watch P C, C ? O.

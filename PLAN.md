@@ -60,6 +60,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Self-hosted `edoxa` package manager (`edoxa.toml`, `edoxa.lock`, SemVer 2.0.0 prereleases, lazy git checkouts, `[assumes]`/`paradox` checking, sparse HTTP registry `$EDOXA_REGISTRY`, `fmt`/`lint`/`doc`) | done 2026-12-24 (`edoxac/tools/edoxa_cli.edoxa`; `edoxac/tests/cli.sh`) |
 | Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
 | `extern` blocks: C and C++ called from Edoxa types alone, with the glue written by `edoxac` and checked by the C++ compiler against the header; pointers freed by the collector, structures by value, callbacks, `...` | done 2026-12-25 (`edoxac/src/extern`, `edoxac/runtime/edoxa_extern.h`, `extern.cpp`; `edoxac/tests/extern.sh`; reference §4) |
+| One syntax for C: `extern runtime` instead of `foreign`, `edoxaTerm *` for types without a C type, numbers passed as machine numbers; `sqlite` and `zlib` on their C libraries, with no `--link` | done 2026-12-26 (reference §4); adding two integers through `extern`: 26 to 1.1 ns a call. `foreign` still works, with a warning: remove it after the next release |
 | Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
@@ -376,7 +377,7 @@ To look at first:
   50 lines, with proofs that it finds exactly the right plans). Only if Edoxa is
   too slow at the sizes legal examples need, a solver, as an optional module for
   the search alone; judging and explaining stay in Edoxa;
-- how to connect the two: the solver as a library called through `foreign`, or as
+- how to connect the two: the solver as a library called through `extern`, or as
   a separate program;
 - how terms go over: ASP works on finite sets of facts, without Edoxa's functions and
   bound variables;
@@ -414,9 +415,6 @@ order in which they seem worth it:
    blocks, with pointers that are freed, structures by value, callbacks and `...`.
    Next:
    - `edoxa bind header.h`: write the block from the header;
-   - `sqlite` and `zlib` with `extern` blocks, so that they need no `--link`, and
-     a database and a statement are no longer both `int`;
-   - native entries for numbers (as `foreign native`);
    - callbacks that C keeps after the call, or makes from a thread of its own.
 5. **Code run by the compiler** (CTFE in D): check fixed norms and ontologies
    while compiling, so that an antinomy is an error of compilation. Probably after
@@ -457,7 +455,7 @@ liable "ann"                         tort.edoxa:12
 ```prolog
 kind proof ::=
       step call place (list proof)   -- a clause, and the proofs of its body
-    | given call                     -- foreign, library or opaque: not looked into
+    | given call                     -- C, library or opaque: not looked into
     | assumed call                   -- a clause added by =>
     | absent call.                   -- not G: G has no proof
 ```
@@ -498,7 +496,7 @@ pays nothing. The alternatives:
 | `once G` | the proof of `G` |
 | `D => G` | the proof of `G`, in which uses of `D` are `assumed` |
 | `=`, `is`, comparisons | left out; an option shows them |
-| library and foreign predicates | `given`, unless the module asks for more |
+| predicates of the library and of C | `given`, unless the module asks for more |
 | a call of a closure (`map P L`) | `given` at first |
 | `!`, `?`, `\|`, `+`, `spawn` | `given`: a proof ends at the border of a process |
 
@@ -585,8 +583,8 @@ Why a separate `mode` line, and not a suffix on `type`
 - `o semidet` reads as a type application (like `list int`);
 - determinism depends on the mode (`code` can be `semidet` in `(in, out)` and
   `nondet` in `(out, in)`), and a suffix cannot say which mode it means;
-- `foreign` already writes modes and determinism this way
-  (`foreign "edoxa_str_to_int" string_to_int (in, out) semidet : ...`), so the
+- `extern` already writes modes and determinism this way
+  (`type string_to_int (in, out) semidet string -> int -> o = ...`), so the
   parser can reuse it; `mode` is the only new keyword (no Edoxa code uses it as
   a name);
 - Mercury also separates `:- pred` (the type) from `:- mode`.

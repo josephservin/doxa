@@ -23,142 +23,152 @@ type r     real -> poly.
 -- ---------------------------------------------------------------------------
 -- Arithmetic (functions are evaluated where they occur: X is Y + 1)
 
-foreign "edoxa_int_add" +   : int -> int -> int.
-foreign "edoxa_int_sub" -   : int -> int -> int.
-foreign "edoxa_int_mul" *   : int -> int -> int.
-foreign "edoxa_int_div" div : int -> int -> int.
-foreign "edoxa_int_mod" mod : int -> int -> int.
-foreign "edoxa_int_neg" ~   : int -> int.
-foreign "edoxa_int_neg" -   : int -> int.
-foreign "edoxa_int_abs" abs : int -> int.
-foreign "edoxa_int_min" min : int -> int -> int.
-foreign "edoxa_int_max" max : int -> int -> int.
-foreign "edoxa_int_pow" ^   : int -> int -> int.
+extern runtime {
+    func +    int -> int -> int = "edoxa_int_add".
+    func -    int -> int -> int = "edoxa_int_sub".
+    func *    int -> int -> int = "edoxa_int_mul".
+    func div  int -> int -> int = "edoxa_int_div".
+    func mod  int -> int -> int = "edoxa_int_mod".
+    func ~    int -> int        = "edoxa_int_neg".
+    func -    int -> int        = "edoxa_int_neg".
+    func abs  int -> int        = "edoxa_int_abs".
+    func min  int -> int -> int = "edoxa_int_min".
+    func max  int -> int -> int = "edoxa_int_max".
+    func ^    int -> int -> int = "edoxa_int_pow".
 
-foreign "edoxa_float_add"  +    : real -> real -> real.
-foreign "edoxa_float_sub"  -    : real -> real -> real.
-foreign "edoxa_float_mul"  *    : real -> real -> real.
-foreign "edoxa_float_div"  /    : real -> real -> real.
-foreign "edoxa_float_neg"  ~    : real -> real.
-foreign "edoxa_float_neg"  -    : real -> real.
-foreign "edoxa_float_abs"  abs  : real -> real.
-foreign "edoxa_float_min"  min  : real -> real -> real.
-foreign "edoxa_float_max"  max  : real -> real -> real.
-foreign "edoxa_float_sqrt" sqrt : real -> real.
+    func +     real -> real -> real = "edoxa_float_add".
+    func -     real -> real -> real = "edoxa_float_sub".
+    func *     real -> real -> real = "edoxa_float_mul".
+    func /     real -> real -> real = "edoxa_float_div".
+    func ~     real -> real         = "edoxa_float_neg".
+    func -     real -> real         = "edoxa_float_neg".
+    func abs   real -> real         = "edoxa_float_abs".
+    func min   real -> real -> real = "edoxa_float_min".
+    func max   real -> real -> real = "edoxa_float_max".
+    func sqrt  real -> real         = "edoxa_float_sqrt".
 
-foreign "edoxa_int_to_float"   int_to_real : int -> real.
-foreign "edoxa_float_truncate" truncate    : real -> int.
-foreign "edoxa_float_round"    round       : real -> int.
-foreign "edoxa_float_floor"    floor       : real -> int.
-foreign "edoxa_float_ceiling"  ceiling     : real -> int.
+    func int_to_real  int -> real = "edoxa_int_to_float".
+    func truncate     real -> int = "edoxa_float_truncate".
+    func round        real -> int = "edoxa_float_round".
+    func floor        real -> int = "edoxa_float_floor".
+    func ceiling      real -> int = "edoxa_float_ceiling".
 
-foreign "edoxa_int_lt"   <  semidet : int -> int -> o.
-foreign "edoxa_int_gt"   >  semidet : int -> int -> o.
-foreign "edoxa_int_le"   =< semidet : int -> int -> o.
-foreign "edoxa_int_ge"   >= semidet : int -> int -> o.
-foreign "edoxa_float_lt" <  semidet : real -> real -> o.
-foreign "edoxa_float_gt" >  semidet : real -> real -> o.
-foreign "edoxa_float_le" =< semidet : real -> real -> o.
-foreign "edoxa_float_ge" >= semidet : real -> real -> o.
-foreign "edoxa_str_lt"   <  semidet : string -> string -> o.
+    type <   int -> int -> o       = "edoxa_int_lt".
+    type >   int -> int -> o       = "edoxa_int_gt".
+    type =<  int -> int -> o       = "edoxa_int_le".
+    type >=  int -> int -> o       = "edoxa_int_ge".
+    type <   real -> real -> o     = "edoxa_float_lt".
+    type >   real -> real -> o     = "edoxa_float_gt".
+    type =<  real -> real -> o     = "edoxa_float_le".
+    type >=  real -> real -> o     = "edoxa_float_ge".
+    type <   string -> string -> o = "edoxa_str_lt".
+}
 
 -- ---------------------------------------------------------------------------
 -- Strings
 
-foreign "edoxa_str_append"      ^              : string -> string -> string.
-foreign native "edoxa_str_length"      size           : string -> int.
-foreign "edoxa_int_to_string"   int_to_string  : int -> string.
-foreign "edoxa_float_to_string" real_to_string : real -> string.
-foreign "edoxa_term_to_string"  term_to_string : A -> string.
-foreign "edoxa_str_join"        join           : string -> list string -> string.
-foreign "edoxa_str_append_list" concat         : list string -> string.
-foreign "edoxa_str_pad_right"   pad_right      : string -> int -> string.
-foreign "edoxa_str_pad_left"    pad_left       : string -> int -> string.
-foreign "edoxa_str_format"      format         : string -> list poly -> string.
-foreign "edoxa_str_to_int"      string_to_int  (in, out) semidet : string -> int -> o.
-foreign "edoxa_str_to_float"    string_to_real (in, out) semidet : string -> real -> o.
+extern runtime {
+    func ^                         string -> string -> string      = "edoxa_str_append".
+    func size                      string -> int                   = "edoxa_str_length".
+    func int_to_string             int -> string                   = "edoxa_int_to_string".
+    func real_to_string            real -> string                  = "edoxa_float_to_string".
+    func term_to_string            A -> string                     = "edoxa_term_to_string".
+    func join                      string -> list string -> string = "edoxa_str_join".
+    func concat                    list string -> string           = "edoxa_str_append_list".
+    func pad_right                 string -> int -> string         = "edoxa_str_pad_right".
+    func pad_left                  string -> int -> string         = "edoxa_str_pad_left".
+    func format                    string -> list poly -> string   = "edoxa_str_format".
+    type string_to_int (in, out)   string -> int -> o              = "edoxa_str_to_int".
+    type string_to_real (in, out)  string -> real -> o             = "edoxa_str_to_float".
 
--- split Sep S Parts: the pieces of S between the occurrences of Sep; with
--- Sep = "", its characters. lines_of S: the lines of a text.
-foreign "edoxa_str_split" split    : string -> string -> list string.
-foreign "edoxa_str_lines" lines_of : string -> list string.
-foreign "edoxa_str_trim"  trim     : string -> string.
--- copy_string S: the same string with bytes of its own. substring, split,
--- lines_of, trim and the fields of csv share the bytes of the string they come
--- from, which a small piece of a large text then keeps alive: copy it to let the
--- text go
-foreign "edoxa_str_copy"  copy_string : string -> string.
--- substring S From Length (positions count bytes from 0)
-foreign native "edoxa_str_sub" substring : string -> int -> int -> string.
--- string_index Sub S I: I is the position of the first Sub in S, if any
-foreign native "edoxa_str_index" string_index (in, in, out) semidet : string -> string -> int -> o.
--- string_index_from Sub S From I: the same, for the first Sub at From or after
-foreign native "edoxa_str_index_from" string_index_from (in, in, in, out) semidet : string -> string -> int -> int -> o.
--- byte_at S I B: B is the byte at position I of S (0-255); fails if there is none.
--- With size, substring and string_index_from, it walks through a long string
--- without copying it: each takes constant time, whatever the length of S.
-foreign native "edoxa_str_byte" byte_at (in, in, out) semidet : string -> int -> int -> o.
--- string_to_codes S: the characters of S as Unicode code points (S is UTF-8);
--- codes_to_string Cs: back
-foreign "edoxa_str_codes" string_to_codes : string -> list int.
-foreign "edoxa_codes_str" codes_to_string : list int -> string.
--- to_utf8 Encoding T: the text T, in "latin1" (ISO-8859-1), "cp1252"
--- (Windows-1252) or "utf8", as UTF-8; a UTF-8 byte order mark is dropped
-foreign "edoxa_to_utf8" to_utf8 : string -> string -> string.
+    -- split Sep S Parts: the pieces of S between the occurrences of Sep; with
+    -- Sep = "", its characters. lines_of S: the lines of a text.
+    func split     string -> string -> list string = "edoxa_str_split".
+    func lines_of  string -> list string           = "edoxa_str_lines".
+    func trim      string -> string                = "edoxa_str_trim".
+    -- copy_string S: the same string with bytes of its own. substring, split,
+    -- lines_of, trim and the fields of csv share the bytes of the string they come
+    -- from, which a small piece of a large text then keeps alive: copy it to let the
+    -- text go
+    func copy_string  string -> string = "edoxa_str_copy".
+    -- substring S From Length (positions count bytes from 0)
+    func substring  string -> int -> int -> string = "edoxa_str_sub".
+    -- string_index Sub S I: I is the position of the first Sub in S, if any
+    type string_index (in, in, out)  string -> string -> int -> o = "edoxa_str_index".
+    -- string_index_from Sub S From I: the same, for the first Sub at From or after
+    type string_index_from (in, in, in, out)  string -> string -> int -> int -> o = "edoxa_str_index_from".
+    -- byte_at S I B: B is the byte at position I of S (0-255); fails if there is none.
+    -- With size, substring and string_index_from, it walks through a long string
+    -- without copying it: each takes constant time, whatever the length of S.
+    type byte_at (in, in, out)  string -> int -> int -> o = "edoxa_str_byte".
+    -- string_to_codes S: the characters of S as Unicode code points (S is UTF-8);
+    -- codes_to_string Cs: back
+    func string_to_codes  string -> list int = "edoxa_str_codes".
+    func codes_to_string  list int -> string = "edoxa_codes_str".
+    -- to_utf8 Encoding T: the text T, in "latin1" (ISO-8859-1), "cp1252"
+    -- (Windows-1252) or "utf8", as UTF-8; a UTF-8 byte order mark is dropped
+    func to_utf8  string -> string -> string = "edoxa_to_utf8".
+}
 
 -- ---------------------------------------------------------------------------
 -- Output
 
--- print X: a string as it is, any other term in Edoxa syntax
-foreign "edoxa_io_print" print : A -> o.
--- write X: X in Edoxa syntax (strings quoted)
-foreign "edoxa_io_write"  write  : A -> o.
-foreign "edoxa_io_nl"     nl     : o.
-foreign "edoxa_io_format" printf : string -> list poly -> o.
-foreign "edoxa_io_flush"  flush  : o.
+extern runtime {
+    -- print X: a string as it is, any other term in Edoxa syntax
+    type print det  A -> o = "edoxa_io_print".
+    -- write X: X in Edoxa syntax (strings quoted)
+    type write det   A -> o                   = "edoxa_io_write".
+    type nl det      o                        = "edoxa_io_nl".
+    type printf det  string -> list poly -> o = "edoxa_io_format".
+    type flush det   o                        = "edoxa_io_flush".
+}
 
 -- ---------------------------------------------------------------------------
 -- Input, files and the environment. An operation that cannot be done fails,
 -- and io_error Msg then says why.
 
--- read_line L: the next line of the standard input; fails at its end
-foreign "edoxa_io_read_line" read_line (out) semidet : string -> o.
--- read_file Name Text, write_file Name Text, append_file Name Text
-foreign "edoxa_io_read_file"   read_file (in, out) semidet : string -> string -> o.
-foreign "edoxa_io_write_file"  write_file (in, in) semidet : string -> string -> o.
-foreign "edoxa_io_append_file" append_file (in, in) semidet : string -> string -> o.
-foreign "edoxa_io_file_exists" file_exists (in) semidet : string -> o.
-foreign "edoxa_io_is_dir"      is_dir      (in) semidet : string -> o.
-foreign "edoxa_io_cwd"         cwd         (out) semidet : string -> o.
-foreign "edoxa_io_mkdir_p"     mkdir_p     (in) semidet : string -> o.
-foreign "edoxa_io_list_dir"    list_dir    (in, out) semidet : string -> list string -> o.
-foreign "edoxa_io_remove_all"  remove_all  (in) semidet : string -> o.
-foreign "edoxa_io_run_cmd"     run_cmd     (in, in, out, out) semidet : string -> list string -> int -> string -> o.
-foreign "edoxa_io_run_cmd_in"  run_cmd_in  (in, in, in, out, out) semidet : string -> string -> list string -> int -> string -> o.
-foreign "edoxa_io_exec_replace" exec_replace (in, in) semidet : string -> list string -> o.
-foreign "edoxa_sha256"         sha256      : string -> string.
-foreign "edoxa_io_error"       io_error (out) : string -> o.
--- program_args As: the command-line arguments (without runtime options)
-foreign "edoxa_args"   program_args (out) : list string -> o.
-foreign "edoxa_getenv" getenv (in, out) semidet : string -> string -> o.
-foreign "edoxa_exe_path" exe_path (out) semidet : string -> o.
--- halt Status: end the whole program
-foreign "edoxa_exit" halt : int -> o.
--- garbage_collect: collect now (the runtime does so by itself when needed)
-foreign "edoxa_gc" garbage_collect : o.
+extern runtime {
+    -- read_line L: the next line of the standard input; fails at its end
+    type read_line (out)  string -> o = "edoxa_io_read_line".
+    -- read_file Name Text, write_file Name Text, append_file Name Text
+    type read_file (in, out)            string -> string -> o                    = "edoxa_io_read_file".
+    type write_file (in, in)            string -> string -> o                    = "edoxa_io_write_file".
+    type append_file (in, in)           string -> string -> o                    = "edoxa_io_append_file".
+    type file_exists (in)               string -> o                              = "edoxa_io_file_exists".
+    type is_dir (in)                    string -> o                              = "edoxa_io_is_dir".
+    type cwd (out)                      string -> o                              = "edoxa_io_cwd".
+    type mkdir_p (in)                   string -> o                              = "edoxa_io_mkdir_p".
+    type list_dir (in, out)             string -> list string -> o               = "edoxa_io_list_dir".
+    type remove_all (in)                string -> o                              = "edoxa_io_remove_all".
+    type run_cmd (in, in, out, out)     string -> list string -> int -> string -> o = "edoxa_io_run_cmd".
+    type run_cmd_in (in, in, in, out, out)  string -> string -> list string -> int -> string -> o = "edoxa_io_run_cmd_in".
+    type exec_replace (in, in)          string -> list string -> o               = "edoxa_io_exec_replace".
+    func sha256                         string -> string                         = "edoxa_sha256".
+    type io_error (out) det             string -> o                              = "edoxa_io_error".
+    -- program_args As: the command-line arguments (without runtime options)
+    type program_args (out) det  list string -> o      = "edoxa_args".
+    type getenv (in, out)        string -> string -> o = "edoxa_getenv".
+    type exe_path (out)          string -> o           = "edoxa_exe_path".
+    -- halt Status: end the whole program
+    type halt det  int -> o = "edoxa_exit".
+    -- garbage_collect: collect now (the runtime does so by itself when needed)
+    type garbage_collect det  o = "edoxa_gc".
 
--- error Msg: stop the program with a message
-foreign "edoxa_error" error : string -> o.
+    -- error Msg: stop the program with a message
+    type error det  string -> o = "edoxa_error".
+}
 
 -- ---------------------------------------------------------------------------
 -- All solutions, sorting
 
--- solutions P L: L is the sorted list (without duplicates) of the X with P X
-foreign "edoxa_solutions" solutions (in, out) : (A -> o) -> list A -> o.
--- findall P L: every solution, in the order found
-foreign "edoxa_unsorted_solutions"        findall (in, out) : (A -> o) -> list A -> o.
-foreign "edoxa_list_sort"                 sort (in, out) : list A -> list A -> o.
-foreign "edoxa_list_sort_and_remove_dups" sort_unique (in, out) : list A -> list A -> o.
+extern runtime {
+    -- solutions P L: L is the sorted list (without duplicates) of the X with P X
+    type solutions (in, out) det  (A -> o) -> list A -> o = "edoxa_solutions".
+    -- findall P L: every solution, in the order found
+    type findall (in, out) det      (A -> o) -> list A -> o = "edoxa_unsorted_solutions".
+    type sort (in, out) det         list A -> list A -> o   = "edoxa_list_sort".
+    type sort_unique (in, out) det  list A -> list A -> o   = "edoxa_list_sort_and_remove_dups".
+}
 
 -- ---------------------------------------------------------------------------
 -- Processes (the pi-calculus layer; see edoxagrammar.md §5)
@@ -167,10 +177,12 @@ foreign "edoxa_list_sort_and_remove_dups" sort_unique (in, out) : list A -> list
 --   P | Q        parallel              P + Q    choice       spawn P
 --   bang (C ? X, P)  replicated input  stop     the inert process
 
-foreign "edoxa_new_channel" new_channel (out) : channel A -> o.
-foreign "edoxa_spawn"       spawn : o -> o.
-foreign "edoxa_stop"        stop : o.
-foreign "edoxa_channel_id"  channel_id : channel A -> int.
+extern runtime {
+    type new_channel (out) det  channel A -> o   = "edoxa_new_channel".
+    type spawn det              o -> o           = "edoxa_spawn".
+    type stop det               o                = "edoxa_stop".
+    func channel_id             channel A -> int = "edoxa_channel_id".
+}
 
 -- replicate C P: a server running P X for every X received on C
 type replicate  channel A -> (A -> o) -> o.

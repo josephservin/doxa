@@ -1,0 +1,50 @@
+-- Terms given to C, numbers in and out, strings that are not copied, and
+-- functions of the runtime
+module terms.
+accumulate lists.
+
+typeabbrev count int.
+
+extern c "terms.h" {
+    func twice            A -> A.
+    func same             A -> A.
+    func nothing          A -> A.
+    type swap (in, in, out, out)    A -> A -> A -> A -> o.
+    type divide (in, in, out, out)  int -> int -> int -> real -> o.
+    func text             string -> int  = "text(edoxa_string_n($1.data(), $1.size()))".
+    type apply            A -> (A -> o) -> o.
+    func both             string -> string -> int.
+    func next             count -> count  = "$1 + 1".
+    func half             real -> real  = "$1 / 2".
+    type is_even          int -> o  = "$1 % 2 == 0".
+    func length_of        string -> int  = "$1.size()".
+}
+
+extern runtime {
+    func plus      int -> int -> int = "edoxa_int_add".
+    type show det  A -> o = "edoxa_io_print".
+    func edoxa_str_trim  string -> string.
+}
+
+-- in a loop, called with numbers
+type sum int -> int -> real -> o.
+sum N A X :- if N =< 0 then printf "%d %g\n" [i(A), r(X)]
+             else (divide N 2 Q R, B is plus A (next Q), Y is half (X + R), M is N - 1, sum M B Y).
+
+type outcome o -> o.
+outcome G :- G -> print "yes" ; print "no".
+
+main :-
+    print (twice 21), nl, print (same [1, 2]), nl, outcome (sigma X\ X is nothing 1), nl,
+    swap [1] [2, 3] A B, print A, print B, nl,
+    -- results that are already known
+    outcome (divide 7 2 3 _), outcome (divide 7 2 4 _), outcome (divide 7 0 _ _), outcome (divide 7 2 3 3.5), nl,
+    apply [1, 2] (x\ print x), nl,
+    sum 1000 0 0.0,
+    -- pieces of a string have no zero byte at their end
+    S = "one two three", T is substring S 4 3, U is substring S 0 3,
+    print (both T U), print " ", print (both S T), print " ", print (text T), print " ", print (length_of T), nl,
+    print (edoxa_str_trim "  x "), print (plus 1 2), nl,
+    -- through a variable
+    map (x\ y\ y is next x) [1, 2, 3] L, show L, nl,
+    outcome (is_even 4), outcome (is_even 5), nl.

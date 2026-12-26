@@ -6,15 +6,17 @@ module crypto.
 func sha256_hex  string -> string.
 sha256_hex(Data) = sha256(Data).
 
--- hmac_sha256 Key Message: lowercase hex HMAC-SHA256 (RFC 2104)
-foreign "edoxa_hmac_sha256" hmac_sha256 (in, in, out) semidet : string -> string -> string -> o.
+extern runtime {
+    -- hmac_sha256 Key Message: lowercase hex HMAC-SHA256 (RFC 2104)
+    type hmac_sha256 (in, in, out)  string -> string -> string -> o = "edoxa_hmac_sha256".
 
--- hex_encode Bytes Hex / hex_decode Hex Bytes
-foreign "edoxa_hex_encode" hex_encode (in, out) semidet : string -> string -> o.
-foreign "edoxa_hex_decode" hex_decode (in, out) semidet : string -> string -> o.
+    -- hex_encode Bytes Hex / hex_decode Hex Bytes
+    type hex_encode (in, out)  string -> string -> o = "edoxa_hex_encode".
+    type hex_decode (in, out)  string -> string -> o = "edoxa_hex_decode".
 
--- random_hex N Hex: N cryptographically random bytes encoded as 2*N hex chars
-foreign "edoxa_random_hex" random_hex (in, out) semidet : int -> string -> o.
+    -- random_hex N Hex: N cryptographically random bytes encoded as 2*N hex chars
+    type random_hex (in, out)  int -> string -> o = "edoxa_random_hex".
 
--- const_time_eq A B: succeeds if strings A and B are equal (constant-time scan)
-foreign "edoxa_const_time_eq" const_time_eq (in, in) semidet : string -> string -> o.
+    -- const_time_eq A B: succeeds if strings A and B are equal (constant-time scan)
+    type const_time_eq (in, in)  string -> string -> o = "edoxa_const_time_eq".
+}

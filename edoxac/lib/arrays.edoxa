@@ -5,13 +5,15 @@ module arrays.
 
 kind array  type -> type.
 
-foreign "edoxa_array_from_list" list_to_array (in, out) : list A -> array A -> o.
-foreign "edoxa_array_to_list"   array_to_list (in, out) : array A -> list A -> o.
--- new_array N X A: N times X
-foreign "edoxa_array_make" new_array (in, in, out) : int -> A -> array A -> o.
-foreign "edoxa_array_size" array_size : array A -> int.
--- get_array I A X, set_array I X A A2: fail if there is no element I
-foreign "edoxa_array_get" get_array (in, in, out) semidet : int -> array A -> A -> o.
-foreign "edoxa_array_set" set_array (in, in, in, out) semidet : int -> A -> array A -> array A -> o.
--- push_array X A A2: X after the last element
-foreign "edoxa_array_push" push_array (in, in, out) : A -> array A -> array A -> o.
+extern runtime {
+    type list_to_array (in, out) det  list A -> array A -> o = "edoxa_array_from_list".
+    type array_to_list (in, out) det  array A -> list A -> o = "edoxa_array_to_list".
+    -- new_array N X A: N times X
+    type new_array (in, in, out) det  int -> A -> array A -> o = "edoxa_array_make".
+    func array_size                   array A -> int           = "edoxa_array_size".
+    -- get_array I A X, set_array I X A A2: fail if there is no element I
+    type get_array (in, in, out)      int -> array A -> A -> o            = "edoxa_array_get".
+    type set_array (in, in, in, out)  int -> A -> array A -> array A -> o = "edoxa_array_set".
+    -- push_array X A A2: X after the last element
+    type push_array (in, in, out) det  A -> array A -> array A -> o = "edoxa_array_push".
+}

@@ -8,10 +8,13 @@ kind json ::= jnull | jtrue | jfalse
             | jarr (list json)
             | jobj (list (pair string json)).   -- in the order of the text
 
--- string_to_json T J: fails if T is not JSON; io_error tells where
-foreign "edoxa_json_read"   string_to_json (in, out) semidet : string -> json -> o.
-foreign "edoxa_json_write"  json_to_string (in, out) : json -> string -> o.
-foreign "edoxa_json_pretty" json_to_text (in, out) : json -> string -> o.   -- indented
+extern runtime {
+    -- string_to_json T J: fails if T is not JSON; io_error tells where
+    type string_to_json (in, out)      string -> json -> o = "edoxa_json_read".
+    type json_to_string (in, out) det  json -> string -> o = "edoxa_json_write".
+    -- json_to_text: indented
+    type json_to_text (in, out) det  json -> string -> o = "edoxa_json_pretty".
+}
 
 -- member_json Name Object V
 type member_json  string -> json -> json -> o.

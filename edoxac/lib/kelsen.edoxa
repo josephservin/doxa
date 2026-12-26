@@ -140,8 +140,10 @@ assign_atom(P, V, M, M1) :-
 type value_of_atom  P -> list (pair P real) -> real -> o.
 value_of_atom(P, [pr(Q, V0) | M], V) :- if (identical(P, Q)) then V = V0 else value_of_atom(P, M, V).
 
--- identical(A, B): the same term (nothing is bound); closed_term(A): no variables
-foreign "edoxa_std_le" std_le (in, in) semidet : A -> A -> o.
+extern runtime {
+    -- identical(A, B): the same term (nothing is bound); closed_term(A): no variables
+    type std_le (in, in)  A -> A -> o = "edoxa_std_le".
+}
 type identical    A -> A -> o.
 type closed_term  A -> o.
 identical(A, B) :- std_le(A, B), std_le(B, A).

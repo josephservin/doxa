@@ -3,9 +3,11 @@
 //   extern c "math.h" link "m" { func hypot  real -> real -> real. }
 //
 // gives a C++ file that includes math.h and defines the symbol of the
-// predicate, with the C interface of all foreign predicates:
+// predicate, twice: the first takes numbers as numbers and is what compiled code
+// calls; the second takes terms, for calls through a variable and for -g:
 //
-//   extern "C" int32_t edoxa_x_m_0(edoxaTerm **a) { ... hypot(a1, a2) ... }
+//   extern "C" int32_t edoxa_x_m_0_n(double a1, double a2, double *a3) { ... hypot(a1, a2) ... }
+//   extern "C" int32_t edoxa_x_m_0(edoxaTerm **a) { ... edoxa_x_m_0_n(...) ... }
 //
 // edoxac does not read the header: the C++ compiler, which links every program
 // anyway, checks the call and the conversions (runtime/edoxa_extern.h). #line
@@ -42,29 +44,33 @@ struct Conversion {
   std::string As;          // the class of edoxa_extern.h that converts them
   std::string CType;       // a kind of an extern block: its C type
   const TypeDef *Kind = nullptr;
+  const char *Native = "edoxaTerm *"; // as compiled code passes them
   bool owned() const { return Kind && !Kind->CFree.empty(); }
 };
 
 std::string freeClass(const TypeDef &D) { return "edoxa_free_" + D.Module + "_" + D.Name; }
 
-bool conversion(const TypeP &T0, Conversion &C) {
+Conversion conversion(const TypeP &T0) {
   TypeP T = expandType(T0);
+  Conversion C;
+  C.As = "edoxa_extern::AsTerm"; // a list, a variable, ...: the C code gets the term
   if (T->K != Type::Con || !T->Args.empty()) {
-    return false;
+    return C;
   }
   if (T->Name == "int" || T->Name == "real" || T->Name == "string") {
     C.As = std::string("edoxa_extern::") + (T->Name == "int" ? "AsInt" : T->Name == "real" ? "AsReal" : "AsString");
-    return true;
+    C.Native = T->Name == "int" ? "int64_t " : T->Name == "real" ? "double " : C.Native;
+    return C;
   }
   TypeDef *D = typeDefByName(T->Name);
   if (!D || D->CType.empty()) {
-    return false;
+    return C;
   }
   C.Kind = D;
   C.CType = D->CType;
   C.As = D->CFree.empty() ? "edoxa_extern::AsKind<" + C.CType + ">"
                           : "edoxa_extern::AsOwned<" + C.CType + ", " + freeClass(*D) + ">";
-  return true;
+  return C;
 }
 
 bool isWord(char C) { return isalnum((unsigned char)C) || C == '_'; }
@@ -134,22 +140,54 @@ bool placeholders(const std::string &Code, const std::vector<std::string> &Args,
   return true;
 }
 
-bool glue(const PredDecl &P, std::string &Out) {
+// Does the code only pass the string Arg to functions, or ask for its size() and
+// data()? Then it needs no std::string, which would copy the bytes. In C++ the
+// parameter may be anything, so that only the second counts.
+bool viewed(const std::string &Code, const std::string &Arg, bool IsC) {
+  IsC &= Code.find("std::") == std::string::npos;
+  for (size_t I = Code.find(Arg); I != std::string::npos; I = Code.find(Arg, I + 1)) {
+    size_t E = I + Arg.size();
+    if (E < Code.size() && isdigit((unsigned char)Code[E])) {
+      continue; // $1 in $12
+    }
+    if (Code.compare(E, 6, ".size(") == 0 || Code.compare(E, 6, ".data(") == 0) {
+      continue;
+    }
+    size_t B = I ? Code.find_last_not_of(" \t", I - 1) : std::string::npos, A = Code.find_first_not_of(" \t", E);
+    if (!IsC || B == std::string::npos || A == std::string::npos || (Code[B] != '(' && Code[B] != ',') ||
+        (Code[A] != ')' && Code[A] != ',')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool glue(const PredDecl &P, bool IsC, std::string &Out) {
   auto error = [&](const std::string &Msg) {
     LogErrorAt(P.File, P.Line, "extern " + P.Name + ": " + Msg);
     return false;
   };
-  auto unknown = [&](const TypeP &T) {
-    return error("an argument of type " + T->str() +
-                 " has no C type; use int, real, string or a kind with one (kind k = \"type *\".)");
-  };
   size_t N = P.IsFunc ? P.arity() - 1 : P.arity(); // the arguments of the C code
   std::string Types, Read, Outs, Params, Wrapped, Plain, ResultAs;
+  std::string Header, Pass, Places, Unify; // the parameters of f_n; how f calls it
+  bool Dollar = P.CCode.find('$') != std::string::npos;
   std::vector<std::string> Args; // what stands for them in the code
   bool Numbers = false;
   int Kept = 0;
   for (size_t I = 0; I < P.arity(); ++I) {
-    std::string X = "edoxa_x" + std::to_string(I + 1), A = "edoxa_a[" + std::to_string(I) + "]";
+    std::string X = "edoxa_x" + std::to_string(I + 1), A = "edoxa_a" + std::to_string(I + 1);
+    std::string Term = "edoxa_t[" + std::to_string(I) + "]", Comma = I ? ", " : "";
+    auto Parameter = [&](const std::string &Native, bool In) {
+      Header += Comma + Native + (In ? "" : "*") + A;
+      if (In) {
+        Pass += Comma + (Native == "int64_t " ? "edoxa_int_value(" + Term + ")"
+                         : Native == "double " ? "edoxa_float_value(" + Term + ")" : Term);
+      } else {
+        Places += "  " + Native + A + "{};\n";
+        Pass += Comma + "&" + A;
+        Unify += " && edoxa_unify(" + Term + ", edoxa_extern::term(" + A + "))";
+      }
+    };
     std::string V = "edoxa_v" + std::to_string(I + 1), W = V;
     TypeP T = expandType(P.ArgTypes[I]);
     if (I < N && (T->K == Type::Pred || T->K == Type::Func)) {
@@ -157,12 +195,10 @@ bool glue(const PredDecl &P, std::string &Out) {
       if (!P.Modes[0].Args[I].In) {
         return error("a callback must be an argument in mode in");
       }
+      Parameter("edoxaTerm *", true);
       std::string Name = "edoxa_cb_" + P.Foreign + "_" + std::to_string(I + 1), Ps, Res = "edoxa_extern::Goal";
       for (size_t J = 0; J < T->Args.size(); ++J) {
-        Conversion C;
-        if (!conversion(T->Args[J], C)) {
-          return unknown(T->Args[J]);
-        }
+        Conversion C = conversion(T->Args[J]);
         if (T->K == Type::Func && J + 1 == T->Args.size()) {
           Res = C.As;
         } else {
@@ -174,10 +210,8 @@ bool glue(const PredDecl &P, std::string &Out) {
       Args.push_back(Name + "{}");
       continue;
     }
-    Conversion C;
-    if (!conversion(T, C)) {
-      return unknown(P.ArgTypes[I]);
-    }
+    Conversion C = conversion(T);
+    Parameter(C.Native, P.Modes[0].Args[I].In);
     if (I == N) {
       ResultAs = C.As;
       break;
@@ -188,7 +222,7 @@ bool glue(const PredDecl &P, std::string &Out) {
     }
     if (!P.Modes[0].Args[I].In) {
       Read += "  edoxa_extern::Out<" + C.As + "> " + V + ";\n";
-      Outs += " && " + V + ".unify(" + A + ", edoxa_c)";
+      Outs += " && " + V + ".give(*" + A + ", edoxa_c)";
     } else if (C.owned()) {
       Frees |= mentions(P.CCode, C.Kind->CFree);
       Read += "  " + C.CType + " " + V + " = " + C.As + "::from(" + A + ", edoxa_c" + (Frees ? ", true" : "") + ");\n";
@@ -201,13 +235,17 @@ bool glue(const PredDecl &P, std::string &Out) {
     } else if (C.Kind) {
       Read += "  " + C.CType + " " + V + " = " + C.As + "::from(" + A + ", edoxa_c);\n";
     } else if (C.As == "edoxa_extern::AsInt") {
-      Read += "  int64_t " + V + " = edoxa_int_value(" + A + ");\n";
+      Read += "  int64_t " + V + " = " + A + ";\n";
       W = "edoxa_extern::Int(" + V + ", edoxa_c.fn)";
       Numbers = true;
     } else if (C.As == "edoxa_extern::AsReal") {
-      Read += "  double " + V + " = edoxa_float_value(" + A + ");\n";
+      Read += "  double " + V + " = " + A + ";\n";
       W = "edoxa_extern::Real(" + V + ")";
       Numbers = true;
+    } else if (C.As == "edoxa_extern::AsTerm") {
+      Read += "  edoxa_extern::Term " + V + "{" + A + "};\n";
+    } else if (Dollar ? viewed(P.CCode, "$" + std::to_string(I + 1), IsC) : IsC) {
+      Read += "  edoxa_extern::View " + V + "(" + A + ", edoxa_c.fn);\n";
     } else {
       Read += "  edoxa_extern::Str " + V + " = edoxa_extern::str(" + A + ", edoxa_c.fn);\n";
     }
@@ -242,14 +280,13 @@ bool glue(const PredDecl &P, std::string &Out) {
   // (call returns by value: C++ code may give a reference to its argument.)
   // The numbers go as Int and Real, which fit the parameter or complain. Where
   // C++ cannot choose with them (overloaded functions, $1 + 1) they go plain.
-  std::string F = Types + "extern \"C\" int32_t " + P.Foreign + "(edoxaTerm **edoxa_a) {\n  (void)edoxa_a;\n" +
+  std::string F = Types + "extern \"C\" int32_t " + P.Foreign + "_n(" + Header + ") {\n" +
                   "  edoxa_extern::Call edoxa_c(" + cString(P.Name) + ");\n" + Read;
   F += "  auto edoxa_call_ = [&](" + Params + ") -> auto {\n    return " + Code + ";\n  };\n";
   auto Finish = [&](const std::string &Call) {
     std::string S = "    return edoxa_extern::guard(edoxa_c.fn, [&] {\n";
     if (P.IsFunc) {
-      S += "      edoxaTerm *t = nullptr;\n      return " + ResultAs + "::to(" + Call +
-           ", edoxa_c, t) && edoxa_unify(edoxa_a[" + std::to_string(N) + "], t);\n";
+      S += "      return " + ResultAs + "::to(" + Call + ", edoxa_c, *edoxa_a" + std::to_string(N + 1) + ");\n";
     } else {
       S += "      return edoxa_extern::succeeds([&]() -> decltype(auto) { return " + Call + "; })" + Outs + ";\n";
     }
@@ -266,7 +303,8 @@ bool glue(const PredDecl &P, std::string &Out) {
   } else {
     F += Finish("edoxa_call_(" + (Lambda ? Wrapped : Plain) + ")");
   }
-  F += "}\n";
+  F += "}\nextern \"C\" int32_t " + P.Foreign + "(edoxaTerm **edoxa_t) {\n  (void)edoxa_t;\n" + Places + "  return " +
+       P.Foreign + "_n(" + Pass + ")" + Unify + ";\n}\n";
   // every line is reported as the declaration
   for (size_t I = 0, E; I < F.size(); I = E + 1) {
     E = F.find('\n', I);
@@ -326,7 +364,7 @@ bool externGlue(const Program &P, ExternGlue &Out) {
     }
     for (auto &Pd : M->Preds) {
       if (Pd->Extern >= 0) {
-        Ok &= glue(*Pd, Body);
+        Ok &= glue(*Pd, M->Externs[Pd->Extern].C, Body);
       }
     }
   }

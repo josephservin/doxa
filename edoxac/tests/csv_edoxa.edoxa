@@ -5,7 +5,9 @@
 module csv_edoxa.
 accumulate lists, dates, csv.
 
-foreign "edoxa_io_fail" csv_fail (in) failure : string -> o.
+extern runtime {
+    type csv_fail (in) failure  string -> o = "edoxa_io_fail".
+}
 
 -- csv_parse_with Delim Encoding Text Rows: as csv_rows_with
 type csv_parse_with  string -> string -> string -> list (list string) -> o.

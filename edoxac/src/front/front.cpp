@@ -6,7 +6,7 @@
 //   kind  tree  type -> type.        type  node  tree A -> A -> tree A -> tree A.
 //   type  append  list A -> list A -> list A -> o.
 //   typeabbrev  name  string.
-//   foreign "edoxa_int_add" + : int -> int -> int.
+//   extern runtime { func + int -> int -> int = "edoxa_int_add". }
 //   extern c "math.h" link "m" { func hypot  real -> real -> real. }
 //   append nil L L.
 //   append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
@@ -720,7 +720,7 @@ public:
       }
       PM.D = D;
       if (PM.Args.size() != P->ArgTypes.size()) {
-        error(Line, "foreign " + N + ": " + std::to_string(PM.Args.size()) + " modes for " +
+        error(Line, N + ": " + std::to_string(PM.Args.size()) + " modes for " +
                         std::to_string(P->ArgTypes.size()) + " arguments");
         return nullptr;
       }
@@ -942,9 +942,16 @@ public:
     M->ModeDecls.push_back(MD);
   }
 
+  bool ForeignSeen = false; // the warning is given once for a module
+
   // foreign [native] "symbol" name [(in, out, ...)] [det] : type.
   // native: the symbol takes numbers as numbers (see PredDecl::ForeignNative)
+  // The older form of an extern runtime block
   void foreignDecl(int Line) {
+    if (!ForeignSeen) {
+      ForeignSeen = true;
+      LogWarningAt(File, Line, "'foreign' is deprecated: declare the function in an extern block (reference, section 4)");
+    }
     bool Native = false;
     if (R.cur().Kind == tok_name && R.cur().Text == "native") {
       Native = true;
@@ -1027,6 +1034,16 @@ public:
   //     func length counter -> int = "$1->length()".  $1, $2, ...: the arguments
   //     type db_open (in, out) string -> db -> o = "SQLITE_OK == sqlite3_open".
   //   }
+  //   extern runtime { func + int -> int -> int = "edoxa_int_add". }
+  // names functions of the runtime, int32_t f(edoxaTerm **args), without any glue
+  static constexpr int Runtime = -1; // instead of the number of a block
+
+  // The functions of the runtime with an entry f_n that takes numbers as numbers
+  static bool nativeRuntime(const std::string &Sym) {
+    static const std::set<std::string> S = {"edoxa_str_length", "edoxa_str_sub", "edoxa_str_index",
+                                            "edoxa_str_index_from", "edoxa_str_byte"};
+    return S.count(Sym);
+  }
 
   bool strings(std::vector<std::string> &Out, const char *What) {
     for (;;) {
@@ -1074,6 +1091,11 @@ public:
     }
     R.advance();
     if (K == "kind") {
+      if (Block == Runtime) {
+        error(Line, "a kind of the runtime has no C type: declare it outside the extern block");
+        R.skipToEnd();
+        return;
+      }
       std::vector<std::string> Ns = names();
       if (Ns.size() != 1 || !R.isName("=") || R.peek(1).Kind != tok_string) {
         error(Line, "a kind in an extern block needs its C type: kind name = \"type *\".");
@@ -1130,10 +1152,17 @@ public:
       if (K == "func") {
         error(Line, "the modes of function " + Ns[0] + " are known: only predicates (type) state them");
       }
-      if (R.isName("det") || R.isName("semidet")) {
-        parseDet(R.cur().Text, D);
-        R.advance();
+    }
+    // the determinism, unless it is a kind of that name: type p det -> o
+    Det Given;
+    if (R.cur().Kind == tok_name && parseDet(R.cur().Text, Given) && !(R.peek(1).Kind == tok_name && R.peek(1).Text == "->")) {
+      if (K == "func") {
+        error(Line, "the determinism of function " + Ns[0] + " is known: only predicates (type) state it");
+      } else if (Block != Runtime && Given != Det::Det && Given != Det::Semidet) {
+        error(Line, "C code gives at most one solution: " + Ns[0] + " is det or semidet");
       }
+      D = Given;
+      R.advance();
     }
     TermP TT = rest();
     if (!TT || !end()) {
@@ -1159,12 +1188,26 @@ public:
         }
         // a pointer may be NULL, which is failure
         const TypeP &Res = Ty->Args.back();
-        D = Res->K == Type::Con && (Res->Name == "int" || Res->Name == "real") ? Det::Det : Det::Semidet;
+        D = Block == Runtime || (Res->K == Type::Con && (Res->Name == "int" || Res->Name == "real")) ? Det::Det
+                                                                                                    : Det::Semidet;
+      }
+      if (Block == Runtime) {
+        std::string Sym = HasCode ? Code : N;
+        if (Sym.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) {
+          error(Line, "extern runtime: " + N + " needs the name of a function of the runtime, not '" + Sym + "'");
+          return;
+        }
+        PredDecl *P = addPred(N, Ty, Line, Sym, Modes, D, Ty->K == Type::Pred);
+        if (P) {
+          P->ForeignNative = nativeRuntime(Sym);
+        }
+        continue;
       }
       std::string Sym = "edoxa_x_" + M->Name + "_" + std::to_string(M->Preds.size());
       PredDecl *P = addPred(N, Ty, Line, Sym, Modes, D, Ty->K == Type::Pred);
       if (P) {
         P->Extern = Block;
+        P->ForeignNative = true;
         P->CCode = HasCode ? Code : N;
         P->Frees = Frees;
         P->Frees.resize(P->arity());
@@ -1175,6 +1218,11 @@ public:
   void externBlock(int Line) {
     Module::ExternBlock B;
     B.Line = Line;
+    if (R.isName("runtime")) {
+      R.advance();
+      externItems(Runtime, Line);
+      return;
+    }
     B.C = R.cur().Text == "c";
     R.advance();
     bool Ok = strings(B.Headers, "a header");
@@ -1191,10 +1239,15 @@ public:
       R.skipToEnd();
       return;
     }
-    R.advance();
     M->Externs.push_back(B);
+    externItems((int)M->Externs.size() - 1, Line);
+  }
+
+  // { item ... }
+  void externItems(int Block, int Line) {
+    R.advance();
     while (!R.isPunct("}") && !R.atEnd()) {
-      externItem((int)M->Externs.size() - 1);
+      externItem(Block);
     }
     if (R.atEnd()) {
       error(Line, "the extern block that begins here has no '}'");
@@ -2364,8 +2417,9 @@ public:
         foreignDecl(Line);
         return;
       }
-      if (K == "extern" && (R.peek(1).Text == "c" || R.peek(1).Text == "cpp") && R.peek(1).Kind == tok_name &&
-          R.peek(2).Kind == tok_string) {
+      if (K == "extern" && R.peek(1).Kind == tok_name &&
+          (((R.peek(1).Text == "c" || R.peek(1).Text == "cpp") && R.peek(2).Kind == tok_string) ||
+           (R.peek(1).Text == "runtime" && R.peek(2).Kind == tok_punct && R.peek(2).Text == "{"))) {
         R.advance();
         externBlock(Line);
         return;
@@ -2511,7 +2565,7 @@ public:
       return;
     }
     if (!Cands[0]->Foreign.empty()) {
-      error(PC.Line, Head->Name + " is a foreign predicate and cannot have clauses");
+      error(PC.Line, Head->Name + " is implemented in C and cannot have clauses");
       return;
     }
     auto C = std::make_unique<Clause>();

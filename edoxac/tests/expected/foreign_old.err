@@ -1,0 +1,5 @@
+foreign_old.edoxa:4: warning: 'foreign' is deprecated: declare the function in an extern block (reference, section 4)
+foreign_old.edoxa:7: error: extern runtime: bad needs the name of a function of the runtime, not 'a + b'
+foreign_old.edoxa:8: error: a kind of the runtime has no C type: declare it outside the extern block
+foreign_old.edoxa:9: error: the determinism of function twice is known: only predicates (type) state it
+foreign_old.edoxa:12: error: C code gives at most one solution: many is det or semidet

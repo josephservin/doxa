@@ -1268,6 +1268,7 @@ repl_is_decl(Line) :-
     ; starts_with("func ", T)
     ; starts_with("mode ", T)
     ; starts_with("foreign ", T)
+    ; starts_with("extern ", T)
     ; starts_with("agent ", T)
     ; starts_with("template ", T)
     ; starts_with("system ", T)

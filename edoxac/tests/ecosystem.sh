@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ecosystem library smoke tests: regex, crypto, zlib (C FFI), sqlite (C FFI), edoxa fmt, edoxa doc.
+# Ecosystem library smoke tests: regex, crypto, zlib and sqlite (extern blocks), edoxa fmt, edoxa doc.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 EDOXAC="$ROOT/build/edoxac"
@@ -19,12 +19,12 @@ echo "ok    regex"
 diff -u "$ROOT/tests/expected/crypto_test.out" "$TMP/crypto.out"
 echo "ok    crypto"
 
-# 3. zlib (via C FFI)
-"$EDOXAC" --link "$ROOT/lib/zlib_ext.c" -lz "$ROOT/tests/zlib_test.edoxa" -o "$TMP/zlib_t"
+# 3. zlib (extern block)
+"$EDOXAC" "$ROOT/tests/zlib_test.edoxa" -o "$TMP/zlib_t"
 "$TMP/zlib_t"
 
-# 4. sqlite (via C FFI)
-"$EDOXAC" --link "$ROOT/lib/sqlite_ext.c" -lsqlite3 "$ROOT/tests/sqlite_test.edoxa" -o "$TMP/sqlite_t"
+# 4. sqlite (extern block)
+"$EDOXAC" "$ROOT/tests/sqlite_test.edoxa" -o "$TMP/sqlite_t"
 "$TMP/sqlite_t"
 
 # 5. edoxa fmt & doc

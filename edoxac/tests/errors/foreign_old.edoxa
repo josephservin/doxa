@@ -1,0 +1,14 @@
+-- the older form of extern runtime (one warning for a module), and mistakes in
+-- the new one
+module foreign_old.
+foreign "edoxa_int_add" plus : int -> int -> int.
+foreign "edoxa_str_to_int" number (in, out) semidet : string -> int -> o.
+extern runtime {
+    func bad       int -> int = "a + b".
+    kind k = "int".
+    func twice det int -> int = "edoxa_int_neg".
+}
+extern c "math.h" {
+    type many nondet int -> o = "0 == ".
+}
+main :- X is plus 1 2, print X.

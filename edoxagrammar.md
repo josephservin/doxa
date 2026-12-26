@@ -116,7 +116,7 @@ item        ::= 'module' name '.'
             |   'type' const { ',' const } typeexpr '.'
             |   'func' const { ',' const } typeexpr '.'
             |   'typeabbrev' name { tyvar } typeexpr '.'
-            |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'
+            |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'      (* deprecated *)
             |   'mode' name '(' modes ')' det '.'
             |   externblock
             |   agentblock
@@ -132,9 +132,10 @@ alt         ::= const { typeatom }
 externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
                 { 'link' string { ',' string } | 'source' string { ',' string } }
                 '{' { externitem } '}' [ '.' ]
+            |   'extern' 'runtime' '{' { externitem } '}' [ '.' ]
 externitem  ::= 'kind' name '=' string [ 'free' string ] '.'
             |   'func' const { ',' const } typeexpr [ '=' string ] '.'
-            |   'type' const { ',' const } [ '(' xmodes ')' [ 'det' | 'semidet' ] ] typeexpr [ '=' string ] '.'
+            |   'type' const { ',' const } [ '(' xmodes ')' ] [ det ] typeexpr [ '=' string ] '.'
 xmodes      ::= ( mode | 'free' ) { ',' ( mode | 'free' ) }
 
 modes       ::= mode { ',' mode }
@@ -145,9 +146,9 @@ det         ::= 'det' | 'semidet' | 'multi' | 'nondet' | 'cc_multi' | 'cc_nondet
 **Modes and determinism are inferred.** For predicates written in Edoxa, the
 compiler infers the modes (which arguments are inputs and which outputs) and
 the determinism (how many solutions a call can have) from the clauses. A
-foreign predicate is implemented in C, so the compiler cannot see its code,
-and the declaration has to state them. For example, `foreign "edoxa_str_to_int"
-string_to_int (in, out) semidet : string -> int -> o.` (in `builtin.edoxa`) says
+predicate of an `extern` block is implemented in C, so the compiler cannot see its
+code, and the declaration has to state them. For example, `type string_to_int (in, out)
+string -> int -> o = "edoxa_str_to_int".` (in `extern runtime` of `builtin.edoxa`) says
 that the first argument is an input, the second an output, and that a call has
 at most one solution.
 
@@ -168,7 +169,7 @@ before (see the reference, §13.2).
 | `type C T1 -> ... -> K.` | Declares a data constructor of kind `K` | `type node tree A -> A -> tree A -> tree A.` |
 | `func F T1 -> ... -> Tn.` | Declares an evaluated function defined by equations | `func square int -> int.` |
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
-| `foreign "symbol" F : T.` | Binds an external C/LLVM runtime primitive | `foreign "edoxa_int_add" + : int -> int -> int.` |
+| `extern runtime { ... }` | Names functions of the runtime | `extern runtime { func + int -> int -> int = "edoxa_int_add". }` |
 | `extern c "header.h" link "lib" { ... }` | Calls C or C++ functions without a wrapper (reference, §4) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
 | `mode P (M1, ..., Mn) D.` | States a mode and its determinism, checked by the compiler | `mode lookup (in, out) semidet.` |
 
@@ -268,7 +269,7 @@ list        ::= '[' ']'
 2. **Lambda Abstraction (`\`):**
    `X\ Body` denotes anonymous abstraction $\lambda X.\,\text{Body}$. The scope of `\` extends as far to the right as syntactically permitted. If `Body` is of type `o`, it is an anonymous predicate; if `Body` is a value, it is an anonymous function.
 3. **Eager Function Evaluation:**
-   Calls to functions declared with `func` or runtime `foreign` expressions evaluate eagerly inside terms:
+   Calls to functions declared with `func` or in an `extern` block evaluate eagerly inside terms:
    ```prolog
    X is square(3) + 1.
    ```
@@ -914,6 +915,6 @@ defendant) has been achieved. Larger programs: `atkinson/diet.edoxa`,
 
 | | Added by Edoxa |
 |---|---|
-| To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `after` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `foreign` primitives |
+| To λProlog | the process goals `!` `?` `nu` `\|` `+` `spawn` `bang` `tau` `after` `stop`; typed channels; agent blocks with goal formulas and intentions (BDI); `not`, if-then-else, `forall`, `once`; functions by equations (`func`); the standard notation `f(a, b)`; DCG rules; kinds with constructors (`::=`); `extern` blocks for C and C++ |
 | To the π-calculus | typed values and pattern-matching input; logic variables and backtracking within a process; predicates as process definitions; timeouts, buffered channels, watching and cancelling processes; agents |
 | Not included | a search for the solutions of equations outside the pattern fragment (an unbound function applied to anything but distinct `pi` constants): they wait until something else decides them; the cut (`!` is output; use `once` or if-then-else) |

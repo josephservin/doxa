@@ -1,7 +1,17 @@
--- zlib: compression and decompression via system libz.
--- Compile with: edoxac --link edoxac/lib/zlib_ext.c -lz your_program.edoxa
+-- zlib: compression and decompression via the system's libz, which is linked by
+-- itself when a program uses this module.
 module zlib.
 
-foreign "edoxa_zlib_version"    zlib_version    (out) semidet : string -> o.
-foreign "edoxa_zlib_compress"   zlib_compress   (in, out) semidet : string -> string -> o.
-foreign "edoxa_zlib_decompress" zlib_decompress (in, out) semidet : string -> string -> o.
+extern cpp "zlib_ext.h" link "z" {
+    func zlib_version_text  string            = "zlibVersion".
+    func zlib_pack          string -> string  = "edoxa_zlib::pack($1.data(), $1.size())".
+    func zlib_unpack        string -> string  = "edoxa_zlib::unpack($1.data(), $1.size())".
+}
+
+type zlib_version  string -> o.
+zlib_version(V) :- V is zlib_version_text.
+
+-- zlib_compress Text Data, zlib_decompress Data Text: fails if Data is damaged
+type zlib_compress, zlib_decompress  string -> string -> o.
+zlib_compress(T, D) :- D is zlib_pack(T).
+zlib_decompress(D, T) :- T is zlib_unpack(D).

@@ -12,11 +12,13 @@ accumulate lists, processes.
 -- response Status Headers Body: the names of the headers are in lower case
 kind response ::= response int (list (pair string string)) string.
 
--- http_exchange Method Url Headers Body Ca Redirects Status RHeaders RBody
-foreign "edoxa_http" http_exchange (in, in, in, in, in, in, out, out, out) semidet :
-    string -> string -> list (pair string string) -> string -> string -> int ->
-    int -> list (pair string string) -> string -> o.
-foreign "edoxa_io_fail" io_fail (in) failure : string -> o.
+extern runtime {
+    -- http_exchange Method Url Headers Body Ca Redirects Status RHeaders RBody
+    type http_exchange (in, in, in, in, in, in, out, out, out)
+        string -> string -> list (pair string string) -> string -> string -> int ->
+        int -> list (pair string string) -> string -> o = "edoxa_http".
+    type io_fail (in) failure  string -> o = "edoxa_io_fail".
+}
 
 -- http_get Url R: GET; any status (404 too) is a response
 type http_get  string -> response -> o.

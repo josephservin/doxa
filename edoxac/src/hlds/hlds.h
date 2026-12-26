@@ -193,8 +193,9 @@ struct PredDecl {
   std::vector<std::unique_ptr<Clause>> Clauses;
   bool Exported = false;
   std::string Foreign;   // runtime symbol of a built-in
-  // The symbol takes the numbers of its type as numbers, not as terms:
-  //   int32_t f(in..., out...)  an int in is int64_t, a real double, any
+  // There is also a function Foreign_n, which takes the numbers as numbers, not
+  // as terms (every extern block has it, and some functions of the runtime):
+  //   int32_t f_n(in..., out...)  an int in is int64_t, a real double, any
   //   other edoxaTerm *; an out is a pointer to one of them. 1 = success.
   bool ForeignNative = false;
   int Extern = -1;      // declared in this extern block of its module

@@ -16,7 +16,7 @@ const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
 
 const KEYWORDS = [
-  'module', 'accumulate', 'kind', 'type', 'func', 'mode', 'foreign',
+  'module', 'accumulate', 'kind', 'type', 'func', 'mode', 'foreign', 'extern',
   'agent', 'template', 'system', 'model', 'norm', 'precedence', 'desire',
   'believe', 'unknown', 'action', 'goal', 'value', 'prefer', 'intend',
   'if', 'then', 'else', 'once', 'not', 'pi', 'sigma', 'spawn', 'bang', 'nu',

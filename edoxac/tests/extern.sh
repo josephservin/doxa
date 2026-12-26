@@ -29,7 +29,7 @@ wrong() { # name line text
   fi
 }
 # Every program, and the mistakes in three groups, at the same time; a log for each
-for n in c cpp sqlite more owned used sqlite_free; do
+for n in c cpp sqlite more owned used sqlite_free terms; do
   {
     run $n
     run $n -g
@@ -55,7 +55,7 @@ done
 } > "$OUT/errors1.log" 2>&1 &
 {
   wrong missing 4 "no_such_function"
-  wrong list_arg 4 "has no C type"
+  wrong list_arg 4 "labs"
   wrong no_ctype 4 "needs its C type"
   wrong variadic 4 "\.\.\.\|variadic"
   wrong callback_type 6 "declared string in Edoxa"

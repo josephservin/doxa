@@ -5,13 +5,15 @@ module dates.
 kind date      ::= date int int int.                  -- year, month, day
 kind datetime  ::= datetime date int int int.         -- date, hour, minute, second
 
-foreign "edoxa_time_now" now (out) : int -> o.
--- stopwatch T: microseconds from some fixed moment; only for differences
-foreign "edoxa_time_clock" stopwatch (out) : int -> o.
--- local_offset T M: at the time T, local time is M minutes ahead of UTC
-foreign "edoxa_time_offset"    local_offset (in, out) : int -> int -> o.
-foreign "edoxa_days_from_date" days_of (in, in, in, out) semidet : int -> int -> int -> int -> o.
-foreign "edoxa_date_from_days" of_days (in, out, out, out) : int -> int -> int -> int -> o.
+extern runtime {
+    type now (out) det  int -> o = "edoxa_time_now".
+    -- stopwatch T: microseconds from some fixed moment; only for differences
+    type stopwatch (out) det  int -> o = "edoxa_time_clock".
+    -- local_offset T M: at the time T, local time is M minutes ahead of UTC
+    type local_offset (in, out) det     int -> int -> o               = "edoxa_time_offset".
+    type days_of (in, in, in, out)      int -> int -> int -> int -> o = "edoxa_days_from_date".
+    type of_days (in, out, out, out) det  int -> int -> int -> int -> o = "edoxa_date_from_days".
+}
 
 -- date_to_days D N: N days since 1970-01-01; fails if there is no such date
 type date_to_days  date -> int -> o.

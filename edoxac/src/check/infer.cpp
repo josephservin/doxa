@@ -1515,7 +1515,7 @@ public:
           continue;
         }
         if (!P->Foreign.empty()) {
-          LogErrorAt(M->File, MD.Line, "mode " + Id + ": a foreign predicate states its modes in its foreign declaration");
+          LogErrorAt(M->File, MD.Line, "mode " + Id + ": a predicate implemented in C states its modes where it is declared");
           continue;
         }
         // All 8 Det values are now checked: det, semidet, multi, nondet,

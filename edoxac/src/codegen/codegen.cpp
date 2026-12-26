@@ -2902,7 +2902,7 @@ public:
     return false;
   }
 
-  // A foreign native predicate (PredDecl::ForeignNative) gets native entries
+  // A predicate of C that takes numbers (PredDecl::ForeignNative) gets native entries
   // that call its symbol with the suffix _n:
   //   int32_t f_n(in..., out *...)
   // where a number is a machine number and every other value a term. $n
@@ -2975,7 +2975,7 @@ public:
     Native N;
     std::vector<llvm::Type *> Cs;
     for (size_t I = 0; I < P.arity(); ++I) {
-      char K = numKind(P.ArgTypes[I]);
+      char K = numKind(expandType(P.ArgTypes[I])); // as the glue of extern blocks does
       N.Kind.push_back(K ? K : 'T');
       N.In.push_back(PM.Args[I].In ? K : 0);
       N.Out.push_back(!PM.Args[I].In);

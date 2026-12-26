@@ -6,17 +6,19 @@
 module csv.
 accumulate lists, arrays.
 
--- csv_rows_with Delim Encoding Text Rows: Delim is one byte ("," ";" "\t" ...),
--- Encoding is "utf8", "latin1" or "cp1252" (Windows-1252); the fields are UTF-8.
--- Fails if a quoted field is not closed; io_error says on which line.
-foreign "edoxa_csv_read" csv_rows_with (in, in, in, out) semidet : string -> string -> string -> list (list string) -> o.
--- rows_to_csv_with Delim Rows: the text; a field is quoted when it must be
-foreign "edoxa_csv_write" rows_to_csv_with : string -> list (list string) -> string.
+extern runtime {
+    -- csv_rows_with Delim Encoding Text Rows: Delim is one byte ("," ";" "\t" ...),
+    -- Encoding is "utf8", "latin1" or "cp1252" (Windows-1252); the fields are UTF-8.
+    -- Fails if a quoted field is not closed; io_error says on which line.
+    type csv_rows_with (in, in, in, out)  string -> string -> string -> list (list string) -> o = "edoxa_csv_read".
+    -- rows_to_csv_with Delim Rows: the text; a field is quoted when it must be
+    func rows_to_csv_with  string -> list (list string) -> string = "edoxa_csv_write".
 
--- csv_table_with Delim Encoding Text Table: the same rows as an array of
--- arrays (module arrays): for large files, since it takes far less memory and
--- far less of the collector's time than lists
-foreign "edoxa_csv_table" csv_table_with (in, in, in, out) semidet : string -> string -> string -> array (array string) -> o.
+    -- csv_table_with Delim Encoding Text Table: the same rows as an array of
+    -- arrays (module arrays): for large files, since it takes far less memory and
+    -- far less of the collector's time than lists
+    type csv_table_with (in, in, in, out)  string -> string -> string -> array (array string) -> o = "edoxa_csv_table".
+}
 
 -- csv_rows Text Rows: commas, UTF-8
 type csv_rows  string -> list (list string) -> o.

@@ -159,7 +159,7 @@ controls.
 - functions (`func`) are defined by equations and evaluated eagerly.
 
 λProlog and Mercury require mode and determinism declarations. Edoxa infers both
-(§5.4). Only `foreign` primitives declare them.
+(§5.4). Only functions of C (`extern` blocks) declare them.
 
 **Abstractions.** `X\ t` is λX.t. Abstractions are values: they are passed
 to and called by higher-order predicates. Abstractions over terms are also
@@ -723,7 +723,7 @@ body, is compiled for both of its uses:
   calls `$dst` with the address of a local slot. A loop of 5 million elements:
   382 to 159 ms, 512 to 256 MB; the CSV reader in Edoxa (`edoxac/tests/csv_edoxa.edoxa`): 150 to 125 ms for
   plain fields, 145 to 85 ms for mixed ones.
-- *Inline string primitives.* `byte_at` and `size` are `foreign native`, and
+- *Inline string primitives.* `byte_at` and `size` take machine numbers, and
   their wrapper calls, instead of the runtime function, a function of the
   module that LLVM inlines: it follows bound variables, takes a string cell
   (its tag, its length in `arity`, its bytes at offset 8, a slice included)
@@ -1134,7 +1134,7 @@ The steps, in the order they were made, with what each gave when it was made:
 
 | Step | Where | Effect |
 |---|---|---|
-| `foreign native`: primitives called with machine numbers | §5.5, reference §4 | a `byte_at` loop 78 to 2.4 ns a byte |
+| Native entries: primitives called with machine numbers | §5.5, reference §4 | a `byte_at` loop 78 to 2.4 ns a byte |
 | No backtracking state for conditions that bind nothing | §5.5 | the CSV reader 430–700 to 130–390 ms |
 | `csv_table`: rows as arrays of strings | `csv` | 195 to 142 MB live |
 | Slices that share the bytes of their string | §6 | 142 to 118 MB |
@@ -1176,7 +1176,7 @@ libraries).
 
 | Module | Lines | Contents |
 |---|---|---|
-| `builtin` | 151 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `foreign`) |
+| `builtin` | 151 | basic types, arithmetic, strings, I/O, `solutions`/`findall`, channels and processes (mostly `extern runtime`) |
 | `lists` | 85 | list predicates, higher-order `map`/`filter`/`foldl`, `phrase` |
 | `processes` | 51 | handles and outcomes, time limits, supervision, buffered channels |
 | `net` | 40 | TCP connections, typed terms between programs |
