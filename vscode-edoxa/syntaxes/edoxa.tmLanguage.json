@@ -278,7 +278,7 @@
                 },
                 {
                   "name": "storage.modifier.mode.edoxa",
-                  "match": "(?<![A-Za-z0-9_'])(?:semidet|det|out|in)(?![A-Za-z0-9_'])"
+                  "match": "(?<![A-Za-z0-9_'])(?:semidet|free|det|out|in)(?![A-Za-z0-9_'])"
                 },
                 {
                   "name": "keyword.operator.definition.edoxa",

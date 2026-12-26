@@ -1043,17 +1043,18 @@ public:
     }
   }
 
-  // (in, out, ...)
-  bool externModes(std::vector<Mode> &Modes) {
+  // (in, out, free, ...)   free: an input that the C code frees
+  bool externModes(std::vector<Mode> &Modes, std::vector<bool> &Frees) {
     R.advance();
     while (!R.isPunct(")")) {
-      if (!R.isName("in") && !R.isName("out")) {
-        error(R.cur().Line, "expected in or out, found '" + R.cur().Text + "'");
+      if (!R.isName("in") && !R.isName("out") && !R.isName("free")) {
+        error(R.cur().Line, "expected in, out or free, found '" + R.cur().Text + "'");
         return false;
       }
       Mode Md;
-      Md.In = R.isName("in");
+      Md.In = !R.isName("out");
       Modes.push_back(Md);
+      Frees.push_back(R.isName("free"));
       R.advance();
       if (R.isPunct(",")) {
         R.advance();
@@ -1072,13 +1073,21 @@ public:
       return;
     }
     R.advance();
-    bool HasCode = R.takeDefinition(Code);
     if (K == "kind") {
       std::vector<std::string> Ns = names();
-      if (!HasCode || Ns.size() != 1) {
+      if (Ns.size() != 1 || !R.isName("=") || R.peek(1).Kind != tok_string) {
         error(Line, "a kind in an extern block needs its C type: kind name = \"type *\".");
         R.skipToEnd();
         return;
+      }
+      R.advance();
+      Code = R.cur().Text;
+      R.advance();
+      std::string Free;
+      if (R.isName("free") && R.peek(1).Kind == tok_string) {
+        R.advance();
+        Free = R.cur().Text;
+        R.advance();
       }
       if (!end()) {
         return;
@@ -1093,11 +1102,13 @@ public:
       T->K = TypeDef::Abstract;
       T->Exported = true;
       T->CType = Code;
+      T->CFree = Free;
       T->File = File;
       T->Line = Line;
       M->Types.push_back(std::move(T));
       return;
     }
+    bool HasCode = R.takeDefinition(Code);
     std::vector<std::string> Ns = names();
     if (Ns.empty()) {
       R.skipToEnd();
@@ -1107,11 +1118,12 @@ public:
       error(Line, "C code can be given for one name at a time");
     }
     std::vector<Mode> Modes;
+    std::vector<bool> Frees;
     Det D = Det::Semidet;
-    bool HasModes = R.isPunct("(") && R.peek(1).Kind == tok_name && (R.peek(1).Text == "in" || R.peek(1).Text == "out") &&
+    bool HasModes = R.isPunct("(") && R.peek(1).Kind == tok_name && (R.peek(1).Text == "in" || R.peek(1).Text == "out" || R.peek(1).Text == "free") &&
                     R.peek(2).Kind == tok_punct && (R.peek(2).Text == "," || R.peek(2).Text == ")");
     if (HasModes) {
-      if (!externModes(Modes)) {
+      if (!externModes(Modes, Frees)) {
         R.skipToEnd();
         return;
       }
@@ -1154,6 +1166,8 @@ public:
       if (P) {
         P->Extern = Block;
         P->CCode = HasCode ? Code : N;
+        P->Frees = Frees;
+        P->Frees.resize(P->arity());
       }
     }
   }

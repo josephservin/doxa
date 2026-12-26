@@ -1,0 +1,8 @@
+-- a callback with another type of argument
+module callback_type.
+extern c "../more.h" {
+    -- in C: void (*f)(int)
+    -- a predicate of a string
+    type each int -> (string -> o) -> o.
+}
+main :- true.

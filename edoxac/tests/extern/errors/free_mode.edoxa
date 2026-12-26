@@ -1,0 +1,7 @@
+-- the mode free without a function that frees
+module free_mode.
+extern c "../more.h" {
+    kind node = "node *".
+    type gone (free) node -> o = "node_free".
+}
+main :- true.

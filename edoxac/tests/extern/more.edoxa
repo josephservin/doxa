@@ -1,0 +1,55 @@
+-- Structures by value, functions with '...', and callbacks
+module more.
+accumulate lists.
+
+extern c "more.h" {
+    kind point = "point".
+    kind big = "big".
+    func point            real -> real -> int -> point  = "point{$1, $2, 'p', $3}".
+    func px               point -> real  = "$1.x".
+    func py               point -> real  = "$1.y".
+    func point_add        point -> point -> point.
+    type half (in, out)   point -> point -> o  = "0 == point_half(&$1, $2)".
+    func big_fill         int -> big.
+    type next (in, out)   big -> big -> o  = "0 != big_next(&$1, $2)".
+    func at               big -> int -> int  = "$1.v[(int)$2]".
+
+    type c_print          string -> int -> real -> string -> o  = "(void)printf($1, ...)".
+    type c_print          string -> int -> o                    = "(void)printf($1, ...)".
+    type both             int -> int -> o  = "(void)printf(\"$1 ... %lld %lld\\n\", ...)".
+
+    func visit            (int -> string -> int -> o) -> int  = "visit($1, nullptr)".
+    type each             int -> (int -> o) -> o.
+    func count            int -> (int -> o) -> int.
+    func integral         (real -> real) -> real -> real -> real.
+    func sorted           int -> int -> int -> (int -> int -> int) -> int
+        = "sort3($1, $2, $3, [](const void *x, const void *y) -> int { return $4(*(const int *)x, *(const int *)y); })".
+    type keep             (int -> o) -> o.
+    type call_kept        o.
+}
+
+func square real -> real.
+square X = X * X.
+
+type show point -> o.
+show P :- printf "(%g, %g)\n" [r(px P), r(py P)].
+
+type down int -> int -> int -> o.
+down X Y R :- R is Y - X.
+
+main :-
+    P = point 1.0 2.0 3, Q = point_add P (point 0.5 0.5 4), show Q,
+    half Q H, show H,
+    ( P = P, not (P = point 1.0 2.0 3) -> print "equal to itself only" ; print "wrong" ), nl,
+    next (big_fill 10) B, printf "%d %d\n" [i(at B 0), i(at B 4)],
+    c_print "%lld %.2f %s\n" 42 1.5 "text", c_print "%lld\n" 7, both 1 2,
+    print (visit (k\ name\ r\ printf "%d %s\n" [i(k), s(name)], (name = "bob" -> r = 9 ; r = 0))), nl,
+    each 3 (x\ print x), nl,
+    print (count 10 (x\ 0 is x mod 3)), nl,
+    printf "%.3f %.3f\n" [r(integral square 0.0 3.0), r(integral (x\ x + 1.0) 0.0 1.0)],
+    print (sorted 2 3 1 (x\ y\ y - x)), nl,
+    -- nested: a callback that calls C with a callback
+    each 2 (x\ each 2 (y\ sigma Z\ (Z is x * 10 + y, print Z, print " "))), nl,
+    print (count 200 (x\ sigma L\ sigma M\ (map (a\ b\ b is a + x) [1, 2, 3] L, member M L, 0 is M mod 50))), nl,
+    keep (x\ print x),
+    call_kept.

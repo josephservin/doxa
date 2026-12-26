@@ -168,7 +168,7 @@ const grammar = {
                   match: `${BEFORE}(type|func)\\s+(${NAMES})`,
                   captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'])
                 },
-                { name: 'storage.modifier.mode.edoxa', match: words('in out det semidet'.split(' ')) },
+                { name: 'storage.modifier.mode.edoxa', match: words('in out free det semidet'.split(' ')) },
                 { name: 'keyword.operator.definition.edoxa', match: '=' },
                 ...inc('type-expression', 'punctuation')
               ]

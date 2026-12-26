@@ -13,6 +13,7 @@
 #include <limits>
 #include <new>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -21,6 +22,18 @@ namespace edoxa_extern {
 [[noreturn]] inline void fail(const char *fn, const std::string &why) {
   edoxa_extern_error((std::string(fn) + ": " + why).c_str());
 }
+
+// The call in progress: its name, for errors, and the pointers it works with
+struct Call {
+  const char *fn;
+  int32_t n = 0;
+  edoxaTerm *kept[16]; // the compiler allows no more
+  explicit Call(const char *fn) : fn(fn) {}
+  Call(const Call &) = delete;
+  void keep(edoxaTerm *t) { kept[n++] = t; }
+  // until here the collector sees them on the stack
+  ~Call() { __asm__ volatile("" : : "r"(kept) : "memory"); }
+};
 
 template <class U>
 constexpr bool IsInt = (std::is_integral_v<U> || std::is_enum_v<U>)&&!std::is_reference_v<U>;
@@ -56,6 +69,9 @@ struct Int {
   }
 };
 
+inline long long vararg(const Int &x) { return x.v; }
+inline long long vararg(int64_t x) { return x; }
+
 struct Real {
   double v;
   explicit Real(double v) : v(v) {}
@@ -78,6 +94,11 @@ struct Str : std::string {
   }
 };
 
+inline double vararg(const Real &x) { return x.v; }
+inline double vararg(double x) { return x; }
+inline const char *vararg(const Str &x) { return x; }
+template <class T> T *vararg(T *x) { return x; }
+
 inline Str str(edoxaTerm *t, const char *fn) {
   size_t n = 0;
   const char *p = edoxa_string_value(t, &n);
@@ -90,15 +111,17 @@ inline Str str(edoxaTerm *t, const char *fn) {
 // ---- results ---------------------------------------------------------------
 
 struct AsInt {
-  template <class R> static bool to(R &&r, const char *fn, edoxaTerm *&t) {
+  static constexpr size_t Size = 16;
+  static Int from(edoxaTerm *t, const Call &c) { return Int(edoxa_int_value(t), c.fn); }
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
     using U = std::remove_cv_t<std::remove_reference_t<R>>;
     static_assert(IsInt<U>, "declared int in Edoxa, but the C code gives no integer");
     if constexpr (std::is_enum_v<U>) {
-      return to(static_cast<std::underlying_type_t<U>>(r), fn, t);
+      return to(static_cast<std::underlying_type_t<U>>(r), c, t);
     } else {
       if constexpr (std::is_unsigned_v<U> && sizeof(U) >= 8) {
         if (r > (U)std::numeric_limits<int64_t>::max()) {
-          fail(fn, "the result does not fit an int");
+          fail(c.fn, "the result does not fit an int");
         }
       }
       t = edoxa_int(static_cast<int64_t>(r));
@@ -108,7 +131,9 @@ struct AsInt {
 };
 
 struct AsReal {
-  template <class R> static bool to(R &&r, const char *, edoxaTerm *&t) {
+  static constexpr size_t Size = 16;
+  static double from(edoxaTerm *t, const Call &) { return edoxa_float_value(t); }
+  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
     static_assert(std::is_floating_point_v<std::remove_cv_t<std::remove_reference_t<R>>>,
                   "declared real in Edoxa, but the C code gives no float or double");
     t = edoxa_float(static_cast<double>(r));
@@ -118,7 +143,9 @@ struct AsReal {
 
 // char * (the bytes are copied; NULL is failure) or std::string
 struct AsString {
-  template <class R> static bool to(R &&r, const char *, edoxaTerm *&t) {
+  static constexpr size_t Size = 16;
+  static Str from(edoxaTerm *t, const Call &c) { return str(t, c.fn); }
+  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
     using U = std::decay_t<R>;
     if constexpr (std::is_pointer_v<U>) {
       using C = std::remove_cv_t<std::remove_pointer_t<U>>;
@@ -139,10 +166,25 @@ struct AsString {
   }
 };
 
+// A value of a C type of its own, struct or not (see edoxa_value)
+template <class T> struct AsValue {
+  static_assert(std::is_trivially_copyable_v<T>,
+                "a kind whose values are copied must be a plain struct: use a pointer to the class instead");
+  static_assert(alignof(T) <= 16, "the C type of a kind needs an alignment of more than 16 bytes");
+  static constexpr size_t Size = sizeof(T);
+  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
+    static_assert(std::is_convertible_v<R, T>, "the C code gives another type than that of the kind");
+    T v = std::forward<R>(r);
+    t = edoxa_value(&v, sizeof v);
+    return true;
+  }
+  static T from(edoxaTerm *t, const Call &) { return *static_cast<const T *>(edoxa_value_bytes(t)); }
+};
+
 // kind k = "T *".  NULL is failure
-template <class P> struct AsHandle {
-  static_assert(std::is_pointer_v<P>, "the C type of a kind in an extern block must be a pointer");
-  template <class R> static bool to(R &&r, const char *, edoxaTerm *&t) {
+template <class P> struct AsPointer {
+  static constexpr size_t Size = 16;
+  template <class R> static bool to(R &&r, const Call &, edoxaTerm *&t) {
     static_assert(std::is_convertible_v<R, P>, "the C code gives another type than that of the kind");
     P p = std::forward<R>(r);
     if (!p) {
@@ -151,39 +193,180 @@ template <class P> struct AsHandle {
     t = edoxa_int(static_cast<int64_t>(reinterpret_cast<uintptr_t>(p)));
     return true;
   }
+  static P from(edoxaTerm *t, const Call &) {
+    return reinterpret_cast<P>(static_cast<uintptr_t>(edoxa_int_value(t)));
+  }
 };
 
-template <class P> P handle(edoxaTerm *t) {
-  return reinterpret_cast<P>(static_cast<uintptr_t>(edoxa_int_value(t)));
-}
+template <class T> using AsKind = std::conditional_t<std::is_pointer_v<T>, AsPointer<T>, AsValue<T>>;
+
+// lent(p): a pointer that belongs to C, though its kind has a function to free it
+template <class P> struct Lent {
+  P p;
+};
+template <class P> Lent<P> lent(P p) { return {p}; }
+
+// kind k = "T *" free "f".  Free has the name of the kind and calls f
+template <class P, class Free> struct AsOwned {
+  static_assert(std::is_pointer_v<P>, "only a kind that is a pointer can have a function that frees it");
+  static constexpr size_t Size = 16;
+  static void run(void *p) {
+#if defined(__cpp_exceptions)
+    try {
+      Free::free(static_cast<P>(p));
+    } catch (...) {
+    }
+#else
+    Free::free(static_cast<P>(p));
+#endif
+  }
+  static bool make(P p, bool own, const Call &c, edoxaTerm *&t) {
+    if (!p) {
+      return false;
+    }
+    void *v = const_cast<void *>(static_cast<const void *>(p));
+    t = edoxa_owned(v, own ? run : nullptr, Free::kind, const_cast<edoxaTerm **>(c.kept), c.n);
+    return true;
+  }
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+    static_assert(std::is_convertible_v<R, P>, "the C code gives another type than that of the kind");
+    return make(std::forward<R>(r), true, c, t);
+  }
+  template <class Q> static bool to(Lent<Q> r, const Call &c, edoxaTerm *&t) { return make(r.p, false, c, t); }
+  static P from(edoxaTerm *t, const Call &c, bool take = false) {
+    void *p = edoxa_owned_pointer(t, take);
+    if (!p) {
+      fail(c.fn, std::string("this ") + Free::kind + " has been freed");
+    }
+    return static_cast<P>(p);
+  }
+};
+
+// What C passes to a callback belongs to C
+template <class As> struct Lend {
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+    return As::to(std::forward<R>(r), c, t);
+  }
+};
+template <class P, class Free> struct Lend<AsOwned<P, Free>> {
+  template <class R> static bool to(R &&r, const Call &c, edoxaTerm *&t) {
+    return AsOwned<P, Free>::to(Lent<P>{std::forward<R>(r)}, c, t);
+  }
+};
 
 // An argument in mode out: it becomes a pointer to a place of the type that the
 // parameter wants, which is read after the call
 template <class As> class Out {
-  alignas(16) mutable unsigned char place[16];
-  mutable bool (*read)(const void *, const char *, edoxaTerm *&) = nullptr;
+  static constexpr size_t Room = As::Size > 16 ? As::Size : 16;
+  alignas(16) mutable unsigned char place[Room];
+  mutable bool (*read)(const void *, const Call &, edoxaTerm *&) = nullptr;
 
 public:
   Out() { std::memset(place, 0, sizeof place); }
   Out(const Out &) = delete;
   ~Out() {}
   template <class U> operator U *() const {
-    static_assert(!std::is_void_v<U> && !std::is_const_v<U> && std::is_trivially_copyable_v<U> && sizeof(U) <= 16,
-                  "an argument in mode out must be a pointer to a number or to a pointer");
-    read = [](const void *p, const char *fn, edoxaTerm *&t) {
-      U u;
-      std::memcpy(&u, p, sizeof u);
-      return As::to(u, fn, t);
+    static_assert(!std::is_void_v<U> && !std::is_const_v<U> && std::is_trivially_copyable_v<U> && sizeof(U) <= Room,
+                  "an argument in mode out must be a pointer to a number, a pointer or the struct of its kind");
+    read = [](const void *p, const Call &c, edoxaTerm *&t) {
+      return As::to(static_cast<const U &>(*static_cast<const U *>(p)), c, t);
     };
-    return new (place) U();
+    return reinterpret_cast<U *>(place);
   }
-  bool unify(edoxaTerm *a, const char *fn) const {
+  bool unify(edoxaTerm *a, const Call &c) const {
     edoxaTerm *t = nullptr;
     if (!read) {
-      fail(fn, "an argument in mode out was not used");
+      fail(c.fn, "an argument in mode out was not used");
     }
-    return read(place, fn, t) && edoxa_unify(a, t);
+    return read(place, c, t) && edoxa_unify(a, t);
   }
+};
+
+// ---- callbacks -------------------------------------------------------------
+
+template <class R, class... A> using Function = R (*)(A...);
+
+struct Goal {}; // the callback is a predicate, not a function
+
+// An argument of type P1 -> ... -> o (Res = Goal) or P1 -> ... -> T. It has no
+// state (see edoxa_callback), so it becomes a plain C function, and can be
+// called in a lambda without captures: $3(argv[0], argc)
+template <class Tag, class Res, class... Ps> struct Callback {
+  static constexpr size_t N = sizeof...(Ps);
+  static constexpr bool IsGoal = std::is_same_v<Res, Goal>;
+  static inline const char tag = 0;
+
+  struct Frame { // the closure, during the call
+    edoxaCallback f;
+    explicit Frame(edoxaTerm *closure) : f{&tag, closure, nullptr} { edoxa_callback_push(&f); }
+    Frame(const Frame &) = delete;
+    ~Frame() { edoxa_callback_pop(&f); }
+  };
+
+  template <size_t... I, class... A>
+  static bool convert(std::index_sequence<I...>, const Call &c, edoxaTerm **t, A &&...a) {
+    return (Lend<std::tuple_element_t<I, std::tuple<Ps...>>>::to(std::forward<A>(a), c, t[I]) && ...);
+  }
+
+  template <class... A> auto operator()(A &&...a) const {
+    constexpr size_t M = sizeof...(A);
+    static_assert(M == N || (IsGoal && M + 1 == N),
+                  "the callback has another number of arguments in Edoxa than in C (void * is left out; "
+                  "a predicate has its result as one argument more)");
+    Call c("callback");
+    edoxaTerm *t[N + 2] = {};
+    if constexpr (M == N || (IsGoal && M + 1 == N)) {
+      if (!convert(std::make_index_sequence<M>(), c, t, std::forward<A>(a)...)) {
+        fail(c.fn, "C passed NULL");
+      }
+      if constexpr (IsGoal && M == N) {
+        return edoxa_callback(&tag, t, (int32_t)M, 0) != 0;
+      } else {
+        t[M] = edoxa_var();
+        if (!edoxa_callback(&tag, t, (int32_t)M + 1, !IsGoal)) {
+          fail(c.fn, "it failed, but C needs a result");
+        }
+        if constexpr (IsGoal) {
+          return std::tuple_element_t<N - 1, std::tuple<Ps...>>::from(t[M], c);
+        } else {
+          return Res::from(t[M], c);
+        }
+      }
+    } else {
+      return false;
+    }
+  }
+
+  // the arguments without void *, if there are more than Want
+  template <bool Drop, class X> static auto pick(X x) {
+    if constexpr (Drop && std::is_pointer_v<X> && std::is_void_v<std::remove_pointer_t<X>>) {
+      return std::tuple<>();
+    } else {
+      return std::tuple<X>(x);
+    }
+  }
+  template <class R, class... A> static R run(A... a) {
+    static_assert(!std::is_pointer_v<R> || !std::is_convertible_v<R, const char *>,
+                  "a callback cannot return a C string: nobody would free it");
+    constexpr bool HasResult = !std::is_void_v<R> && !(IsGoal && std::is_same_v<R, bool>);
+    constexpr size_t Want = IsGoal && HasResult ? N - 1 : N;
+    return std::apply(
+        [](auto... x) -> R {
+          if constexpr (std::is_void_v<R>) {
+            if constexpr (IsGoal) {
+              if (!Callback()(x...)) {
+                fail("callback", "it failed, but C cannot know");
+              }
+            } else {
+              Callback()(x...);
+            }
+          } else {
+            return static_cast<R>(Callback()(x...));
+          }
+        },
+        std::tuple_cat(pick<(sizeof...(A) > Want)>(a)...));
+  }
+  template <class R, class... A> operator Function<R, A...>() const { return &run<R, A...>; }
 };
 
 // ---- calls -----------------------------------------------------------------

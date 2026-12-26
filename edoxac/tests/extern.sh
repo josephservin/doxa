@@ -7,9 +7,9 @@ cd "$ROOT" || exit 2
 EDOXAC="$ROOT/build/edoxac"
 OUT="$ROOT/build/tests/extern"
 mkdir -p "$OUT"
-pass=0; fail=0
-ok() { pass=$((pass + 1)); echo "ok    $1"; }
-bad() { fail=$((fail + 1)); echo "FAIL  $1"; }
+rm -f "$OUT"/*.log
+ok() { echo "ok    $1"; }
+bad() { echo "FAIL  $1"; }
 run() { # name options-of-edoxac... -- options-of-the-program...
   n=$1; shift; copts=
   while [ $# -gt 0 ] && [ "$1" != -- ]; do copts="$copts $1"; shift; done
@@ -19,11 +19,6 @@ run() { # name options-of-edoxac... -- options-of-the-program...
   fi
   if diff -u "tests/expected/extern_$n.out" "$OUT/$n.out"; then ok "$n$copts $*"; else bad "$n$copts $*"; fi
 }
-for n in c cpp sqlite; do
-  run $n
-  run $n -g
-  run $n -- --gc-stress --quantum 50 --workers 4
-done
 wrong() { # name line text
   if $EDOXAC "tests/extern/errors/$1.edoxa" -o "$OUT/$1" > "$OUT/$1.err" 2>&1; then
     bad "errors/$1: accepted"
@@ -33,18 +28,41 @@ wrong() { # name line text
     bad "errors/$1"; cat "$OUT/$1.err"
   fi
 }
-wrong wrong_result 4 "declared string in Edoxa"
-wrong status 4 "must\|needs C code that returns void or bool"
-wrong missing 4 "no_such_function"
-wrong wrong_args 4 "labs"
-wrong lossy 4 "float-conversion"
-wrong list_arg 4 "has no C type"
-wrong placeholder 4 "names an argument that does not exist"
-wrong unused_arg 4 "does not use \$2"
-wrong no_ctype 4 "needs its C type"
-wrong not_closed 3 "has no '}'"
-wrong handles 9 "has type div but is expected to have type file"
-wrong variadic 4 "\.\.\.\|variadic"
-[ -z "$(find "$OUT" -name '*.extern.*')" ] && ok "no files left behind" || bad "files left behind"
+# Every program, and the mistakes in three groups, at the same time; a log for each
+for n in c cpp sqlite more owned used sqlite_free; do
+  {
+    run $n
+    run $n -g
+    run $n -- --gc-stress --quantum 50 --workers 4
+    run $n -- --gc-full --workers 8
+  } > "$OUT/$n.log" 2>&1 &
+done
+{
+  wrong wrong_result 4 "declared string in Edoxa"
+  wrong wrong_args 4 "labs"
+  wrong placeholder 4 "names an argument that does not exist"
+  wrong not_closed 3 "has no '}'"
+  wrong format 4 "format"
+  wrong free_value 4 "only a kind that is a pointer"
+} > "$OUT/errors0.log" 2>&1 &
+{
+  wrong status 4 "must\|needs C code that returns void or bool"
+  wrong lossy 4 "float-conversion"
+  wrong unused_arg 4 "does not use \$2"
+  wrong handles 9 "has type div but is expected to have type file"
+  wrong callback_args 6 "another number of arguments"
+  wrong free_mode 5 "mode free is for a kind"
+} > "$OUT/errors1.log" 2>&1 &
+{
+  wrong missing 4 "no_such_function"
+  wrong list_arg 4 "has no C type"
+  wrong no_ctype 4 "needs its C type"
+  wrong variadic 4 "\.\.\.\|variadic"
+  wrong callback_type 6 "declared string in Edoxa"
+} > "$OUT/errors2.log" 2>&1 &
+wait
+{ [ -z "$(find "$OUT" -name '*.extern.*')" ] && ok "no files left behind" || bad "files left behind"; } > "$OUT/files.log"
+cat "$OUT"/*.log
+pass=$(cat "$OUT"/*.log | grep -c '^ok '); fail=$(cat "$OUT"/*.log | grep -c '^FAIL ')
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]

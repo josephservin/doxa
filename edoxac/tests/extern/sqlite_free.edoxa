@@ -1,0 +1,18 @@
+-- SQLite with pointers that are freed by the collector, and a callback
+module sqlite_free.
+extern c "sqlite3.h" link "sqlite3" {
+    kind db   = "sqlite3 *" free "sqlite3_close".
+    kind stmt = "sqlite3_stmt *" free "sqlite3_finalize".
+    type open (in, out)  string -> db -> o  = "SQLITE_OK == sqlite3_open".
+    type exec  db -> string -> (string -> int -> int -> o) -> o
+        = "SQLITE_OK == sqlite3_exec($1, $2, [](void *, int n, char **v, char **) -> int { return $3(v[0], n); }, nullptr, nullptr)".
+    type prepare (in, in, out)  db -> string -> stmt -> o  = "SQLITE_OK == sqlite3_prepare_v2($1, $2, -1, $3, nullptr)".
+    type row  stmt -> o  = "SQLITE_ROW == sqlite3_step".
+    func text stmt -> int -> string = "sqlite3_column_text".
+}
+type loop db -> int -> o.
+loop D N :- ( N > 0 -> prepare D "select 'x'" S, row S, "x" = text S 0, N1 is N - 1, loop D N1 ; true ).
+main :- open ":memory:" D,
+    exec D "create table t (n text, v int); insert into t values ('ann', 3), ('bob', 5)" (a\ b\ r\ r = 0),
+    exec D "select n, v from t order by n" (name\ cols\ r\ (printf "%s %d\n" [s(name), i(cols)], r = 0)),
+    loop D 5000, print "done", nl.

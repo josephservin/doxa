@@ -1,0 +1,8 @@
+-- a callback with another number of arguments
+module callback_args.
+extern c "../more.h" {
+    -- in C: void (*f)(int)
+    -- a predicate of three
+    type each int -> (int -> int -> int -> o) -> o.
+}
+main :- true.

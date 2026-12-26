@@ -347,6 +347,7 @@ void returnPages() {
 HeapStats Stats;
 bool GcStress = false;
 bool GcFull = false;
+std::atomic<bool> GcNextFull{false};
 size_t HeapLimitMb = 0;
 
 extern "C" {
@@ -484,7 +485,7 @@ bool heapBeginMark(size_t roots, bool shared) {
   NextRoot = 0;
   SharedMarking = shared;
   // Under stress, most collections are minor, to find what the barriers miss
-  Minor = !GcFull && Stats.collections > 0 &&
+  Minor = !GcNextFull.exchange(false) && !GcFull && Stats.collections > 0 &&
           (GcStress ? Stats.collections % 8 != 0 : Stats.live < MajorAt && SkipMinor == 0);
   if (!Minor && SkipMinor) {
     --SkipMinor;

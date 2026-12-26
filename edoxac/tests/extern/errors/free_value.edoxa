@@ -1,0 +1,6 @@
+-- a structure with a function to free it
+module free_value.
+extern c "../more.h" {
+    kind point = "point" free "free".  type p point -> o = "(void)$1.x".
+}
+main :- true.

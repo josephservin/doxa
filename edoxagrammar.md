@@ -132,9 +132,10 @@ alt         ::= const { typeatom }
 externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
                 { 'link' string { ',' string } | 'source' string { ',' string } }
                 '{' { externitem } '}' [ '.' ]
-externitem  ::= 'kind' name '=' string '.'
+externitem  ::= 'kind' name '=' string [ 'free' string ] '.'
             |   'func' const { ',' const } typeexpr [ '=' string ] '.'
-            |   'type' const { ',' const } [ '(' modes ')' [ 'det' | 'semidet' ] ] typeexpr [ '=' string ] '.'
+            |   'type' const { ',' const } [ '(' xmodes ')' [ 'det' | 'semidet' ] ] typeexpr [ '=' string ] '.'
+xmodes      ::= ( mode | 'free' ) { ',' ( mode | 'free' ) }
 
 modes       ::= mode { ',' mode }
 mode        ::= 'in' | 'out'

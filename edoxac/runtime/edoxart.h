@@ -166,6 +166,24 @@ void edoxa_det_failed(const char *proc);
 #endif
 void edoxa_extern_error(const char *msg);
 
+/* extern blocks (extern.cpp). A pointer that free releases when no term refers
+   to it; parents stay alive as long. free NULL: it belongs to C */
+edoxaTerm *edoxa_owned(void *p, void (*free)(void *), const char *kind, edoxaTerm **parents, int32_t n);
+void *edoxa_owned_pointer(edoxaTerm *t, int32_t take); /* NULL if it was freed; take: the caller frees it */
+/* n bytes that are the value of a C type. It is equal only to itself: C leaves
+   anything between the fields of a structure, so its bytes cannot be compared */
+edoxaTerm *edoxa_value(const void *bytes, size_t n);
+const void *edoxa_value_bytes(edoxaTerm *t); /* aligned to 16 */
+/* a closure that C code may call until edoxa_callback_pop */
+typedef struct edoxaCallback {
+  const void *tag;
+  edoxaTerm *closure;
+  struct edoxaCallback *up;
+} edoxaCallback;
+void edoxa_callback_push(edoxaCallback *f);
+void edoxa_callback_pop(edoxaCallback *f);
+int32_t edoxa_callback(const void *tag, edoxaTerm **args, int32_t n, int32_t func);
+
 /* program entry: runs the first solution of main in the main process */
 int edoxa_main(int argc, char **argv, edoxaDirect main_proc);
 

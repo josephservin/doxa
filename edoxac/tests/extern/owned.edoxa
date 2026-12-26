@@ -1,0 +1,36 @@
+-- Pointers that the collector frees
+module owned.
+
+extern c "more.h" {
+    kind node = "node *" free "node_free".
+    kind watch = "node *" free "report_at_end".
+    func node_new     int -> node.
+    func node_child   node -> int -> node.
+    func number       node -> int  = "$1->n".
+    func node_up      node -> node.
+    type node_free    node -> o.
+    type drop (free)  node -> o  = "[](node *p) { node_free(p); }".
+    type with_node    (node -> o) -> o.
+    func fixed        node  = "edoxa_extern::lent(&Fixed)".
+    func first        watch = "node_new(0)".
+    func most         int  = "Most".
+    func made         int  = "Made".
+}
+
+-- a parent is made for each child and is used by nothing else
+type loop int -> o.
+loop N :- ( N > 0 -> C = node_child (node_new N) (N + 1), N1 is number C - 2, loop N1 ; true ).
+
+main :-
+    W = first,                      -- made first, so freed last: it reports
+    loop 20000,
+    ( made > 40000 -> print "all made" ; print made ), nl,
+    ( most < 2000 -> print "few at a time" ; print most ), nl,
+    P = node_new 1, C = node_child P 2,
+    ( node_up C = P -> print "the same pointer" ; print "another" ), nl,
+    ( node_child P (0 - 1) = _ -> print "made" ; print "NULL is failure" ), nl,
+    print (number fixed), nl,
+    with_node (n\ print (number n)), nl,
+    drop C, print C, nl,
+    node_free P,
+    print W, nl.

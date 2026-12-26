@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE };
 
 struct Channel;
 struct Env;
@@ -183,6 +183,7 @@ struct HeapStats {
 extern HeapStats Stats;
 extern bool GcStress;
 extern bool GcFull;        // every collection marks everything
+extern std::atomic<bool> GcNextFull; // the next one does
 extern size_t HeapLimitMb; // 0: the default address range
 // Begin a collection; true if it is minor: objects that survived an earlier one
 // stay marked, and only the young ones are traced, from the roots and from the
@@ -308,6 +309,14 @@ bool isArray(edoxaTerm *t);
 void arrayItems(edoxaTerm *a, edoxaVec &out);
 edoxaTerm *arrayOfItems(edoxaVec items);
 edoxaTerm *stringSlice(edoxaTerm *s, size_t from, size_t n); // shares the bytes of s // an array (lib/arrays.edoxa) of the items
+
+// Extern blocks (extern.cpp)
+void externSweep();          // after marking: find the pointers that nothing refers to
+void externFreeDead();       // and free them, when the collection is over
+void externFreeEverything(); // at the end of the program
+std::string showOwned(edoxaTerm *t);
+edoxaCallback **callbackFrames(); // of the running process; null in a thread of C (sched.cpp)
+void pinProcess(int d);           // 1: no preemption until -1
 
 // Terms as text (codec.cpp)
 std::string encodeTerm(edoxaTerm *t);

@@ -75,6 +75,7 @@ const SCOPES = [
   ['extern c', 'extern', 'keyword.other.declaration.edoxa'],
   ['extern c', 'link', 'keyword.other.declaration.edoxa'],
   ['type opened', 'opened', 'entity.name.function.edoxa'],
+  ['kind file', 'free', 'storage.modifier.mode.edoxa'],
   ['type opened', 'out', 'storage.modifier.mode.edoxa'],
   ['| other', 'other', 'entity.name.function.constructor.edoxa'],
   ['s -->', '-->', 'keyword.operator.definition.edoxa']

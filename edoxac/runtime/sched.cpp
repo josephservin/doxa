@@ -148,6 +148,8 @@ struct Proc {
   bool counted = true; // in Busy
   bool dontWait = false; // between beginWait and endWait: it has been cancelled
   int noPreempt = 0;
+  int pinned = 0; // in a callback from C
+  edoxaCallback *callbacks = nullptr; // the closures that C may call (extern.cpp)
   uint64_t serial = 0; // main: its variables are numbered from 1 on any worker
   unsigned turn = 0; // rotates the choice between enabled branches
   // waiting
@@ -310,10 +312,18 @@ static void reportFailures(bool all) {
   }
 }
 
+static bool Dying = false;     // the program ends with an error
+static bool AllStopped = false; // no process runs any more
+
 [[noreturn]] void exitProgram(int code) {
   static std::mutex Once;
   Once.lock(); // the first one ends the program
   reportFailures(true);
+  // C may have more to do, such as writing what a FILE holds; but not under the
+  // feet of other workers, or of C code that waits for a callback
+  if (!Dying && (AllStopped || NumWorkers == 1) && !(self() && self()->callbacks)) {
+    externFreeEverything();
+  }
   fflush(stdout);
   if (Profiling) {
     profileReport();
@@ -328,6 +338,7 @@ static void reportFailures(bool all) {
 }
 
 [[noreturn]] void dieWith(const std::string &msg) {
+  Dying = true;
   reportFailures(true); // first: they may be the cause
   fflush(stdout);
   fprintf(stderr, "Edoxa runtime error: %s\n", msg.c_str());
@@ -342,6 +353,7 @@ static void reportFailures(bool all) {
   }
   if (MainDone) {
     reportFailures(true);
+    AllStopped = true;
     exitProgram(Unwatched ? 1 : 0);
   }
   dieWith("deadlock: every process is blocked");
@@ -753,11 +765,20 @@ static void endWait(Proc *P) {
 NoPreempt::NoPreempt() { ++self()->noPreempt; }
 NoPreempt::~NoPreempt() { --self()->noPreempt; }
 bool inCritical() { return self()->noPreempt > 0; }
+void pinProcess(int d) { self()->pinned += d; }
+edoxaCallback **callbackFrames() {
+  Proc *P = self();
+  return P ? &P->callbacks : nullptr;
+}
 
 void budgetExhausted() {
   Proc *P = self();
   if (P->noPreempt || P->ending) {
     return; // at the first allocation after the critical section
+  }
+  if (P->pinned) {
+    machine()->budget = Quantum ? Quantum : INT64_MAX;
+    return;
   }
   bool other = Queued > 0;
   if (!other && NumWorkers > 1) {
@@ -933,6 +954,7 @@ static void collect(std::unique_lock<std::mutex> &L) {
   }
   Orphans.clear();
   reportFailures(false);
+  externSweep();
   for (Machine *M : Machines) {
     for (auto &K : M->cache) {
       std::fill(std::begin(K), std::end(K), AllocCache());
@@ -985,6 +1007,9 @@ void gcSafepoint(bool want) {
     GcWanted = false;
     GcCv.notify_all();
   });
+  if (!self()->callbacks && !inCritical()) {
+    externFreeDead();
+  }
 }
 
 void blockingCall(const std::function<void()> &f) {

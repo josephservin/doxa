@@ -1,0 +1,9 @@
+-- a pointer used after it was freed
+module used.
+extern c "more.h" {
+    kind node = "node *" free "node_free".
+    func node_new int -> node.
+    func number node -> int = "$1->n".
+    type node_free node -> o.
+}
+main :- N = node_new 1, node_free N, print (number N), nl.

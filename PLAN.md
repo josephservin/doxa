@@ -59,7 +59,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
 | Self-hosted `edoxa` package manager (`edoxa.toml`, `edoxa.lock`, SemVer 2.0.0 prereleases, lazy git checkouts, `[assumes]`/`paradox` checking, sparse HTTP registry `$EDOXA_REGISTRY`, `fmt`/`lint`/`doc`) | done 2026-12-24 (`edoxac/tools/edoxa_cli.edoxa`; `edoxac/tests/cli.sh`) |
 | Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
-| `extern` blocks: C and C++ called from Edoxa types alone, with the glue written by `edoxac` and checked by the C++ compiler against the header | done 2026-12-25 (`edoxac/src/extern`, `edoxac/runtime/edoxa_extern.h`; `edoxac/tests/extern.sh`; reference §4) |
+| `extern` blocks: C and C++ called from Edoxa types alone, with the glue written by `edoxac` and checked by the C++ compiler against the header; pointers freed by the collector, structures by value, callbacks, `...` | done 2026-12-25 (`edoxac/src/extern`, `edoxac/runtime/edoxa_extern.h`, `extern.cpp`; `edoxac/tests/extern.sh`; reference §4) |
 | Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
 | Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
@@ -404,19 +404,20 @@ order in which they seem worth it:
 2. **Cleanup that is certain** (`scope(exit)` in D): `sqlite_exec_params` in
    `sqlite` calls `sqlite_finalize` by hand on success and on failure. To decide:
    when it runs if the goal can still backtrack, or its process is cancelled;
-   `setup_call_cleanup` of Prolog is a model for the first. With it, a kind of
-   an `extern` block could name the function that frees it.
+   `setup_call_cleanup` of Prolog is a model for the first. (The pointers of
+   `extern` blocks are freed by the collector, but nobody says when.)
 3. **Contracts** (`in`, `out` and `invariant` in D): conditions before and after a
    predicate, checked at run time and left out of a release. `mode` and the `pre`
    and `post` of actions are already a part of this. Other keywords are needed:
    `in` and `out` are modes.
 4. **C and C++ without wrappers** (ImportC in D): *done (2026-12-25)*, `extern`
-   blocks. Next:
+   blocks, with pointers that are freed, structures by value, callbacks and `...`.
+   Next:
    - `edoxa bind header.h`: write the block from the header;
    - `sqlite` and `zlib` with `extern` blocks, so that they need no `--link`, and
      a database and a statement are no longer both `int`;
-   - native entries for numbers (as `foreign native`), callbacks, and functions
-     with a variable number of arguments.
+   - native entries for numbers (as `foreign native`);
+   - callbacks that C keeps after the call, or makes from a thread of its own.
 5. **Code run by the compiler** (CTFE in D): check fixed norms and ontologies
    while compiling, so that an antinomy is an error of compilation. Probably after
    `CodegenSession` and the JIT.

@@ -1,0 +1,6 @@
+-- a format that does not fit
+module format.
+extern c "stdio.h" {
+    type show int -> o = "(void)printf(\"%s\", ...)".
+}
+main :- true.

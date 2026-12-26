@@ -253,7 +253,8 @@ After `extern` comes `c` or `cpp`, one or more headers, and optionally
 the module. The items are:
 
 - `kind k = "T *".` A pointer of C, as a kind of its own: a `db` where a `stmt` is
-  expected is a type error.
+  expected is a type error. With `free "f"` after it, Edoxa frees the pointer.
+- `kind k = "T".` A structure or another C type, passed by value.
 - `func f T1 -> … -> T.` A function with a result.
 - `type p T1 -> … -> o.` A predicate. The C code must give `bool` or nothing. A
   status is compared (`"SQLITE_OK == f"`), a result that does not matter is ignored
@@ -271,21 +272,86 @@ constructor `"new demo::Counter"`, a destructor `"delete"`, a field
 | `int` | any integer or enum type; a value that does not fit is an error, never cut |
 | `real` | `float`, `double` |
 | `string` | `const char *`, `std::string`; `$1.data()` and `$1.size()` in an expression |
-| a kind with a C type | that pointer |
+| a kind with a C type | that pointer, or a copy of that structure |
+| `A -> B -> o`, `A -> B -> T` | a pointer to a function |
 
 - `NULL`, as a string or a pointer, is failure.
 - An exception of C++ is an error of the program, with its message.
 - A string passed to C is valid only during the call: C code that keeps it must
   copy it.
-- Edoxa does not know when a pointer has been freed, and does not free it.
+- A pointer whose kind has no `free` is only a number to Edoxa: it is not freed, and
+  using it after C has freed it is as bad as in C.
 
 The C++ compiler that links the program checks every declaration against the
 header, and reports a mistake at its line in the `.edoxa` file; `edoxac --check`
 does not run it. It must accept C++20. `-I` also adds folders for headers.
 
-Not possible yet: functions with a variable number of arguments, structures
-passed by value (give an expression with their fields), and callbacks from C to
-Edoxa. For those, and to work with terms, there is `foreign`.
+**Pointers that are freed.** The collector calls `f` when no term refers to the
+pointer any more, and the program does at its end, unless it ends with an error
+(or with `halt`, when it has several workers):
+
+```prolog
+extern c "sqlite3.h" link "sqlite3" {
+    kind db   = "sqlite3 *" free "sqlite3_close".
+    kind stmt = "sqlite3_stmt *" free "sqlite3_finalize".
+    type prepare (in, in, out)  db -> string -> stmt -> o  = "SQLITE_OK == sqlite3_prepare_v2($1, $2, -1, $3, nullptr)".
+    type close                  db -> o                    = "SQLITE_OK == sqlite3_close".
+}
+```
+
+- What a call gives stays below its arguments: a `stmt` keeps the `db` that it was
+  made from, and is freed before it.
+- To free earlier, declare a predicate that calls the same function, as `close`
+  does. If the C code frees an argument in another way, its mode is `free`:
+  `type drop (free) db -> o = "…"`. Using the pointer afterwards is an error.
+- When it is freed otherwise is not fixed: close by hand what others wait for,
+  such as a file that is read again.
+- A pointer that belongs to C, though its kind has `free`, is given as
+  `"edoxa_extern::lent(p)"`. What C passes to a callback is lent too.
+
+**Structures by value.** `kind point = "struct point".` The code makes them and
+reads their fields. They must be plain data; for a class, use a pointer. A value
+is equal only to itself, since C leaves anything between the fields: compare the
+fields.
+
+```prolog
+    func point      real -> real -> point   = "point{$1, $2}".
+    func px         point -> real           = "$1.x".
+    func point_add  point -> point -> point.
+```
+
+**A variable number of arguments.** `...` in the code stands for the arguments after
+the last one named, as C passes them: an `int` as a `long long` (`%lld`), a `real` as a
+`double`, a `string` as a `const char *`. Declare the name once for each list of
+types that is needed.
+
+```prolog
+    type c_print  string -> int -> real -> o  = "(void)printf($1, ...)".
+```
+
+**Callbacks.** An argument may be a predicate or a function of Edoxa:
+
+```prolog
+    type each      int -> (int -> o) -> o.                 -- void (*)(int)
+    func integral  (real -> real) -> real -> real -> real. -- double (*)(double)
+    func visit     (int -> string -> int -> o) -> int  = "visit($1, nullptr)".
+                                         -- int (*)(void *, int, const char *)
+    type exec      db -> string -> (string -> o) -> o
+        = "SQLITE_OK == sqlite3_exec($1, $2, [](void *, int, char **v, char **) -> int { $3(v[0]); return 0; }, nullptr, nullptr)".
+```
+
+- Where C expects `bool`, a predicate succeeds or fails; where it expects
+  another result, the predicate has it as one argument more, the last.
+- A `void *` that C hands on is left out.
+- Where the arguments differ, a C++ lambda without captures can call `$3` itself.
+- C may call it only until the function that was given it returns, and from the
+  same thread. If it fails where C needs a result, that is an error.
+- It is not interrupted for other processes. With several workers, it must not
+  wait for a channel if the C code holds a lock meanwhile.
+- A callback that ends its process (an error, `stop`) leaves the C function in
+  the middle.
+
+`foreign` remains for the runtime itself and for C code that works with terms.
 
 ### Built-in types
 
