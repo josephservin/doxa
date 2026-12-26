@@ -1,0 +1,8 @@
+-- the goal of explain must be a call that is written out
+module explain_goal.
+accumulate proofs.
+type a, b  o.
+a. b.
+type run o -> o.
+run G :- explain G P, print_proof P.
+main :- explain (a, b) P, explain (not a) Q, run a.

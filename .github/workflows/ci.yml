@@ -26,6 +26,7 @@ jobs:
           sh edoxac/tests/cli.sh
           sh edoxac/tests/ffi.sh
           sh edoxac/tests/extern.sh
+          sh edoxac/tests/explain.sh
 
       - name: Run compiler and standard library suite
         run: sh edoxac/tests/run.sh

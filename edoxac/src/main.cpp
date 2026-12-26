@@ -53,6 +53,7 @@ struct Options {
   std::vector<std::string> LinkDirs;
   std::vector<std::string> LinkLibs;
   std::vector<std::string> LinkFiles;
+  int ExplainMain = 0;
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;
@@ -112,6 +113,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.ObjectOnly = true;
     } else if (A == "--check") {
       O.Check = true;
+    } else if (A == "--explain-main" || A == "--explain-main=all") {
+      O.ExplainMain = A.back() == 'l' ? 2 : 1; // for tests/explain.sh
     } else if (A == "--dump") {
       O.Dump = true;
     } else if (A == "-g") {
@@ -207,6 +210,9 @@ static bool loadProgram(const Options &O, const std::string &LibDir, Program &Pr
   Prog.Main = Main.get();
   for (auto &I : Main->Imports) {
     Queue.push_back({I, Main.get()});
+  }
+  if (O.ExplainMain) {
+    Queue.push_back({"proofs", Main.get()});
   }
   Prog.Modules.push_back(std::move(Main));
   while (!Queue.empty()) {
@@ -308,7 +314,7 @@ int main(int argc, char **argv) {
   }
   Program Prog;
   if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
-      !flattenProgram(Prog) || !inferProgram(Prog)) {
+      !flattenProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || !inferProgram(Prog)) {
     return 1;
   }
   ExternGlue Glue;

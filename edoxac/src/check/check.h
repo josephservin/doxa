@@ -36,6 +36,9 @@ const Scope &scopeOf(const Module *M);
 bool resolveProgram(Program &P);   // names, scopes, kinds and constructors
 bool typecheckProgram(Program &P); // types, overloading, constructor/function resolution
 bool flattenProgram(Program &P);   // function calls, lambdas -> closures
+// explain G P becomes G with its proof. Of main, for tests: 1: main is run with its
+// proof; 2: which looks into the library too
+bool explainProgram(Program &P, int OfMain = 0);
 bool inferProgram(Program &P);     // procedures, groundness, determinism (no declarations needed)
 
 #endif

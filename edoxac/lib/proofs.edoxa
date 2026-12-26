@@ -1,0 +1,83 @@
+-- proofs: the proof of a goal as a term.
+--
+--   explain (liable "ann") P, print_proof P
+--
+-- The compiler makes a second version of each predicate that an explain
+-- reaches, which also gives its proof; the first stays as it is, so that a
+-- program pays only for the goals that it explains.
+module proofs.
+
+-- A goal in a proof. It can be printed and compared, but not taken apart
+kind call  type.
+
+-- step Goal Place Proofs: proved by the clause at Place ("file:line"), whose body
+--                         has these proofs
+-- fact Goal Place:        the same, for a clause without a body
+-- given Goal:             proved, but not looked into: the library, C, closures,
+--                         processes, D => G
+-- absent Goal:            the search found no proof of Goal. This is what not (Goal)
+--                         says, not that Goal is false
+kind proof ::= step call string (list proof)
+             | fact call string
+             | given call
+             | absent call.
+
+-- explain G P: as G, with the same solutions in the same order, and P is the
+-- proof of each. G must be a call of a predicate, written out. (The compiler
+-- replaces the goal: there are no clauses.)
+type explain  o -> proof -> o.
+
+extern runtime {
+    -- the name of the predicate
+    func call_name  call -> string = "edoxa_call_name".
+}
+
+type append_proofs  list proof -> list proof -> list proof -> o.
+append_proofs [] L L.
+append_proofs [P | Ps] L [P | Qs] :- append_proofs Ps L Qs.
+
+-- print_proof P: a goal on each line, below the goal that it proves
+type print_proof  proof -> o.
+print_proof P :- print (proof_to_string P).
+
+func proof_to_string  proof -> string.
+proof_to_string P = concat Ls :- proof_lines P "" Ls [].
+
+type proof_lines  proof -> string -> list string -> list string -> o.
+proof_lines (step C Pl Ps) In [L | Ls] Rest :-
+    L = proof_line (In ^ term_to_string C) Pl, all_lines Ps (In ^ "  ") Ls Rest.
+proof_lines (fact C Pl) In [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) (Pl ^ "  (fact)").
+proof_lines (given C) In [L | Rest] Rest :- L = proof_line (In ^ term_to_string C) "(not looked into)".
+proof_lines (absent C) In [L | Rest] Rest :-
+    L = proof_line (In ^ "not (" ^ term_to_string C ^ ")") "no proof was found".
+
+type all_lines  list proof -> string -> list string -> list string -> o.
+all_lines [] _ Ls Ls.
+all_lines [P | Ps] In Ls Rest :- proof_lines P In Ls Ls1, all_lines Ps In Ls1 Rest.
+
+func proof_line  string -> string -> string.
+proof_line Goal Note = pad_right Goal 40 ^ "  " ^ Note ^ "\n".
+
+-- proof_leaves P Ls: what P rests on: its facts, and the goals that are given or
+-- absent, in order
+type proof_leaves  proof -> list proof -> o.
+proof_leaves P Ls :- leaves P Ls [].
+
+type leaves  proof -> list proof -> list proof -> o.
+leaves (step _ _ Ps) Ls Rest :- all_leaves Ps Ls Rest.
+leaves (fact C Pl) [fact C Pl | Rest] Rest.
+leaves (given C) [given C | Rest] Rest.
+leaves (absent C) [absent C | Rest] Rest.
+
+type all_leaves  list proof -> list proof -> list proof -> o.
+all_leaves [] Ls Ls.
+all_leaves [P | Ps] Ls Rest :- leaves P Ls Ls1, all_leaves Ps Ls1 Rest.
+
+-- proof_uses P Name: the predicate Name proves something in P (once, however often)
+type proof_uses  proof -> string -> o.
+proof_uses (step C _ Ps) N :- if call_name C = N then true else proofs_use Ps N.
+proof_uses (fact C _) N :- call_name C = N.
+proof_uses (given C) N :- call_name C = N.
+
+type proofs_use  list proof -> string -> o.
+proofs_use [P | Ps] N :- if proof_uses P N then true else proofs_use Ps N.

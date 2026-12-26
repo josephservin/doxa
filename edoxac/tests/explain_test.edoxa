@@ -1,0 +1,50 @@
+-- Explanations: the proof of a goal as a term
+module explain_test.
+accumulate lists, proofs.
+
+type damaged, excused  string -> string -> o.
+type liable, minor     string -> o.
+type age               string -> int -> o.
+damaged "ann" "fence".
+damaged "bob" "car".
+damaged "ann" "car".
+excused "bob" "car".
+age "ann" 30.
+age "cat" 12.
+liable X :- damaged X Thing, not (excused X Thing).
+minor X :- age X A, A < 18.
+
+func twice int -> int.
+twice X = X * 2.
+
+type status  string -> string -> o.
+status X S :- if minor X then S = "minor" else (once (damaged X T), S = "adult who damaged " ^ T).
+
+type mixed  int -> int -> o.
+mixed X Y :- (X > 0, age "ann" A ; age "cat" A ; X < 0), member Y [1, 2], not (age "ann" (twice A)), even Y.
+type even int -> o.
+even X :- 0 is X mod 2.
+
+type anc  int -> int -> o.
+type next int -> int -> o.
+anc X X.
+anc X Z :- X < Z, next X Y, anc Y Z.
+next X Y :- Y is X + 1.
+
+type every  list int -> o.
+every L :- forall (member X L) (even X), map (x\ y\ y is x + 1) L _.
+
+type show o.
+main :-
+    explain (liable "ann") P, print_proof P, fail ; show.
+show :-
+    explain (status "cat" S1) P1, print S1, nl, print_proof P1,
+    explain (status "ann" S2) P2, print S2, nl, print_proof P2,
+    ( explain (mixed 1 Y) P3, print Y, nl, print_proof P3, fail ; true ),
+    explain (anc 0 2) P4, print_proof P4, print P4, nl,
+    explain (every [2, 4]) P5, print_proof P5,
+    proof_leaves P2 Ls, print Ls, nl,
+    ( proof_uses P2 "damaged", not (proof_uses P2 "minor"), not (proof_uses P2 "age") -> print "ok" ; print "wrong" ), nl,
+    ( explain (liable _) P6, explain (liable "ann") P7, P6 = P7 -> print "the same proof" ; print "wrong" ), nl,
+    explain (member 1 [1]) P8, print_proof P8,
+    ( explain (liable "bob") _ -> print "wrong" ; print "not liable" ), nl.

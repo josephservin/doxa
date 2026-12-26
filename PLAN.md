@@ -429,7 +429,8 @@ is due while the version is 0.1; code made from strings, where Edoxa has λ-term
 
 ### Explanations: the proof of a goal as a term
 
-*Status: design (2026-12-26); nothing is implemented.*
+*Status: step 1 is done (2026-12-26): `edoxac/src/check/explain.cpp`,
+`edoxac/lib/proofs.edoxa`, reference §14.7. Steps 2 to 5 are a design.*
 
 A program can say *that* a goal holds, but not *why*. Where a reason is given today,
 it is written by hand for one theory (`explain` in `atkinson`, `stands_against` and
@@ -455,8 +456,9 @@ liable "ann"                         tort.edoxa:12
 ```prolog
 kind proof ::=
       step call place (list proof)   -- a clause, and the proofs of its body
+    | fact call place                -- a clause without a body
     | given call                     -- C, library or opaque: not looked into
-    | assumed call                   -- a clause added by =>
+    | assumed call                   -- a clause added by => (step 3)
     | absent call.                   -- not G: G has no proof
 ```
 
@@ -476,7 +478,7 @@ liable$why X P :- damaged$why X Thing P1, not (excused X Thing),
                   P = step (liable X) "tort.edoxa:12" [P1, absent (excused X Thing)].
 ```
 
-This happens before the analysis of modes, so `p$why` is analysed and compiled
+This happens after flattening and before the analysis of modes, so `p$why` is analysed and compiled
 like any predicate, and `p` stays as it is: a program that does not explain
 pays nothing. The alternatives:
 
@@ -511,9 +513,16 @@ pays nothing. The alternatives:
 - A predicate that calls itself last no longer does in `p$why`. If the list of
   proofs is made first, with a hole that the last call fills, it would again.
 
+**Measured with step 1:** a goal that only counts, explained, takes 2 to 4 times as
+long as the goal alone (100 times 100,000 steps: 0.09 to 0.35 s, 0.40 to 0.82 s with
+choice points), and about 250 bytes a step. A proof 5 million steps deep needs no
+larger stack, so the hole for the last call was not needed.
+
 **Steps**, each useful by itself:
 
-1. `kind proof`, `explain` and `print_proof`, for clauses with calls, `,`, `;`,
+1. *Done.* `tests/explain.sh` runs the programs of `tests/` and `examples/` with the
+   proof of `main` being made (`edoxac --explain-main`), and again looking into the
+   library (`--explain-main=all`): their output does not change. `kind proof`, `explain` and `print_proof`, for clauses with calls, `,`, `;`,
    if-then-else, `not` and `once`; everything else is `given`. Test: for every
    program in `tests/` that this covers, `explain G _` has the same solutions as `G`,
    in the same order.
@@ -534,7 +543,8 @@ pays nothing. The alternatives:
 5. An agent that answers *why?*: a proof in a message, cut at what the receiver
    knows already.
 
-**To decide:**
+**To decide** (step 1 follows the proposals, but has no `opaque` yet; the name
+stayed `explain`, since predicates are told apart by their number of arguments):
 
 - How `call` keeps arguments of any type. (a) A cell of the runtime that prints and
   compares, but cannot be taken apart: simple, and enough for 1 and 2.

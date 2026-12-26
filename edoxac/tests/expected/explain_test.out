@@ -1,0 +1,40 @@
+liable "ann"                              explain_test.edoxa:14
+  damaged "ann" "fence"                   explain_test.edoxa:8  (fact)
+  not (excused "ann" "fence")             no proof was found
+liable "ann"                              explain_test.edoxa:14
+  damaged "ann" "car"                     explain_test.edoxa:10  (fact)
+  not (excused "ann" "car")               no proof was found
+minor
+status "cat" "minor"                      explain_test.edoxa:21
+  minor "cat"                             explain_test.edoxa:15
+    age "cat" 12                          explain_test.edoxa:13  (fact)
+adult who damaged fence
+status "ann" "adult who damaged fence"    explain_test.edoxa:21
+  not (minor "ann")                       no proof was found
+  damaged "ann" "fence"                   explain_test.edoxa:8  (fact)
+2
+mixed 1 2                                 explain_test.edoxa:24
+  age "ann" 30                            explain_test.edoxa:12  (fact)
+  member 2 [1, 2]                         (not looked into)
+  not (age "ann" (twice 30))              no proof was found
+  even 2                                  explain_test.edoxa:26
+2
+mixed 1 2                                 explain_test.edoxa:24
+  age "cat" 12                            explain_test.edoxa:13  (fact)
+  member 2 [1, 2]                         (not looked into)
+  not (age "ann" (twice 12))              no proof was found
+  even 2                                  explain_test.edoxa:26
+anc 0 2                                   explain_test.edoxa:31
+  next 0 1                                explain_test.edoxa:32
+  anc 1 2                                 explain_test.edoxa:31
+    next 1 2                              explain_test.edoxa:32
+    anc 2 2                               explain_test.edoxa:30  (fact)
+step (anc 0 2) "explain_test.edoxa:31" [step (next 0 1) "explain_test.edoxa:32" [], step (anc 1 2) "explain_test.edoxa:31" [step (next 1 2) "explain_test.edoxa:32" [], fact (anc 2 2) "explain_test.edoxa:30"]]
+every [2, 4]                              explain_test.edoxa:35
+  not ((member _275 [2, 4]) , (not (even _275)))  no proof was found
+  map <<closure>> [2, 4] [3, 5]           (not looked into)
+[absent (minor "ann"), fact (damaged "ann" "fence") "explain_test.edoxa:8"]
+ok
+the same proof
+member 1 [1]                              (not looked into)
+not liable

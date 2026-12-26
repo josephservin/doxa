@@ -138,6 +138,12 @@ extern "C" const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *te
   return t->str;
 }
 
+// call_name C: the predicate of a goal in a proof (lib/proofs.edoxa)
+extern "C" int32_t edoxa_call_name(edoxaTerm **a) {
+  edoxaTerm *t = deref(a[0]);
+  return edoxa_unify(a[1], edoxa_string(t->tag == T_STRUCT ? t->name() : ""));
+}
+
 extern "C" edoxaTerm *edoxa_string(const char *s) { return edoxa_string_n(s, strlen(s)); }
 
 // n bytes of the string s from `from` on, sharing its bytes: no copy. A slice has

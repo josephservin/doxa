@@ -1340,6 +1340,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
 | `csv` | CSV texts and files, in UTF-8, Latin-1 or Windows-1252 (§14.6) |
+| `proofs` | the proof of a goal as a term, to print or search (§14.7) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
 | `bratman` | intentions as partial plans: `bratman_step`, `bratman_run`, `admissible`, `intends_that`, `expects` |
@@ -1772,6 +1773,62 @@ forall (member R Recs) (csv_field "NOM_LOC" R N, print N, nl)
 ```
 
 A quoted field that is not closed fails, and `io_error` names the line.
+
+### 14.7 Explanations
+
+`explain G P` (module `proofs`) proves the goal `G`, with the same solutions in the same
+order, and gives the proof of each as a term `P`:
+
+```prolog
+module tort.
+accumulate proofs.
+
+type damaged, excused  string -> string -> o.
+type liable            string -> o.
+damaged "ann" "fence".
+damaged "bob" "car".
+excused "bob" "car".
+liable X :- damaged X Thing, not (excused X Thing).
+
+main :- explain (liable "ann") P, print_proof P.
+```
+
+```
+liable "ann"                              tort.edoxa:9
+  damaged "ann" "fence"                   tort.edoxa:6  (fact)
+  not (excused "ann" "fence")             no proof was found
+```
+
+```prolog
+kind proof ::= step call string (list proof)   -- goal, "file:line" of the clause, its proofs
+             | fact call string                -- a clause without a body
+             | given call                      -- not looked into
+             | absent call.                    -- not G: no proof of G was found
+```
+
+- `G` must be a call of a predicate, written out: `explain (liable X) P`. A goal in a
+  variable, or one of several parts, is an error of compilation; give it a predicate.
+- A `call` is a goal as it was proved. A program can print it (`term_to_string`), compare
+  it and ask for its name (`call_name`), but not take it apart.
+- The proof of a condition has the branch that was taken, and before it the proof of the
+  condition, or `absent` where `else` was taken. `once G` has the proof of `G`.
+- Equations, functions, and what `builtin` declares (comparisons, `print`) are left out.
+- `given` stands for goals whose clauses are not looked into: the other modules of the
+  library, `extern`, closures (`map p L` is `given` as a whole), `solutions`, processes and
+  messages, `pi`, `D => G`, and predicates to which some `=>` may add clauses.
+- `absent` is a statement about the search and the clauses of the program. It does not
+  say that the goal is false in the world.
+
+| Predicate | |
+|---|---|
+| `print_proof P`, `proof_to_string P` | the proof as an indented text |
+| `proof_leaves P Ls` | what it rests on: its `fact`, `given` and `absent` parts, in order |
+| `proof_uses P Name` | the predicate `Name` proves a part of it |
+
+A program pays only for what it explains: the compiler makes a second version of the
+predicates that an `explain` reaches, and the others stay as they are. A proof is as
+large as the computation. In the worst case, a recursion that only counts, making
+the proof took 2 to 4 times as long as the goal alone, and about 250 bytes a step.
 
 ## 15. Diagnostics
 

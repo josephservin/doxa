@@ -1,0 +1,3 @@
+explain_goal.edoxa:7: error: explain G P: G must be a call of a predicate, as in explain (liable X) P
+explain_goal.edoxa:8: error: explain G P: G must be a call of a predicate, as in explain (liable X) P
+explain_goal.edoxa:8: error: explain G P: G must be a call of a predicate, as in explain (liable X) P
